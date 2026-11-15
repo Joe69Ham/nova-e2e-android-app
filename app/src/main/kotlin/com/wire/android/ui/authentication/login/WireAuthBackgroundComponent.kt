@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.wire.android.ui.nova.NovaJelliesMode
+import com.wire.android.ui.nova.NovaJelliesStyle
+import com.wire.android.ui.nova.NovaWebJellies
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.ui.PreviewMultipleThemes
 
@@ -36,7 +39,12 @@ fun WireAuthBackgroundLayout(
             .fillMaxSize()
             .background(color = NovaBackdropColor), // splash is always dark
     ) {
-        NovaJellyfishBackground()
+        // Nova E2E: Zeichen-Quallen der Web-App; die eigene Variante NovaJellyfishBackground ist abgeschaltet
+        if (NovaJelliesStyle.USE_WEB_JELLIES) {
+            NovaWebJellies(mode = NovaJelliesMode.AUTH, modifier = Modifier.fillMaxSize())
+        } else {
+            NovaJellyfishBackground()
+        }
         content()
     }
 }

@@ -19,6 +19,9 @@
 
 package com.wire.android.ui.home.conversations
 
+import com.wire.android.ui.nova.NovaJelliesMode
+import com.wire.android.ui.nova.NovaJelliesStyle
+import com.wire.android.ui.nova.NovaWebJellies
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -759,6 +762,10 @@ private fun ConversationScreenContent(
                         .padding(internalPadding)
                         .consumeWindowInsets(internalPadding)
                 ) {
+                    // Nova E2E: Zeichen-Quallen der Web-App hinter den Nachrichten (NovaChatJellies.tsx)
+                    if (NovaJelliesStyle.USE_WEB_JELLIES) {
+                        NovaWebJellies(mode = NovaJelliesMode.CHAT, modifier = Modifier.matchParentSize())
+                    }
                     ConversationMessageComposer(
                         conversationId = conversationInfoViewState.conversationId,
                         bottomSheetVisible = bottomSheetVisible,

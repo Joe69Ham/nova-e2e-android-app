@@ -9,6 +9,8 @@
  */
 package com.wire.android.ui.home.conversations.messagelist
 
+import androidx.compose.ui.graphics.Color
+import com.wire.android.ui.nova.NovaJelliesStyle
 import android.annotation.SuppressLint
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
@@ -300,7 +302,10 @@ internal fun ConversationMessageList(
             modifier = modifier
                 .fillMaxSize()
                 .background(
-                    color = if (isBubbleUiEnabled) {
+                    // Nova E2E: durchsichtig wie in der Web-App (.messages-wrap transparent), damit die Quallen dahinter sichtbar sind
+                    color = if (NovaJelliesStyle.USE_WEB_JELLIES) {
+                        Color.Transparent
+                    } else if (isBubbleUiEnabled) {
                         colorsScheme().bubblesBackground
                     } else {
                         colorsScheme().surfaceContainerLow

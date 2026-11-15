@@ -18,6 +18,8 @@
 
 package com.wire.android.ui.home.messagecomposer
 
+import androidx.compose.ui.graphics.Color
+import com.wire.android.ui.nova.NovaJelliesStyle
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -191,7 +193,8 @@ private fun DisabledInteractionMessageComposer(
     learnMoreLink: String? = null,
     messageListContent: @Composable () -> Unit
 ) {
-    Surface(color = colorsScheme().surface) {
+    // Nova E2E: durchsichtig wie in der Web-App, damit die Quallen hinter den Nachrichten sichtbar sind
+    Surface(color = if (NovaJelliesStyle.USE_WEB_JELLIES) Color.Transparent else colorsScheme().surface) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -203,7 +206,7 @@ private fun DisabledInteractionMessageComposer(
 
             Box(
                 Modifier
-                    .background(color = colorsScheme().surfaceContainerLow)
+                    .background(color = if (NovaJelliesStyle.USE_WEB_JELLIES) Color.Transparent else colorsScheme().surfaceContainerLow)
                     .then(fillRemainingSpaceBetweenMessageListContentAndMessageComposer)
             ) {
                 messageListContent()

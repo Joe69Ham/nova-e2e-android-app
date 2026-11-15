@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.home.messagecomposer
 
+import com.wire.android.ui.nova.NovaJelliesStyle
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -223,7 +224,8 @@ fun EnabledMessageComposer(
 
         Surface(
             modifier = modifier,
-            color = colorsScheme().surface
+            // Nova E2E: durchsichtig wie in der Web-App, damit die Quallen hinter den Nachrichten sichtbar sind
+            color = if (NovaJelliesStyle.USE_WEB_JELLIES) Color.Transparent else colorsScheme().surface
         ) {
             Column(
                 modifier = Modifier
@@ -239,7 +241,8 @@ fun EnabledMessageComposer(
                 Box(
                     contentAlignment = Alignment.BottomCenter,
                     modifier = expandOrHideMessagesModifier
-                        .background(color = colorsScheme().surfaceContainerLow)
+                        // Nova E2E: Nachrichtenfläche durchsichtig wie in der Web-App, Quallen liegen dahinter
+                        .background(color = if (NovaJelliesStyle.USE_WEB_JELLIES) Color.Transparent else colorsScheme().surfaceContainerLow)
                 ) {
                     messageListContent()
                     if (!inputStateHolder.isTextExpanded) {
