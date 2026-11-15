@@ -11,15 +11,18 @@ canvas { display: block; pointer-events: none; }
 .novae2e-grid { display: none; }
 
 /* #auth – novaAuthStyles.ts: Bühne, Raster, Quallen (Telefon: @media max-width 1023px) */
-body.auth { background: radial-gradient(52% 44% at 28% 52%, rgba(212, 216, 220,.05), transparent 72%), #05070A; }
-body.auth .novae2e-grid { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+/* Nova E2E (Joe, 15.11.2026): Hintergrund nur Schwarz + Quallen. Lichtschein-Verlauf und Gitter aus novaAuthStyles.ts sind
+   abgeschaltet (nicht gelöscht): sie gelten nur noch für die Klasse .mit-web-gitter, die nie gesetzt wird. */
+body.auth { background: #05070A; }
+body.auth.mit-web-gitter { background: radial-gradient(52% 44% at 28% 52%, rgba(212, 216, 220,.05), transparent 72%), #05070A; }
+body.auth.mit-web-gitter .novae2e-grid { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none;
   background-image: linear-gradient(rgba(205, 209, 213,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(205, 209, 213,.05) 1px, transparent 1px); background-size: 46px 46px;
   -webkit-mask-image: radial-gradient(110% 90% at 30% 55%, #000 0%, rgba(0,0,0,.55) 50%, transparent 92%); mask-image: radial-gradient(110% 90% at 30% 55%, #000 0%, rgba(0,0,0,.55) 50%, transparent 92%); }
 body.auth canvas { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; pointer-events: none;
   -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 52%, rgba(0,0,0,.5) 68%, rgba(0,0,0,.16) 86%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 52%, rgba(0,0,0,.5) 68%, rgba(0,0,0,.16) 86%, transparent 100%); }
 @media (max-width: 1023px) {
   body.auth canvas { opacity: .6; -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 26%, #000 78%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0%, #000 26%, #000 78%, transparent 100%); }
-  body.auth .novae2e-grid { opacity: .7; }
+  body.auth.mit-web-gitter .novae2e-grid { opacity: .7; }
 }
 
 /* #loader – novae2e.less .nova-loader-canvas, body background #05070a */
