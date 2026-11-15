@@ -84,13 +84,7 @@ android {
             }
         }
 
-        val datadogApiKeyKey = "DATADOG_CLIENT_TOKEN"
-        val datadogApiKey: String? = System.getenv(datadogApiKeyKey) ?: project.getLocalProperty(datadogApiKeyKey, null)
-        buildConfigField("String", datadogApiKeyKey, datadogApiKey?.let { "\"$it\"" } ?: "null")
-
-        val datadogAppIdKey = "DATADOG_APP_ID"
-        val appId: String? = System.getenv(datadogAppIdKey) ?: project.getLocalProperty(datadogAppIdKey, null)
-        buildConfigField("String", datadogAppIdKey, appId?.let { "\"$it\"" } ?: "null")
+        // Nova E2E: keine Datadog-Konfiguration (kein Logging an Dritte)
 
         // DOMAIN_REMOVAL_KEYS_FOR_REPAIR json format {"domain": ["some hex string key"]}
         val domainRemovalKeysForRepair = "DOMAIN_REMOVAL_KEYS_FOR_REPAIR"
@@ -151,13 +145,9 @@ android {
     sourceSets {
         allFlavors.forEach { flavor ->
             getByName(flavor) {
-                if (flavor in internalFlavors) {
-                    kotlin.directories.add("src/private/kotlin")
-                    println("Adding external datadog logger private sourceSets to '$flavor' flavor")
-                } else {
-                    kotlin.directories.add("src/public/kotlin")
-                    println("Adding external datadog logger sourceSets to '$flavor' flavor")
-                }
+                // Nova E2E: alle Flavors nutzen den No-op-Logger aus src/public, src/private (Datadog) wird nie kompiliert
+                kotlin.directories.add("src/public/kotlin")
+                println("Adding no-op external logger sourceSets to '$flavor' flavor")
 
                 if (flavor in fossFlavors) {
                     kotlin.directories.add("src/foss/kotlin")
@@ -371,26 +361,7 @@ dependencies {
     // oauth dependencies
     implementation(libs.openIdAppOauth)
 
-    // Alpha, dev, and beta only tracking & logging
-    devImplementation(libs.dataDog.core)
-    alphaImplementation(libs.dataDog.core)
-    betaImplementation(libs.dataDog.core)
-
-    devImplementation(libs.dataDog.logs)
-    alphaImplementation(libs.dataDog.logs)
-    betaImplementation(libs.dataDog.logs)
-
-    devImplementation(libs.dataDog.trace)
-    alphaImplementation(libs.dataDog.trace)
-    betaImplementation(libs.dataDog.trace)
-
-    devImplementation(libs.dataDog.rum)
-    alphaImplementation(libs.dataDog.rum)
-    betaImplementation(libs.dataDog.rum)
-
-    devImplementation(libs.dataDog.compose)
-    alphaImplementation(libs.dataDog.compose)
-    betaImplementation(libs.dataDog.compose)
+    // Nova E2E: Datadog-Tracking/Logging entfernt (keine Verbindungen zu Dritten)
 
     implementation(projects.ksp)
     ksp(project(":ksp"))
