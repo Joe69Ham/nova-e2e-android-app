@@ -30,15 +30,14 @@ sealed class ProductFlavors(
 ) {
     override fun toString(): String = this.buildName
 
-    object Dev : ProductFlavors("dev", "Wire Dev")
+    object Dev : ProductFlavors("dev", "Nova E2E Dev")
 
-    object Beta : ProductFlavors("beta", "Wire Beta")
-    object Alpha : ProductFlavors("alpha", "Wire Alpha")
-    object Production : ProductFlavors("prod", "Wire", shareduserId = "com.waz.userid")
+    object Beta : ProductFlavors("beta", "Nova E2E Beta")
+    object Alpha : ProductFlavors("alpha", "Nova E2E Alpha")
+    object Production : ProductFlavors("prod", "Nova E2E")
     object Fdroid : ProductFlavors(
         buildName = "fdroid",
-        appName = "Wire",
-        shareduserId = "com.waz.userid",
+        appName = "Nova E2E",
         versionNameSuffix = ""
     )
 
