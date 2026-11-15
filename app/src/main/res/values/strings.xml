@@ -265,7 +265,8 @@
     <string name="content_description_empty"> </string>
     <!-- Non translatable strings-->
     <string name="url_android_release_notes" translatable="false">https://novaos.cloud/e2e</string>
-    <string name="url_android_release_notes_feed" translatable="false">https://novaos.cloud/e2e</string>
+    <!-- Nova E2E: kein RSS-Feed, leer = kein Abruf -->
+    <string name="url_android_release_notes_feed" translatable="false"></string>
     <string name="url_maps_location_coordinates_fallback" translatable="false">geo:%2$f,%3$f?z=%1$d</string>
     <!-- Wire Urls - Non translatable -->
     <string name="url_wire_website" translatable="false">https://novaos.cloud/e2e</string>

@@ -44,6 +44,7 @@ class WhatsNewViewModel @Inject constructor(@ApplicationContext context: Context
         viewModelScope.launch {
             val feedUrl = context.resources.getString(R.string.url_android_release_notes_feed)
             val items = try {
+                // Nova E2E: leere Feed-URL -> kein RSS-Abruf
                 if (feedUrl.isNotBlank()) {
                     rssParser.getRssChannel(feedUrl).items
                 } else {
