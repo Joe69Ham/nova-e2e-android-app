@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.home.conversationslist.model
 
+import com.wire.android.ui.nova.NovaDisplayNames
 import androidx.compose.runtime.Immutable
 import com.wire.android.model.BadgeEventType
 import com.wire.android.model.UserAvatarData
@@ -190,7 +191,8 @@ fun ConversationItem.PrivateConversation.toUserInfoLabel(showLegalHoldIndicator:
         membership = conversationInfo.membership,
         unavailable = conversationInfo.isSenderUnavailable,
         mlsVerificationStatus = mlsVerificationStatus,
-        proteusVerificationStatus = proteusVerificationStatus
+        proteusVerificationStatus = proteusVerificationStatus,
+        isNovaAdmin = NovaDisplayNames.isAdmin(userId)
     )
 
 fun ConversationItem.ConnectionConversation.toUserInfoLabel(showLegalHoldIndicator: Boolean) =

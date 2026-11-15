@@ -68,6 +68,8 @@ import com.wire.android.ui.common.topappbar.NavigationIconButton
 import com.wire.android.ui.common.topappbar.NavigationIconType
 import com.wire.android.ui.home.conversations.info.ConversationAvatar
 import com.wire.android.ui.home.conversations.info.ConversationDetailsData
+import com.wire.android.ui.nova.NovaAdminBadge
+import com.wire.android.ui.nova.NovaDisplayNames
 import com.wire.android.ui.home.conversations.info.ConversationInfoViewState
 import com.wire.android.ui.home.conversationslist.common.ChannelConversationAvatar
 import com.wire.android.ui.home.conversationslist.common.RegularGroupConversationAvatar
@@ -160,6 +162,11 @@ private fun ConversationScreenTopAppBarContent(
                         .weight(weight = 1f, fill = false)
                         .semantics { heading() }
                 )
+                // Nova E2E: Admin-Abzeichen neben dem Namen (nur 1:1) wie in der Web-App
+                val novaOneOne = conversationInfoViewState.conversationDetailsData as? ConversationDetailsData.OneOne
+                if (novaOneOne != null && NovaDisplayNames.isAdmin(novaOneOne.otherUserId)) {
+                    NovaAdminBadge()
+                }
                 ConversationVerificationIcons(
                     conversationInfoViewState.protocolInfo,
                     conversationInfoViewState.mlsVerificationStatus,

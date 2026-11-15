@@ -28,6 +28,7 @@ import com.wire.android.ui.common.R
 import com.wire.android.ui.common.MembershipQualifierLabel
 import com.wire.android.ui.home.conversationslist.model.Membership
 import com.wire.android.ui.home.conversationslist.model.hasLabel
+import com.wire.android.ui.nova.NovaAdminBadge
 import com.wire.kalium.logic.data.conversation.Conversation
 
 @Composable
@@ -42,6 +43,10 @@ fun UserLabel(
             showLegalHoldIndicator = showLegalHoldIndicator,
             modifier = modifier,
             badges = {
+                // Nova E2E: Admin-Abzeichen neben dem Namen (nur 1:1) wie in der Web-App
+                if (isNovaAdmin) {
+                    NovaAdminBadge()
+                }
                 if (membership.hasLabel()) {
                     Spacer(modifier = Modifier.width(6.dp))
                     MembershipQualifierLabel(membership)
@@ -59,4 +64,5 @@ data class UserInfoLabel(
     val unavailable: Boolean = false,
     val proteusVerificationStatus: Conversation.VerificationStatus? = null,
     val mlsVerificationStatus: Conversation.VerificationStatus? = null,
+    val isNovaAdmin: Boolean = false,
 )

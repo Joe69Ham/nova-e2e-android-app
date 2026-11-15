@@ -75,6 +75,8 @@ import com.wire.android.ui.common.button.WireSecondaryButton
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.common.progress.WireCircularProgressIndicator
 import com.wire.android.ui.home.conversationslist.model.Membership
+import com.wire.android.ui.nova.NovaAdminBadge
+import com.wire.android.ui.nova.NovaDisplayNames
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.ui.theme.wireColorScheme
 import com.wire.android.ui.theme.wireDimensions
@@ -200,7 +202,8 @@ fun UserProfileInfo(
                     fullName = fullName,
                     isLoading = isLoading,
                     isProteusVerified = isProteusVerified,
-                    isMLSVerified = isMLSVerified
+                    isMLSVerified = isMLSVerified,
+                    isNovaAdmin = NovaDisplayNames.isAdmin(userId)
                 )
 
             val profileNameDescription =
@@ -305,9 +308,11 @@ private fun processFullName(
     isLoading: Boolean,
     isProteusVerified: Boolean,
     isMLSVerified: Boolean,
+    isNovaAdmin: Boolean = false,
 ): Pair<AnnotatedString, MutableMap<String, InlineTextContent>> {
     val proteusIcon = "proteusIcon"
     val mlsIcon = "mlsIcon"
+    val novaAdminIcon = "novaAdminIcon"
     val text = buildAnnotatedString {
         val processedFullName = createMiddleEllipsizeIfNeeded(fullName)
         append(
@@ -322,6 +327,8 @@ private fun processFullName(
 
         if (isProteusVerified) appendInlineContent(proteusIcon, "[icon1]")
         if (isMLSVerified) appendInlineContent(mlsIcon, "[icon2]")
+        // Nova E2E: Admin-Abzeichen neben dem Namen wie in der Web-App
+        if (isNovaAdmin) appendInlineContent(novaAdminIcon, "[icon3]")
     }
     val inlineContent: MutableMap<String, InlineTextContent> = mutableMapOf()
     if (isProteusVerified) {
@@ -341,6 +348,16 @@ private fun processFullName(
                 placeholderVerticalAlign = PlaceholderVerticalAlign.Bottom
             )
         ) { MLSVerifiedIcon() }
+    }
+    if (isNovaAdmin) {
+        // 6 dp Abstand + 16 dp Abzeichen
+        inlineContent[novaAdminIcon] = InlineTextContent(
+            Placeholder(
+                width = 22.sp,
+                height = 16.sp,
+                placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+            )
+        ) { NovaAdminBadge() }
     }
     return Pair(text, inlineContent)
 }

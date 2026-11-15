@@ -32,6 +32,8 @@ import com.wire.android.ui.common.applyIf
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.common.typography
 import com.wire.android.ui.home.conversations.model.MessageHeader
+import com.wire.android.ui.nova.NovaAdminBadge
+import com.wire.android.ui.nova.NovaDisplayNames
 import com.wire.android.ui.theme.Accent
 import com.wire.android.ui.theme.wireColorScheme
 import com.wire.android.ui.theme.wireTypography
@@ -59,6 +61,10 @@ fun MessageAuthorRow(
                     messageStyle,
                     modifier = Modifier.weight(weight = 1f, fill = false)
                 )
+                // Nova E2E: Admin-Abzeichen neben dem Absendernamen wie in der Web-App
+                if (NovaDisplayNames.isAdmin(userId)) {
+                    NovaAdminBadge()
+                }
                 UserBadge(
                     membership = membership,
                     connectionState = connectionState,
