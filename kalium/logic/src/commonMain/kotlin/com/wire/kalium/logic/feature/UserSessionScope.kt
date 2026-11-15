@@ -2791,6 +2791,7 @@ public class UserSessionScope internal constructor(
         )
     }
 
+    // Nova E2E: wird von der App nicht verwendet (GIF-Downloads würden giphy.com kontaktieren); nicht aufrufen
     public val giphy: GiphyScope by lazy {
         GiphyScope(
             giphyRepository = GiphyDataSource(authenticatedNetworkContainer.giphyApi, kaliumFileSystem),
