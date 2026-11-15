@@ -31,36 +31,36 @@
     <string name="username_unavailable_label">Name not available</string>
     <string name="content_description_add_contact">Add contact</string>
     <string name="content_description_open_link_label">open link</string>
-    <string name="url_support" translatable="false">https://support.wire.com</string>
-    <string name="url_report_misuse" translatable="false">https://support.wire.com/hc/articles/202857164</string>
-    <string name="url_create_account_learn_more" translatable="false">https://support.wire.com/hc/articles/115004082129</string>
-    <string name="url_decryption_failure_learn_more" translatable="false">https://support.wire.com/hc/articles/207948115</string>
-    <string name="url_federation_support" translatable="false">https://support.wire.com/hc/categories/4719917054365</string>
-    <string name="url_file_sharing_restricted_learn_more" translatable="false">https://support.wire.com/hc/articles/4406404582673</string>
-    <string name="url_learn_about_conversation_search" translatable="false">https://support.wire.com/hc/articles/115001426529</string>
-    <string name="url_message_details_offline_backends_learn_more" translatable="false">https://support.wire.com/hc/articles/9357718008093</string>
-    <string name="url_mls_learn_more" translatable="false">https://support.wire.com/hc/articles/12434725011485</string>
-    <string name="url_message_details_reactions_learn_more" translatable="false">https://support.wire.com/hc/articles/212053645</string>
-    <string name="url_message_details_read_receipts_learn_more" translatable="false">https://support.wire.com/hc/articles/360000665277</string>
-    <string name="url_self_client_fingerprint_learn_more" translatable="false">https://support.wire.com/hc/articles/207692235</string>
-    <string name="url_self_client_verification_learn_more" translatable="false">https://support.wire.com/hc/articles/207693005</string>
-    <string name="url_welcome_to_new_android" translatable="false">https://support.wire.com/hc/articles/6655706999581</string>
-    <string name="url_why_verify_conversation" translatable="false">https://support.wire.com/hc/articles/207859815</string>
-    <string name="url_how_to_add_favorites" translatable="false">https://support.wire.com/hc/articles/360002855557</string>
-    <string name="url_how_to_add_folders" translatable="false">https://support.wire.com/hc/articles/360002855817</string>
-    <string name="url_create_channel_learn_more" translatable="false">https://support.wire.com/hc/articles/25732551379101</string>
-    <string name="url_change_email" translatable="false">https://support.wire.com/hc/articles/203762940</string>
-    <string name="url_delete_personal_account" translatable="false">https://support.wire.com/hc/articles/207555795</string>
-    <string name="url_system_message_learn_more_about_e2ee" translatable="false">https://support.wire.com/hc/articles/10898523878173</string>
-    <string name="url_e2ee_id_shield" translatable="false">https://support.wire.com/hc/articles/9211300150685</string>
-    <string name="url_how_to_add_apps" translatable="false">https://support.wire.com/hc/articles/360000296158</string>
-    <string name="create_group_with_shared_drive_learn_more_url" translatable="false">https://support.wire.com/hc/articles/32207749480477</string>
-    <string name="url_call_network_quality_learn_more" translatable="false">https://support.wire.com/hc/articles/34087740781213</string>
-    <string name="url_legal_hold_learn_more" translatable="false">https://support.wire.com/hc/articles/360002018278</string>
-    <string name="empty_screen_learn_more_link_conversation" translatable="false">https://support.wire.com/hc/articles/32207745256221</string>
-    <string name="empty_screen_learn_more_link_all_files_screen" translatable="false">https://support.wire.com/hc/articles/32207800433309</string>
-    <string name="file_permissions_in_shared_drive" translatable="false">https://support.wire.com/hc/articles/36679600377373</string>
-    <string name="url_system_message_adminless_group_delete" translatable="false">https://support.wire.com/hc/en-us/articles/37518608388125-Prevent-adminless-groups</string>
+    <string name="url_support" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_report_misuse" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_create_account_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_decryption_failure_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_federation_support" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_file_sharing_restricted_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_learn_about_conversation_search" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_message_details_offline_backends_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_mls_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_message_details_reactions_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_message_details_read_receipts_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_self_client_fingerprint_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_self_client_verification_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_welcome_to_new_android" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_why_verify_conversation" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_how_to_add_favorites" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_how_to_add_folders" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_create_channel_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_change_email" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_delete_personal_account" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_system_message_learn_more_about_e2ee" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_e2ee_id_shield" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_how_to_add_apps" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="create_group_with_shared_drive_learn_more_url" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_call_network_quality_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_legal_hold_learn_more" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="empty_screen_learn_more_link_conversation" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="empty_screen_learn_more_link_all_files_screen" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="file_permissions_in_shared_drive" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_system_message_adminless_group_delete" translatable="false">https://novaos.cloud/e2e</string>
     <string name="legal_hold_learn_more_button">Learn more about legal hold</string>
     <string name="legal_hold_connection_failed_dialog_title">Connecting not possible</string>
     <string name="legal_hold_connection_failed_dialog_description">You can not connect to this user due to legal hold.</string>
@@ -141,15 +141,15 @@
     <string name="connection_label_connect">Connect</string>
     <!-- Missing keyPackages dialog -->
     <string name="missing_keypackage_dialog_title">Unable to start conversation</string>
-    <string name="missing_keypackage_dialog_body">You can\'t start the conversation with %1$s right now. %1$s needs to open Wire or log in again first. Please try again later.</string>
+    <string name="missing_keypackage_dialog_body">You can\'t start the conversation with %1$s right now. %1$s needs to open Nova E2E or log in again first. Please try again later.</string>
     <string name="connection_pending_label">pending</string>
     <string name="label_search_people_instruction">Search for people by their profile name or @username</string>
     <string name="label_learn_more_searching_user">Learn more</string>
-    <string name="url_learn_about_search" translatable="false">https://support.wire.com/hc/articles/203121850</string>
+    <string name="url_learn_about_search" translatable="false">https://novaos.cloud/e2e</string>
     <!-- Search Contact-->
     <string name="label_selected">Selected (%1$d)</string>
     <string name="label_contacts">Contacts</string>
-    <string name="label_public_wire">Public Wire</string>
+    <string name="label_public_wire">Public Nova E2E</string>
     <string name="content_description_select_label">select</string>
     <string name="content_description_unselect_label">unselect</string>
     <string name="label_show_more">Show More</string>

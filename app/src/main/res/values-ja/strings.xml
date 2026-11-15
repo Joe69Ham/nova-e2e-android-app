@@ -86,7 +86,7 @@
     <string name="content_description_block_the_user">ブロック</string>
     <string name="content_description_unblock_the_user">ブロック解除</string>
     <string name="content_description_conversation_phone_icon">音声通話を開始</string>
-    <string name="content_description_welcome_wire_logo">Wire</string>
+    <string name="content_description_welcome_wire_logo">Nova E2E</string>
     <string name="content_description_conversation_mention_someone">他のユーザーをメンション</string>
     <string name="content_description_send_button">送信</string>
     <string name="content_description_menu_button">メインナビゲーション</string>
@@ -168,35 +168,35 @@
     <string name="welcome_footer_text">友人や家族とチャットしたいですか？</string>
     <string name="welcome_footer_link">無料でプライベートアカウントを作成する</string>
     <string name="welcome_button_create_personal_account">個人アカウントを作成</string>
-    <string name="welcome_screen_carousel_item_message_1">最も安全なコラボレーションプラットフォームのWireへようこそ！</string>
+    <string name="welcome_screen_carousel_item_message_1">最も安全なコラボレーションプラットフォームのNova E2Eへようこそ！</string>
     <string name="welcome_screen_carousel_item_message_2">あなたの情報が安全に保管されているという強い自信</string>
     <string name="welcome_screen_carousel_item_message_3">最大50人での暗号化された音声・ビデオ会議</string>
     <string name="welcome_screen_carousel_item_message_4">チームや顧客との安全なファイル共有</string>
-    <string name="welcome_screen_carousel_item_message_5">Wireは独立して監査されていて、ISOやCCPA、GDPR、SOXに準拠しています</string>
+    <string name="welcome_screen_carousel_item_message_5">Nova E2Eは独立して監査されていて、ISOやCCPA、GDPR、SOXに準拠しています</string>
     <string name="welcome_button_create_team">チームを作成</string>
     <string name="server_details_dialog_body">バックエンド名:\n%1$s\n\nバックエンドURL:\n%2$s</string>
     <string name="server_details_dialog_body_with_proxy">バックエンド名:\n%1$s\n\nバックエンドURL:\n%2$s\n\nプロキシURL:\n%3$s\n\nプロキシ認証:\n%4$s</string>
     <string name="server_details_dialog_title">オンプレミスのバックエンド</string>
-    <string name="welcome_migration_dialog_title">👋Wireの新しいAndroidアプリへようこそ</string>
-    <string name="welcome_migration_dialog_continue">Wireを使い始める</string>
+    <string name="welcome_migration_dialog_title">👋Nova E2Eの新しいAndroidアプリへようこそ</string>
+    <string name="welcome_migration_dialog_continue">Nova E2Eを使い始める</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">更新が必要です</string>
-    <string name="api_versioning_client_update_required_message">新機能が利用できない状態です。このアカウントでアプリを使うにはWireを最新のバージョンにアップデートしてください。</string>
+    <string name="api_versioning_client_update_required_message">新機能が利用できない状態です。このアカウントでアプリを使うにはNova E2Eを最新のバージョンにアップデートしてください。</string>
     <string name="api_versioning_server_version_not_supported_title">サポートされていないサーバーのバージョン</string>
-    <string name="api_versioning_server_version_not_supported_message">このWireサーバーをアップデートする必要があります。システム管理者にお問い合わせください。</string>
+    <string name="api_versioning_server_version_not_supported_message">このNova E2Eサーバーをアップデートする必要があります。システム管理者にお問い合わせください。</string>
     <!-- Migration -->
-    <string name="migration_title">Wireをセットアップ</string>
+    <string name="migration_title">Nova E2Eをセットアップ</string>
     <string name="migration_message">アプリを設定中です。しばらくお待ちください</string>
     <string name="migration_message_unknown">データの移行中です。しばらくお待ちください</string>
     <string name="migration_accounts_message">アカウントの移行中…</string>
     <string name="migration_messages_message">メッセージの移行中…</string>
     <string name="migration_title_step">ステップ%1$d/%2$d</string>
     <string name="migration_title_almost_done">もうすぐ完了です！</string>
-    <string name="migration_title_updated">Wireをセットアップ</string>
-    <string name="migration_login_required">古いバージョンのWireからメッセージを移行するには、アカウントにログインする必要があります。</string>
-    <string name="migration_login_required_specific_account">古いバージョンのWireからメッセージを移行するには、アカウント%sにログインする必要があります。</string>
+    <string name="migration_title_updated">Nova E2Eをセットアップ</string>
+    <string name="migration_login_required">古いバージョンのNova E2Eからメッセージを移行するには、アカウントにログインする必要があります。</string>
+    <string name="migration_login_required_specific_account">古いバージョンのNova E2Eからメッセージを移行するには、アカウント%sにログインする必要があります。</string>
     <string name="migration_login_required_specific_account_name">“%1$s (@%2$s)“</string>
-    <string name="migration_messages_failure">申し訳ありませんが、古いバージョンのWireとの互換性が無いため、一部のメッセージと会話は移行できませんでした(エラーコード: %s)</string>
+    <string name="migration_messages_failure">申し訳ありませんが、古いバージョンのNova E2Eとの互換性が無いため、一部のメッセージと会話は移行できませんでした(エラーコード: %s)</string>
     <string name="migration_cancel_title">移行をキャンセル</string>
     <string name="migration_cancel_message">アプリを閉じて進行中の移行をキャンセルしてもよろしいですか？</string>
     <!-- Enterprise Login -->
@@ -238,7 +238,7 @@
     <string name="second_factor_code_error">無効なコードであるか、最大試行回数を超えました。再試行するか、別のコードをリクエストしてください。</string>
     <!-- Remove Device -->
     <string name="remove_device_title">デバイスの削除</string>
-    <string name="remove_device_message">このデバイスでWireを使用するには、他のデバイスを 1 つ削除してください。</string>
+    <string name="remove_device_message">このデバイスでNova E2Eを使用するには、他のデバイスを 1 つ削除してください。</string>
     <string name="remove_device_label">デバイス</string>
     <string name="remove_device_id_and_time_label">Proteus ID: %1$s\n追加: %2$s</string>
     <string name="remove_device_id_and_time_label_active_label">Proteus ID: %1$s\n追加: %2$s\nアクティブ: %3$s</string>
@@ -260,7 +260,7 @@
     <string name="e2ei_certificat_status_not_activated">有効化されていません</string>
     <!-- Register Device -->
     <string name="register_device_title">このデバイスを追加</string>
-    <string name="register_device_text">このデバイスでWireを使用するにはパスワードを入力してください。</string>
+    <string name="register_device_text">このデバイスでNova E2Eを使用するにはパスワードを入力してください。</string>
     <!-- Delete Message -->
     <string name="delete_message_dialog_title">メッセージを削除しますか？</string>
     <string name="delete_message_dialog_message">メッセージを自分の会話から削除しても、他の参加者からはそのメッセージは見えます。\n\nメッセージを全員の会話から削除すると、全ての参加者の会話から削除されます。\n\n削除したメッセージは復元できません。</string>
@@ -275,7 +275,7 @@
     <string name="label_quote_original_message_date">%sからの元のメッセージ</string>
     <!-- Create Account -->
     <string name="create_personal_account_summary_title">個人アカウントを作成しました</string>
-    <string name="create_personal_account_text">Wireのパブリッククラウドサーバーを使用して、友人や家族と安全にチャットできます。</string>
+    <string name="create_personal_account_text">Nova E2Eのパブリッククラウドサーバーを使用して、友人や家族と安全にチャットできます。</string>
     <string name="create_personal_account_email_text">メールアドレスを入力して、最も安全なコラボレーションプラットフォームを使い始めましょう。</string>
     <!-- Conversations -->
     <!-- Import/Export External Media -->

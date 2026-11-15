@@ -205,8 +205,8 @@
     <string name="content_description_login_email_field">ඔබගේ විද්‍යුත් තැපෑල ඇතුළත් කරන්න.</string>
     <string name="content_description_enterprise_login_email_field">ඔබගේ විද්‍යුත් තැපෑල හෝ SSO කේතය ඇතුළත් කරන්න.</string>
     <string name="content_description_login_password_field">ඔබගේ මුරපදය ඇතුළත් කරන්න.</string>
-    <string name="content_description_login_sso_code_field">ඔබගේ SSO කේතය හෝ Wire විද්‍යුත් තැපෑල ඇතුළත් කරන්න.</string>
-    <string name="content_description_whats_new_welcome_item">Wire හි නව Android යෙදුමට සාදරයෙන් පිළිගනිමු, සහාය පිටුවට සබැඳිය.</string>
+    <string name="content_description_login_sso_code_field">ඔබගේ SSO කේතය හෝ Nova E2E විද්‍යුත් තැපෑල ඇතුළත් කරන්න.</string>
+    <string name="content_description_whats_new_welcome_item">Nova E2E හි නව Android යෙදුමට සාදරයෙන් පිළිගනිමු, සහාය පිටුවට සබැඳිය.</string>
     <string name="content_description_whats_new_all_releases_item">සියලුම Android නිකුතු සටහන්, නිකුතු සටහන් දළ විශ්ලේෂණයට සබැඳිය</string>
     <string name="content_description_whats_new_release_item">%1$s, %2$s, නිකුතු විස්තර සඳහා සබැඳිය</string>
     <string name="content_description_empty"></string>
@@ -235,7 +235,7 @@
     <string name="search_no_results">ගැළපීම් හමු නොවිණි</string>
     <!--Whats New -->
     <string name="whats_new_screen_title">මොනවාද අළුත්?</string>
-    <string name="whats_new_welcome_to_new_android_app_label">👋 Wire හි නව Android යෙදුමට සාදරයෙන් පිළිගනිමු!</string>
+    <string name="whats_new_welcome_to_new_android_app_label">👋 Nova E2E හි නව Android යෙදුමට සාදරයෙන් පිළිගනිමු!</string>
     <string name="whats_new_release_notes_group_title">නිකුතු සටහන්</string>
     <string name="whats_new_android_release_notes_label">ඇන්ඩ්‍රොයිඩ් නිකුතු සටහන්</string>
     <!-- Settings -->
@@ -277,10 +277,10 @@
     <string name="migration_title_step">පියවර %1$d/%2$d</string>
     <string name="migration_title_almost_done">සියල්ල අහවරයි!</string>
     <string name="migration_title_updated">වයර් පිහිටුවමින්</string>
-    <string name="migration_login_required">ඔබගේ පණිවිඩ Wire හි පැරණි අනුවාදයෙන් සංක්‍රමණය කිරීම සඳහා, ඔබ ඔබගේ ගිණුමට ලොග් විය යුතුය.</string>
-    <string name="migration_login_required_specific_account">ඔබගේ පණිවිඩ Wire හි පැරණි අනුවාදයෙන් සංක්‍රමණය කිරීම සඳහා, ඔබ ඔබේ %sගිණුමට ලොග් විය යුතුය.</string>
+    <string name="migration_login_required">ඔබගේ පණිවිඩ Nova E2E හි පැරණි අනුවාදයෙන් සංක්‍රමණය කිරීම සඳහා, ඔබ ඔබගේ ගිණුමට ලොග් විය යුතුය.</string>
+    <string name="migration_login_required_specific_account">ඔබගේ පණිවිඩ Nova E2E හි පැරණි අනුවාදයෙන් සංක්‍රමණය කිරීම සඳහා, ඔබ ඔබේ %sගිණුමට ලොග් විය යුතුය.</string>
     <string name="migration_login_required_specific_account_name">“%1$s (@%2$s)“</string>
-    <string name="migration_messages_failure">අවාසනාවකට, Wire හි පැරණි අනුවාදය සමඟ නොගැලපීම හේතුවෙන් සියලුම පණිවිඩ සහ සංවාද සංක්‍රමණය කිරීමට නොහැකි විය (දෝෂ කේතය: %s)</string>
+    <string name="migration_messages_failure">අවාසනාවකට, Nova E2E හි පැරණි අනුවාදය සමඟ නොගැලපීම හේතුවෙන් සියලුම පණිවිඩ සහ සංවාද සංක්‍රමණය කිරීමට නොහැකි විය (දෝෂ කේතය: %s)</string>
     <string name="migration_cancel_title">සංක්‍රමණය අවලංගු කරන්න</string>
     <string name="migration_cancel_message">ඔබට යෙදුම වසා දමා දැනට සිදුවෙමින් පවතින සංක්‍රමණය අවලංගු කිරීමට අවශ්‍ය බව ඔබට විශ්වාසද?</string>
     <!-- Enterprise Login -->
@@ -291,8 +291,8 @@
     <string name="enterprise_login_user_identifier_label">ඊමේල් හෝ SSO කේතය</string>
     <string name="enterprise_login_user_identifier_label_placeholder">ඊමේල් හෝ SSO කේතය ඇතුළත් කරන්න</string>
     <string name="enterprise_login_error_invalid_user_identifier">කරුණාකර වලංගු විද්‍යුත් තැපෑලක් හෝ SSO කේතයක් ඇතුළත් කරන්න.</string>
-    <string name="enterprise_login_create_account_label">Wire ගිණුමක් නැද්ද?</string>
-    <string name="enterprise_login_on_prem_welcome_title">%sසඳහා Wire Enterprise වෙත සාදරයෙන් පිළිගනිමු!</string>
+    <string name="enterprise_login_create_account_label">Nova E2E ගිණුමක් නැද්ද?</string>
+    <string name="enterprise_login_on_prem_welcome_title">%sසඳහා Nova E2E Enterprise වෙත සාදරයෙන් පිළිගනිමු!</string>
     <string name="enterprise_login_verification_code_title">ඔබට තැපෑලක් තිබේ.</string>
     <!-- Login -->
     <string name="login_title">පිවිසෙන්න</string>
@@ -688,7 +688,7 @@
     <string name="label_system_message_conversation_history_lost_protocol_changed">ඔබ නිසි කලට යෙදුම යාවත්කාල කර නැත. ඇතැම් පණිවිඩ මෙහි නොපෙන්වයි.</string>
     <string name="label_system_message_conversation_protocol_changed_proteus">සංකේතාංකන ප්‍රොටෝකෝලයේ සංක්‍රමණය අවලංගු කරන ලදී.</string>
     <string name="label_system_message_conversation_protocol_changed_during_a_call">MLS වෙත සංක්‍රමණය හේතුවෙන් ඔබගේ වත්මන් ඇමතුම ගැටලු සහගත විය හැකිය. එසේ වුවහොත්, විසන්ධි කර නැවත අමතන්න.</string>
-    <string name="label_system_message_conversation_protocol_changed_mixed">සංකේතාංකන ප්‍රොටෝකෝලය සංක්‍රමණය කිරීම ආරම්භ කර ඇත. ඔබගේ සියලුම Wire සේවාලාභීන් යාවත්කාලීන කර ඇති බවට වග බලා ගන්න.</string>
+    <string name="label_system_message_conversation_protocol_changed_mixed">සංකේතාංකන ප්‍රොටෝකෝලය සංක්‍රමණය කිරීම ආරම්භ කර ඇත. ඔබගේ සියලුම Nova E2E සේවාලාභීන් යාවත්කාලීන කර ඇති බවට වග බලා ගන්න.</string>
     <string name="label_system_message_conversation_protocol_changed_mls">මෙම සංවාදය දැන් නව පණිවිඩකරණ ස්ථර ආරක්‍ෂණ (MLS) කෙටුම්පත භාවිතා කරයි. බාධාවකින් තොරව සන්නිවේදනය සඳහා සැමවිටම ඔබගේ උපාංග වලට නවතම වයර් අනුවාදය බාගන්න.</string>
     <string name="label_system_message_receipt_mode_on">සක්‍රියයි</string>
     <string name="label_system_message_receipt_mode_off">අක්‍රියයි</string>
@@ -933,11 +933,11 @@
     <string name="calling_feature_unavailable_team_member_message_alert">සම්මන්ත්‍රණ ඇමතුමක් ආරම්භ කිරීමට, ඔබේ කණ්ඩායම ව්‍යවසාය සැලැස්මට උත්ශ්‍රේණි කළ යුතුය.</string>
     <string name="calling_feature_unavailable_team_admin_title_alert">ව්‍යවසාය වෙත උත්ශ්‍රේණි කරන්න</string>
     <string name="calling_feature_unavailable_team_admin_message_alert">ඔබේ කණ්ඩායම දැනට නොමිලේ මූලික සැලැස්මේ සිටී. සම්මන්ත්‍රණ ආරම්භ කිරීම සහ තවත් බොහෝ විශේෂාංග වෙත ප්‍රවේශ වීමට ව්‍යවසාය වෙත උත්ශ්‍රේණි කරන්න.</string>
-    <string name="calling_feature_unavailable_team_admin_message_link_alert">Wire හි මිලකරණය පිළිබඳ වැඩිදුර ඉගෙන ගන්න</string>
+    <string name="calling_feature_unavailable_team_admin_message_link_alert">Nova E2E හි මිලකරණය පිළිබඳ වැඩිදුර ඉගෙන ගන්න</string>
     <string name="calling_feature_unavailable_team_admin_upgrade_action_alert">දැන් උත්ශ්‍රේණි කරන්න</string>
     <string name="calling_feature_enabled_title_alert">වයර් ව්‍යවසාය</string>
-    <string name="calling_feature_enabled_message_alert">ඔබේ කණ්ඩායම Wire Enterprise වෙත උත්ශ්‍රේණි කරන ලද අතර, එමඟින් ඔබට සම්මන්ත්‍රණ ඇමතුම් සහ තවත් බොහෝ විශේෂාංග වෙත ප්‍රවේශය ලබා දේ.</string>
-    <string name="calling_feature_enabled_message_link_alert">Wire Enterprise ගැන තව දැනගන්න</string>
+    <string name="calling_feature_enabled_message_alert">ඔබේ කණ්ඩායම Nova E2E Enterprise වෙත උත්ශ්‍රේණි කරන ලද අතර, එමඟින් ඔබට සම්මන්ත්‍රණ ඇමතුම් සහ තවත් බොහෝ විශේෂාංග වෙත ප්‍රවේශය ලබා දේ.</string>
+    <string name="calling_feature_enabled_message_link_alert">Nova E2E Enterprise ගැන තව දැනගන්න</string>
     <string name="calling_screen_connecting_until_call_established">සබැඳෙමින්…</string>
     <string name="calling_confirm_start_call_title_dialog">ඇමතුමක් අරඹන්න</string>
     <string name="calling_confirm_start_call_description_dialog">ඔබට %1$s දෙනෙකුට ඇමතීමට වුවමනාද?</string>
@@ -956,7 +956,7 @@
     <string name="connection_label_send_unverified_warning">සම්බන්ධ වීමට පෙර %sගේ අනන්‍යතාවය නිශ්චිත කරගන්න.</string>
     <string name="connection_label_received_unverified_warning">සම්බන්ධතා ඉල්ලීම පිළිගැනීමට පෙර පුද්ගලයාගේ අනන්‍යතාවය සත්‍යාපනය කරගන්න.</string>
     <string name="connection_label_user_not_found_warning_title">වයර්ට මේ පුද්ගලයාව හොයාගන්න බෑ.</string>
-    <string name="connection_label_user_not_found_warning_description">ඔබට මෙම ගිණුම සමඟ අවසරය නොමැති විය හැකිය, නැතහොත් පුද්ගලයා Wire හි නොමැති විය හැකිය.</string>
+    <string name="connection_label_user_not_found_warning_description">ඔබට මෙම ගිණුම සමඟ අවසරය නොමැති විය හැකිය, නැතහොත් පුද්ගලයා Nova E2E හි නොමැති විය හැකිය.</string>
     <!-- Gallery -->
     <string name="media_gallery_default_title_name">මාධ්‍ය එකතුව</string>
     <string name="media_gallery_on_image_downloaded">බාගැනීමේ බහාලුමට සුරැකිණි</string>
@@ -1039,7 +1039,7 @@
     <string name="settings_show_typing_indicator_description">මෙය ක්‍රියාත්මක විට, අනෙක් අය පණිවිඩයක් ලියන විට ඔබට පෙනෙන අතර, ඔබ ටයිප් කරන විට අනෙක් අය එය දකී. මෙම සැකසුම මෙම උපාංගයේ ඇති සියලුම සංවාද සඳහා අදාළ වේ.</string>
     <string name="settings_app_lock_title">මුරකේතයකින් අගුළුලන්න</string>
     <string name="settings_send_anonymous_usage_data_title">නිර්නාමික භාවිත දත්ත යවන්න</string>
-    <string name="settings_send_anonymous_usage_data_description">Wire සමඟ භාවිත දත්ත බෙදා ගැනීමෙන් යෙදුම වැඩිදියුණු කිරීමට උදව් කරන්න. දත්ත නිර්නාමික වන අතර ඔබගේ සන්නිවේදනයේ කිසිදු අන්තර්ගතයක් (පණිවිඩ, ගොනු, ස්ථානය හෝ ඇමතුම් වැනි) ඇතුළත් නොවේ.</string>
+    <string name="settings_send_anonymous_usage_data_description">Nova E2E සමඟ භාවිත දත්ත බෙදා ගැනීමෙන් යෙදුම වැඩිදියුණු කිරීමට උදව් කරන්න. දත්ත නිර්නාමික වන අතර ඔබගේ සන්නිවේදනයේ කිසිදු අන්තර්ගතයක් (පණිවිඩ, ගොනු, ස්ථානය හෝ ඇමතුම් වැනි) ඇතුළත් නොවේ.</string>
     <!--Privacy Settings, App lock -->
     <string name="settings_set_lock_screen_title">යෙදුමට අගුලක් සකසන්න</string>
     <string name="settings_set_lock_screen_description">%1$s නිෂ්ක්‍රියත්‍වයකින් පසුව යෙදුමට අගුළු වැටෙනු ඇත. යෙදුම අගුළු හැරීමට මෙම මුරකේතය හෝ වමිතික සත්‍යාපනය භාවිතයට සිදු වේ.\n\nමෙය ප්‍රතිසාධනයට ක්‍රමයක් නැති බැවින් මතක තබා ගැනීමට වග බලා ගන්න.</string>
@@ -1198,7 +1198,7 @@
     <!-- Restart App dialog -->
     <!-- Analytics Usage dialog -->
     <string name="analytics_usage_dialog_title">පරිශීලක දත්ත බෙදා ගැනීමට කැමැත්ත</string>
-    <string name="analytics_usage_dialog_text">ව්‍යාජ නාමයක් සහිත හැඳුනුම්පතක් හරහා ඔබේ භාවිත දත්ත බෙදා ගැනීමෙන් Wire වැඩිදියුණු කිරීමට උදව් කරන්න. Wire Group හැරුණු විට දත්ත ඔබේ පුද්ගලික තොරතුරු සමඟ සම්බන්ධ නොවේ හෝ තෙවන පාර්ශවයන් සමඟ බෙදා නොගනී. උදාහරණයක් ලෙස, ඔබ විශේෂාංගයක් භාවිතා කරන විට, ඔබේ යෙදුම් අනුවාදය, උපාංග වර්ගය හෝ ඔබේ මෙහෙයුම් පද්ධතිය එයට ඇතුළත් වේ. දින 365 කට පසු මෙම දත්ත නවතම අවස්ථාවේදී මකා දැමෙනු ඇත.\n\nඅපගේ රහස්‍යතා ප්‍රතිපත්තියේ වැඩිදුර විස්තර සොයා ගන්න. ඔබට ඕනෑම වේලාවක ඔබේ කැමැත්ත අවලංගු කළ හැකිය.</string>
+    <string name="analytics_usage_dialog_text">ව්‍යාජ නාමයක් සහිත හැඳුනුම්පතක් හරහා ඔබේ භාවිත දත්ත බෙදා ගැනීමෙන් Nova E2E වැඩිදියුණු කිරීමට උදව් කරන්න. Nova E2E Group හැරුණු විට දත්ත ඔබේ පුද්ගලික තොරතුරු සමඟ සම්බන්ධ නොවේ හෝ තෙවන පාර්ශවයන් සමඟ බෙදා නොගනී. උදාහරණයක් ලෙස, ඔබ විශේෂාංගයක් භාවිතා කරන විට, ඔබේ යෙදුම් අනුවාදය, උපාංග වර්ගය හෝ ඔබේ මෙහෙයුම් පද්ධතිය එයට ඇතුළත් වේ. දින 365 කට පසු මෙම දත්ත නවතම අවස්ථාවේදී මකා දැමෙනු ඇත.\n\nඅපගේ රහස්‍යතා ප්‍රතිපත්තියේ වැඩිදුර විස්තර සොයා ගන්න. ඔබට ඕනෑම වේලාවක ඔබේ කැමැත්ත අවලංගු කළ හැකිය.</string>
     <string name="analytics_usage_dialog_button_agree">එකඟයි</string>
     <string name="analytics_usage_dialog_button_decline">ප්‍රතික්ෂේප කරන්න</string>
     <string name="analytics_usage_dialog_button_privacy_policy">රහස්යතා ප්රතිපත්තිය</string>
@@ -1230,7 +1230,7 @@
     <string name="invalid_link_dialog_body">සබැඳිය ඇරීමට නොහැකි විය</string>
     <!-- guest room link -->
     <string name="folder_label_guest_link">ආගන්තුක සබැඳිය</string>
-    <string name="guest_link_description">මෙම සංවාදයට සබැඳියක් ඇති අනෙක් අයට ආරාධනා කරන්න. Wire නොමැති වුවද, සබැඳිය ඇති ඕනෑම කෙනෙකුට සංවාදයට සම්බන්ධ විය හැක.</string>
+    <string name="guest_link_description">මෙම සංවාදයට සබැඳියක් ඇති අනෙක් අයට ආරාධනා කරන්න. Nova E2E නොමැති වුවද, සබැඳිය ඇති ඕනෑම කෙනෙකුට සංවාදයට සම්බන්ධ විය හැක.</string>
     <string name="guest_link_button_create_link">සබැඳියක් සාදන්න</string>
     <string name="guest_link_button_copy_link">සබැඳියේ පිටපතක්</string>
     <string name="guest_link_button_share_link">සබැඳිය බෙදාගන්න</string>
@@ -1351,8 +1351,8 @@
     <string name="delete_acount_dialog_title">ගිණුම මකන්න</string>
     <string name="delete_acount_dialog_text">ඉදිරියට ගියහොත්, අපි වි-තැපෑලෙන් පණිවිඩයක් එවන්නෙමු. ඔබගේ ගිණුම සදහටම මකා දැමීමට සබැඳිය අනුගමනය කරන්න.</string>
     <string name="end_to_end_identity_required_dialog_title">අන්ත අනන්‍යතා සහතිකය</string>
-    <string name="end_to_end_identity_required_dialog_text">අද වන විට, ඔබේ කණ්ඩායම Wire භාවිතය වඩාත් ආරක්ෂිත සහ ප්‍රායෝගික කිරීමට අන්තයේ සිට අන්තය දක්වා අනන්‍යතාවය භාවිතා කරයි.\n\nමෙම උපාංගය සඳහා සත්‍යාපන සහතිකයක් ස්වයංක්‍රීයව ලබා ගැනීමට ඊළඟ පියවරේදී ඔබේ අනන්‍යතා සැපයුම්කරුගේ අක්තපත්‍ර ඇතුළත් කරන්න.</string>
-    <string name="end_to_end_identity_required_dialog_text_no_snooze">Wire භාවිතය වඩාත් ආරක්ෂිත කිරීම සඳහා ඔබේ කණ්ඩායම දැන් අන්තයේ සිට අන්තය දක්වා අනන්‍යතාවය භාවිතා කරයි.\n\nමෙම උපාංගය සඳහා සත්‍යාපන සහතිකයක් ස්වයංක්‍රීයව ලබා ගැනීමට ඊළඟ පියවරේදී ඔබේ අනන්‍යතා සැපයුම්කරුගේ අක්තපත්‍ර ඇතුළත් කරන්න.</string>
+    <string name="end_to_end_identity_required_dialog_text">අද වන විට, ඔබේ කණ්ඩායම Nova E2E භාවිතය වඩාත් ආරක්ෂිත සහ ප්‍රායෝගික කිරීමට අන්තයේ සිට අන්තය දක්වා අනන්‍යතාවය භාවිතා කරයි.\n\nමෙම උපාංගය සඳහා සත්‍යාපන සහතිකයක් ස්වයංක්‍රීයව ලබා ගැනීමට ඊළඟ පියවරේදී ඔබේ අනන්‍යතා සැපයුම්කරුගේ අක්තපත්‍ර ඇතුළත් කරන්න.</string>
+    <string name="end_to_end_identity_required_dialog_text_no_snooze">Nova E2E භාවිතය වඩාත් ආරක්ෂිත කිරීම සඳහා ඔබේ කණ්ඩායම දැන් අන්තයේ සිට අන්තය දක්වා අනන්‍යතාවය භාවිතා කරයි.\n\nමෙම උපාංගය සඳහා සත්‍යාපන සහතිකයක් ස්වයංක්‍රීයව ලබා ගැනීමට ඊළඟ පියවරේදී ඔබේ අනන්‍යතා සැපයුම්කරුගේ අක්තපත්‍ර ඇතුළත් කරන්න.</string>
     <string name="end_to_end_identity_required_dialog_positive_button">සහතිකයක් ගන්න</string>
     <string name="end_to_end_identity_required_dialog_snooze_button">පසුව මතක් කරන්න</string>
     <string name="end_to_end_identity_snooze_dialog_text">ඔබට ඊළඟ %1$s අතරතුර වයර් සැකසුම් හරහා සහතිකය ලබා ගැනීමට හැකිය.\nඋපාංග බොත්තම ඔබා ඔබගේ වත්මන් උපාංගය සඳහා සහතිකය ගන්න තෝරන්න. </string>
@@ -1458,7 +1458,7 @@
     <string name="sure_about_calling_in_degraded_dialog_title">සංවාදය තවදුරටත් සත්‍යාපිත නොවේ</string>
     <string name="sure_about_calling_in_degraded_dialog_body">අවම වශයෙන් එක් සහභාගියෙක් නව උපාංගයක් භාවිතා කරයි හෝ වලංගු නොවන සහතිකයක් ඇත.\n\nඔබට තවමත් ඇමතීමට වුවමනා ද?</string>
     <string name="sure_about_calling_in_degraded_dialog_positiv_button">කෙසේ වුවත් අමතන්න</string>
-    <string name="notifications_permission_dialog_description">යෙදුමෙන් පූර්ණ ප්‍රයෝජන ගැනීමට, පණිවිඩ ලබා ගැනීමට සහ දුරකථන ඇමතුම්වලට පිළිතුරු දීමට, කරුණාකර Wire හට දැනුම්දීම් පෙන්වීමට ඉඩ දෙන්න.</string>
+    <string name="notifications_permission_dialog_description">යෙදුමෙන් පූර්ණ ප්‍රයෝජන ගැනීමට, පණිවිඩ ලබා ගැනීමට සහ දුරකථන ඇමතුම්වලට පිළිතුරු දීමට, කරුණාකර Nova E2E හට දැනුම්දීම් පෙන්වීමට ඉඩ දෙන්න.</string>
     <string name="call_permission_dialog_description">ඇමතුමක් ගැනීමට වයර් වෙත ඔබගේ උපාංගයේ සැකසුම් හරහා ශබ්දවාහිනියට ප්‍රවේශ වීමට ඉඩ දෙන්න.</string>
     <string name="record_video_permission_dialog_description">දෘශ්‍ය පටිගතයට උපාංගයේ සැකසුම් වලින් වයර් වෙත ඔබගේ රූගතයට ප්‍රවේශ වීමට ඉඩ දෙන්න.</string>
     <string name="take_picture_permission_dialog_description">ඡායාරූපයක් ගැනීමට උපාංගයේ සැකසුම් වලින් වයර් වෙත ඔබගේ රූගතයට ප්‍රවේශ වීමට ඉඩ දෙන්න.</string>
@@ -1514,7 +1514,7 @@
     <string name="personal_to_team_migration_team_plan_availability_status_details">ඔබ ලබා ගත හැකි, කාර්යබහුල හෝ දුරින් සිටී නම් ඔබේ කණ්ඩායමට දන්වන්න.</string>
     <string name="personal_to_team_migration_team_plan_upgrade_to_enterprise_label">ව්‍යවසාය වෙත උත්ශ්‍රේණි කරන්න:</string>
     <string name="personal_to_team_migration_team_plan_upgrade_to_enterprise_description">අමතර විශේෂාංග සහ වාරික සහාය ලබා ගන්න.</string>
-    <string name="personal_to_team_migration_team_plan_learn_more_about_wire_plan">Wire හි සැලසුම් ගැන තව දැනගන්න</string>
+    <string name="personal_to_team_migration_team_plan_learn_more_about_wire_plan">Nova E2E හි සැලසුම් ගැන තව දැනගන්න</string>
     <string name="personal_to_team_migration_team_name_step">කණ්ඩායමේ නම</string>
     <string name="personal_to_team_migration_team_name_description">ඔබේ කණ්ඩායම සඳහා නමක් තෝරන්න. ඔබට එය ඕනෑම අවස්ථාවක වෙනස් කළ හැකිය.</string>
     <string name="personal_to_team_migration_team_name_text_field_placeholder">ඔබේ කණ්ඩායම</string>
@@ -1537,8 +1537,8 @@
     <string name="personal_to_team_migration_error_title">කණ්ඩායම නිර්මාණය කර නැත.</string>
     <string name="personal_to_team_migration_error_title_already_in_team">දැනටමත් කණ්ඩායමක කොටසක්</string>
     <string name="personal_to_team_migration_error_message_already_in_team">ඔබ වෙනත් උපාංගයක මෙම විද්‍යුත් තැපැල් ලිපිනය සහිත කණ්ඩායමක් නිර්මාණය කර හෝ සම්බන්ධ වී ඇත.</string>
-    <string name="personal_to_team_migration_error_message_slow_network">මන්දගාමී අන්තර්ජාල සම්බන්ධතාවයක් හේතුවෙන් Wire හට ඔබේ කණ්ඩායම් නිර්මාණය සම්පූර්ණ කිරීමට නොහැකි විය.</string>
-    <string name="personal_to_team_migration_error_message_unknown_error">නොදන්නා දෝෂයක් හේතුවෙන් Wire හට ඔබගේ කණ්ඩායම් නිර්මාණය සම්පූර්ණ කිරීමට නොහැකි විය.</string>
+    <string name="personal_to_team_migration_error_message_slow_network">මන්දගාමී අන්තර්ජාල සම්බන්ධතාවයක් හේතුවෙන් Nova E2E හට ඔබේ කණ්ඩායම් නිර්මාණය සම්පූර්ණ කිරීමට නොහැකි විය.</string>
+    <string name="personal_to_team_migration_error_message_unknown_error">නොදන්නා දෝෂයක් හේතුවෙන් Nova E2E හට ඔබගේ කණ්ඩායම් නිර්මාණය සම්පූර්ණ කිරීමට නොහැකි විය.</string>
     <string name="reaction_sender_self">ඔබ</string>
     <string name="emoji_picker_select_reaction">ප්‍රතිචාරය තෝරන්න</string>
     <string name="label_user_database_profile">දත්ත සමුදා ලොගර්</string>

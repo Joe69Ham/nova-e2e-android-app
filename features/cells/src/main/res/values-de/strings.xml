@@ -195,7 +195,7 @@
     <string name="public_link_set_password_text_field_label">Passwort</string>
     <string name="public_link_set_password_text_field_placeholder">Passwort eingeben</string>
     <string name="public_link_missing_password_dialog_title">Kein Zugriff auf vorhandenes Passwort</string>
-    <string name="public_link_missing_password_dialog_message">Nach der Neuinstallation von Wire können Sie das festgelegte Passwort nicht kopieren. Es ist jedoch weiterhin gültig.\n Wenn Sie das Passwort nicht gespeichert haben, ändern Sie es und teilen Sie den aktualisierten Link erneut.</string>
+    <string name="public_link_missing_password_dialog_message">Nach der Neuinstallation von Nova E2E können Sie das festgelegte Passwort nicht kopieren. Es ist jedoch weiterhin gültig.\n Wenn Sie das Passwort nicht gespeichert haben, ändern Sie es und teilen Sie den aktualisierten Link erneut.</string>
     <string name="public_link_missing_password_dialog_message_action">Passwort ändern</string>
     <string name="public_link_password_remove_dialog_title">Passwort entfernen?</string>
     <string name="public_link_password_remove_dialog_message">Jeder kann mit dem Link die Datei öffnen und deren Inhalt ansehen.</string>

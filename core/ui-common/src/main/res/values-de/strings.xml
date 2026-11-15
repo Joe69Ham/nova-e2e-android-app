@@ -97,7 +97,7 @@
     <string name="connection_label_connect">Hinzufügen</string>
     <!-- Missing keyPackages dialog -->
     <string name="missing_keypackage_dialog_title">Unterhaltung kann nicht beginnen</string>
-    <string name="missing_keypackage_dialog_body">Sie können die Unterhaltung mit %1$s im Moment nicht beginnen. %1$s muss Wire zuerst öffnen oder sich neu anmelden. Bitte versuchen Sie es später noch einmal.</string>
+    <string name="missing_keypackage_dialog_body">Sie können die Unterhaltung mit %1$s im Moment nicht beginnen. %1$s muss Nova E2E zuerst öffnen oder sich neu anmelden. Bitte versuchen Sie es später noch einmal.</string>
     <string name="connection_pending_label">ausstehend</string>
     <string name="label_search_people_instruction">Nach Personen anhand ihres Profilnamens oder @Benutzernamens suchen</string>
     <string name="label_learn_more_searching_user">Mehr erfahren</string>

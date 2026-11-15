@@ -78,7 +78,7 @@
     <string name="content_description_block_the_user">Blockera</string>
     <string name="content_description_unblock_the_user">Avblockera</string>
     <string name="content_description_conversation_phone_icon">Starta ljudsamtal</string>
-    <string name="content_description_welcome_wire_logo">Wire</string>
+    <string name="content_description_welcome_wire_logo">Nova E2E</string>
     <string name="content_description_conversation_mention_someone">Nämn någon</string>
     <string name="content_description_send_button">Skicka</string>
     <string name="content_description_remove_devices_screen_remove_icon">Ta bort enhet</string>
@@ -135,31 +135,31 @@
     <string name="backup_and_restore_screen_title">Säkerhetskopiera &amp; Återställ konversationer</string>
     <!--Whats New -->
     <string name="whats_new_screen_title">Nyheter</string>
-    <string name="whats_new_welcome_to_new_android_app_label">👋 Välkommen till Wire\'s nya Android-app!</string>
+    <string name="whats_new_welcome_to_new_android_app_label">👋 Välkommen till Nova E2E\'s nya Android-app!</string>
     <!-- Settings -->
     <string name="settings_backup_create">Skapa en säkerhetskopia</string>
     <string name="settings_backup_restore">Återställ från säkerhetskopia</string>
     <!-- Welcome -->
     <string name="welcome_footer_text">Vill du chatta med vänner och familj?</string>
     <string name="welcome_button_create_personal_account">Skapa ett personligt konto</string>
-    <string name="welcome_migration_dialog_continue">Börja använda Wire</string>
+    <string name="welcome_migration_dialog_continue">Börja använda Nova E2E</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">Uppdatering behövs</string>
     <string name="api_versioning_server_version_not_supported_title">Server-versionen stöds inte</string>
-    <string name="api_versioning_server_version_not_supported_message">Din Wire-server behöver inte uppdateras. Vänligen meddela administratören för ditt system.</string>
+    <string name="api_versioning_server_version_not_supported_message">Din Nova E2E-server behöver inte uppdateras. Vänligen meddela administratören för ditt system.</string>
     <!-- Migration -->
-    <string name="migration_title">Ställer in Wire</string>
+    <string name="migration_title">Ställer in Nova E2E</string>
     <string name="migration_message">Vänligen vänta medans vi ställer in appen till dig</string>
     <string name="migration_message_unknown">Vänligen vänta medans vi migrerar data för dig</string>
     <string name="migration_accounts_message">Migrerar dina konton...</string>
     <string name="migration_messages_message">Migrerar dina meddelanden...</string>
     <string name="migration_title_step">Steg %1$d/%2$d</string>
     <string name="migration_title_almost_done">Nästan klart!</string>
-    <string name="migration_title_updated">Ställer in Wire</string>
-    <string name="migration_login_required">För att kunna migrera dina meddelanden från den äldre Wire-versionen så behöver du logga in på ditt konto.</string>
-    <string name="migration_login_required_specific_account">För att kunna migrera dina meddelanden från den äldre Wire-versionen så behöver du logga in på kontot %s.</string>
+    <string name="migration_title_updated">Ställer in Nova E2E</string>
+    <string name="migration_login_required">För att kunna migrera dina meddelanden från den äldre Nova E2E-versionen så behöver du logga in på ditt konto.</string>
+    <string name="migration_login_required_specific_account">För att kunna migrera dina meddelanden från den äldre Nova E2E-versionen så behöver du logga in på kontot %s.</string>
     <string name="migration_login_required_specific_account_name">\"%1$s (@%2$s)\"</string>
-    <string name="migration_messages_failure">Tyvärr så kunde inte alla meddelanden och konversationer migreras till följd av inkompatibilitet med den äldre Wire-versionen (fel-kod: %s)</string>
+    <string name="migration_messages_failure">Tyvärr så kunde inte alla meddelanden och konversationer migreras till följd av inkompatibilitet med den äldre Nova E2E-versionen (fel-kod: %s)</string>
     <string name="migration_cancel_title">Avbryt migreringen</string>
     <string name="migration_cancel_message">Är du säker på att du vill stänga ner applikationen och avbryta den pågående migreringen?</string>
     <!-- Enterprise Login -->
@@ -231,7 +231,7 @@
     <string name="create_account_code_error_team_creation_restricted">Den här applikationens version tillåter inte skapandet av teams.</string>
     <string name="create_account_username_title">Ditt användarnamn</string>
     <string name="create_account_username_label">ANVÄNDARNAMN</string>
-    <string name="create_account_username_text">Ange ditt användarnamn. Det hjälper andra att hitta dig i Wire och ansluta till dig.</string>
+    <string name="create_account_username_text">Ange ditt användarnamn. Det hjälper andra att hitta dig i Nova E2E och ansluta till dig.</string>
     <string name="create_account_username_taken_error">Det här användarnamnet är redan upptaget. Vänligen välj ett annat.</string>
     <string name="create_account_username_description">Minst 2 tecken, a-z, 0-9, “_”, “-” och “.”</string>
     <!-- Conversations -->
@@ -270,10 +270,10 @@
     <string name="conversation_participant_you_label">(Du)</string>
     <string name="conversation_options_guests_label">Gäster</string>
     <!-- Import/Export External Media -->
-    <string name="import_media_content_title">Dela med Wire</string>
+    <string name="import_media_content_title">Dela med Nova E2E</string>
     <string name="import_media_searchbar_title">Sök efter konversation</string>
     <string name="import_media_send_button_title">Skicka</string>
-    <string name="export_media_subject_title">Delar media från Wire</string>
+    <string name="export_media_subject_title">Delar media från Nova E2E</string>
     <!--Read receipts -->
     <string name="conversation_options_read_receipt_label">Läskvitton</string>
     <!-- Messages -->
@@ -500,7 +500,7 @@
     <!-- Analytics Usage dialog -->
     <string name="analytics_usage_dialog_button_privacy_policy">Integritetspolicy</string>
     <!-- session reset -->
-    <string name="file_sharing_restricted_button_text_no_users">Öppna Wire</string>
+    <string name="file_sharing_restricted_button_text_no_users">Öppna Nova E2E</string>
     <!-- join conversation dialog -->
     <!-- edit self-deleting messages -->
     <!-- visit link -->
@@ -608,7 +608,7 @@
     <!-- Debug Settings -->
     <!--    Personal to team migration screen-->
     <string name="personal_to_team_migration_step_label">Steg %1$d av 4</string>
-    <string name="personal_to_team_migration_back_to_wire_button">Tillbaka till Wire</string>
+    <string name="personal_to_team_migration_back_to_wire_button">Tillbaka till Nova E2E</string>
     <string name="personal_to_team_migration_back_button_label">Tillbaka</string>
     <string name="personal_to_team_migration_confirmation_step_wire_terms_of_use_accept_label">Jag accepterar</string>
     <string name="personal_to_team_migration_done_step">Grattis %1$s!</string>

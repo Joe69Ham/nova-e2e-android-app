@@ -93,7 +93,7 @@
     <string name="content_description_leave_the_conversation">Kilépés a beszélgetésből</string>
     <string name="content_description_delete_the_conversation">Beszélgetés törlése</string>
     <string name="content_description_conversation_phone_icon">Hívás indítása</string>
-    <string name="content_description_welcome_wire_logo">Wire</string>
+    <string name="content_description_welcome_wire_logo">Nova E2E</string>
     <string name="content_description_conversation_mention_someone">Valaki megemlítése</string>
     <string name="content_description_conversation_back_btn">Vissza a beszélgetések listájához</string>
     <string name="content_description_conversation_open_details_label">beszélgetés részleteinek megnyitása</string>
@@ -205,8 +205,8 @@
     <string name="content_description_login_email_field">adja meg e-mail-címét</string>
     <string name="content_description_enterprise_login_email_field">adja meg e-mail-címét vagy sso-kódját</string>
     <string name="content_description_login_password_field">adja meg jelszavát</string>
-    <string name="content_description_login_sso_code_field">adja meg SSO-kódját vagy Wire-e-mailjét</string>
-    <string name="content_description_whats_new_welcome_item">Üdvözöljük a Wire új androidos appjában, link a támogatási oldalhoz</string>
+    <string name="content_description_login_sso_code_field">adja meg SSO-kódját vagy Nova E2E-e-mailjét</string>
+    <string name="content_description_whats_new_welcome_item">Üdvözöljük a Nova E2E új androidos appjában, link a támogatási oldalhoz</string>
     <string name="content_description_whats_new_all_releases_item">Az összes androidos verzióismertető, link a verzióismertetők áttekintéséhez</string>
     <string name="content_description_whats_new_release_item">%1$s, %2$s, link a verzió részleteihez</string>
     <string name="content_description_empty"></string>
@@ -226,7 +226,7 @@
     <string name="about_app_screen_title">Az alkalmazás névjegye</string>
     <string name="settings_privacy_policy_label">Adatvédelmi irányelvek</string>
     <string name="settings_terms_of_use_label">Jogi nyilatkozat</string>
-    <string name="settings_wire_website_label">Wire weboldala</string>
+    <string name="settings_wire_website_label">Nova E2E weboldala</string>
     <string name="label_copyright">Szerzői jogok</string>
     <string name="item_dependencies_title">Függőségek:</string>
     <string name="support_screen_title">Ügyfélszolgálat</string>
@@ -235,7 +235,7 @@
     <string name="search_no_results">Nincs találat</string>
     <!--Whats New -->
     <string name="whats_new_screen_title">Újdonságok</string>
-    <string name="whats_new_welcome_to_new_android_app_label">👋 Üdvözöljük a Wire új androidos alkalmazásában!</string>
+    <string name="whats_new_welcome_to_new_android_app_label">👋 Üdvözöljük a Nova E2E új androidos alkalmazásában!</string>
     <string name="whats_new_release_notes_group_title">Verzióismertetők</string>
     <string name="whats_new_android_release_notes_label">Az összes androidos verzióismertető</string>
     <!-- Settings -->
@@ -251,36 +251,36 @@
     <string name="welcome_footer_text">Szeretne csevegni barátokkal és családtagokkal?</string>
     <string name="welcome_footer_link">Készítsen ingyenes magánfiókot</string>
     <string name="welcome_button_create_personal_account">Készítsen személyes fiókot</string>
-    <string name="welcome_screen_carousel_item_message_1">Üdvözli a Wire, a legbiztonságosabb együttműködési felület!</string>
+    <string name="welcome_screen_carousel_item_message_1">Üdvözli a Nova E2E, a legbiztonságosabb együttműködési felület!</string>
     <string name="welcome_screen_carousel_item_message_2">Teljesen biztos lehet abban, hogy adatai\u00A0biztonságban vannak</string>
     <string name="welcome_screen_carousel_item_message_3">Titkosított hang- &amp; videókonferencia \u00A0akár 50\u00A0résztvevővel</string>
     <string name="welcome_screen_carousel_item_message_4">Biztonságos fájlmegosztás csapattagokkal és\u00A0ügyfelekkel</string>
-    <string name="welcome_screen_carousel_item_message_5">A Wire külsőleg auditált és megfelel az ISO, CCPA, GDPR, SOX szabványoknak</string>
+    <string name="welcome_screen_carousel_item_message_5">A Nova E2E külsőleg auditált és megfelel az ISO, CCPA, GDPR, SOX szabványoknak</string>
     <string name="welcome_button_create_team">Csapat létrehozása</string>
     <string name="server_details_dialog_body">Kiszolgáló neve:\n%1$s\n\nKiszolgáló címe:\n%2$s</string>
     <string name="server_details_dialog_body_with_proxy">Kiszolgáló neve:\n%1$s\n\nKiszolgáló URL-jre:\n%2$s\n\nProxy URL-je:\n%3$s\n\nProxy hitelesítés:\n%4$s</string>
     <string name="server_details_dialog_title">Helyszíni kiszolgáló</string>
     <string name="welcome_migration_dialog_title">Üdvözöljük az új androidos alkalmazásunkban 👋</string>
-    <string name="welcome_migration_dialog_content">Átdolgoztuk az alkalmazást, hogy még használhatóbbá tegyük mindenki számára.\n\nTudjon meg többet a Wire áttervezett applikációjáról—új opciók és fejlettebb hozzáférhetőség, ugyanolyan erős biztonság mellett.</string>
-    <string name="welcome_migration_dialog_continue">Kezdje el használni a Wire-t</string>
+    <string name="welcome_migration_dialog_content">Átdolgoztuk az alkalmazást, hogy még használhatóbbá tegyük mindenki számára.\n\nTudjon meg többet a Nova E2E áttervezett applikációjáról—új opciók és fejlettebb hozzáférhetőség, ugyanolyan erős biztonság mellett.</string>
+    <string name="welcome_migration_dialog_continue">Kezdje el használni a Nova E2E-t</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">Frissítés szükséges</string>
-    <string name="api_versioning_client_update_required_message">Lemarad az új képességekről. Frissítsen a Wire legújabb verziójára, hogy tovább használja az alkalmazást ezzel a fiókkal.</string>
+    <string name="api_versioning_client_update_required_message">Lemarad az új képességekről. Frissítsen a Nova E2E legújabb verziójára, hogy tovább használja az alkalmazást ezzel a fiókkal.</string>
     <string name="api_versioning_server_version_not_supported_title">Nem támogatott szerververzió</string>
-    <string name="api_versioning_server_version_not_supported_message">Az Ön Wire-kiszolgálója frissítést igényel. Értesítse rendszeradminisztrátorát.</string>
+    <string name="api_versioning_server_version_not_supported_message">Az Ön Nova E2E-kiszolgálója frissítést igényel. Értesítse rendszeradminisztrátorát.</string>
     <!-- Migration -->
-    <string name="migration_title">A Wire beállítása</string>
+    <string name="migration_title">A Nova E2E beállítása</string>
     <string name="migration_message">Kérjük várjon, amíg beállítjuk Önnek az alkalmazást</string>
     <string name="migration_message_unknown">Kérjük várjon, amíg átköltöztetjük az adatait</string>
     <string name="migration_accounts_message">Fiókjai átköltöztetése...</string>
     <string name="migration_messages_message">Üzenetei átköltöztetése...</string>
     <string name="migration_title_step">%1$d/%2$d lépés</string>
     <string name="migration_title_almost_done">Már majdnem kész!</string>
-    <string name="migration_title_updated">A Wire beállítása</string>
-    <string name="migration_login_required">A Wire régi verziójában lévő üzenetei átköltöztetéséhez be kell lépnie a fiókjába.</string>
-    <string name="migration_login_required_specific_account">A Wire régi verziójában lévő üzenetei átköltöztetéséhez be kell lépnie a(z) %s fiókjába.</string>
+    <string name="migration_title_updated">A Nova E2E beállítása</string>
+    <string name="migration_login_required">A Nova E2E régi verziójában lévő üzenetei átköltöztetéséhez be kell lépnie a fiókjába.</string>
+    <string name="migration_login_required_specific_account">A Nova E2E régi verziójában lévő üzenetei átköltöztetéséhez be kell lépnie a(z) %s fiókjába.</string>
     <string name="migration_login_required_specific_account_name">“%1$s (@%2$s)“</string>
-    <string name="migration_messages_failure">Sajnos nem minden üzenetet és beszélgetést sikerült átköltöztetni a Wire régi verziójával meglévő inkompatibilitás miatt (hibakód: %s)</string>
+    <string name="migration_messages_failure">Sajnos nem minden üzenetet és beszélgetést sikerült átköltöztetni a Nova E2E régi verziójával meglévő inkompatibilitás miatt (hibakód: %s)</string>
     <string name="migration_cancel_title">Költöztetés leállítása</string>
     <string name="migration_cancel_message">Biztos benne, hogy be szeretné zárni az alkalmazást és leállítani a folyamatban lévő költöztetést?</string>
     <!-- Enterprise Login -->
@@ -291,8 +291,8 @@
     <string name="enterprise_login_user_identifier_label">E-MAIL-CÍM VAGY SSO-KÓD</string>
     <string name="enterprise_login_user_identifier_label_placeholder">Adja meg e-mail-címét vagy SSO-kódját</string>
     <string name="enterprise_login_error_invalid_user_identifier">Kérjük, adjon meg érvényes e-mail-címet vagy SSO-kódot</string>
-    <string name="enterprise_login_create_account_label">Nincsen Wire-fiókja?</string>
-    <string name="enterprise_login_on_prem_welcome_title">Üdvözöljük a(z) %s számára nyújtott Wire Vállalati szolgáltatásban!</string>
+    <string name="enterprise_login_create_account_label">Nincsen Nova E2E-fiókja?</string>
+    <string name="enterprise_login_on_prem_welcome_title">Üdvözöljük a(z) %s számára nyújtott Nova E2E Vállalati szolgáltatásban!</string>
     <string name="enterprise_login_verification_code_title">E-mailje érkezett</string>
     <!-- Login -->
     <string name="login_title">Bejelentkezés</string>
@@ -345,7 +345,7 @@
     <string name="second_factor_code_error">Érvénytelen kód, vagy túllépte a kísérletek maximális számát. Próbálja újra, vagy kérjen másik kódot</string>
     <!-- Remove Device -->
     <string name="remove_device_title">Eszköz eltávolítása</string>
-    <string name="remove_device_message">Ahhoz, hogy használni tudja a Wire-t ezen az eszközön, először távolítsa el
+    <string name="remove_device_message">Ahhoz, hogy használni tudja a Nova E2E-t ezen az eszközön, először távolítsa el
         egy másik készülékét.
     </string>
     <string name="remove_device_label">ESZKÖZEI</string>
@@ -369,7 +369,7 @@
     <string name="e2ei_certificat_status_not_activated">Nem aktivált</string>
     <!-- Register Device -->
     <string name="register_device_title">Ezen eszköz hozzáadása</string>
-    <string name="register_device_text">Adja meg jelszavát a Wire ezen eszközön történő használatához.</string>
+    <string name="register_device_text">Adja meg jelszavát a Nova E2E ezen eszközön történő használatához.</string>
     <!-- Delete Message -->
     <string name="delete_message_dialog_title">Üzenet törlése?</string>
     <string name="delete_message_dialog_message">Ha saját magánál törli az üzenetet, akkor az csak a többi résztvevő számára lesz látható.\n\nHa mindenkinél törli, akkor az összes résztvevőnél eltávolításra kerül.\n\nA törölt üzenet visszaállítására nincs lehetőség.</string>
@@ -384,12 +384,12 @@
     <string name="label_quote_original_message_date">%s eredeti üzenete</string>
     <!-- Create Account -->
     <string name="create_personal_account_summary_title">Személyes fiók elkészítve</string>
-    <string name="create_personal_account_text">Biztonságos csevegés barátokkal és családtagokkal a Wire nyilvános kiszolgálóját használva.</string>
+    <string name="create_personal_account_text">Biztonságos csevegés barátokkal és családtagokkal a Nova E2E nyilvános kiszolgálóját használva.</string>
     <string name="create_personal_account_email_text">Adja meg e-mail címét a legbiztonságosabb együttműködési felület használatához.</string>
     <string name="create_personal_account_details_text">Adja meg személyes adatait:</string>
     <string name="create_personal_account_summary_text">Sikeresen létrehozta személyes fiókját. Kezdjen biztonságosan kommunikálni – bárhol is legyen!</string>
     <string name="create_team_summary_title">Csapat létrehozva</string>
-    <string name="create_team_content_title">Ingyenes Wire</string>
+    <string name="create_team_content_title">Ingyenes Nova E2E</string>
     <string name="create_team_text">Üzenetküldés kis szervezetek vagy egyszemélyes tanácsadó cégek számára.\n</string>
     <string name="create_team_learn_more">Tudjon meg többet csomagjainkról és árazásunkról</string>
     <string name="create_team_email_text">Adja meg e-mail címét csapata létrehozásához:</string>
@@ -425,7 +425,7 @@
     <string name="create_account_username_title">Felhasználóneve</string>
     <string name="create_account_username_placeholder">minta.katalin</string>
     <string name="create_account_username_label">FELHASZNÁLÓNÉV</string>
-    <string name="create_account_username_text">Adja meg felhasználónevét. Ez segít másoknak megtalálni Önt a Wire-ön, és kapcsolatba lépni Önnel.</string>
+    <string name="create_account_username_text">Adja meg felhasználónevét. Ez segít másoknak megtalálni Önt a Nova E2E-ön, és kapcsolatba lépni Önnel.</string>
     <string name="create_account_username_taken_error">Ez a Felhasználónév már foglalt. Kérjük, válasszon egy másikat.</string>
     <string name="create_account_username_description">Legalább 2 karakter, a-z, 0-9, \"_\", \"-\" és \".\"</string>
     <!-- Conversations -->
@@ -509,7 +509,7 @@
     <string name="conversation_options_self_deleting_messages_description">Ha ez aktív, ebben a beszélgetésben minden üzenet el fog tűnni bizonyos idő elteltével.</string>
     <string name="conversation_options_guests_label">Vendégek</string>
     <string name="conversation_details_guest_description">Ha ez aktív, csapatodon kívüli emberek is csatlakozhatnak ehhez a beszélgetéshez</string>
-    <string name="conversation_options_guest_description">Aktiválja ezt az opciót, hogy csapatán kívüli személyek is csatlakozhassanak a beszélgetéshez, még ha nincs is Wire-ük.</string>
+    <string name="conversation_options_guest_description">Aktiválja ezt az opciót, hogy csapatán kívüli személyek is csatlakozhassanak a beszélgetéshez, még ha nincs is Nova E2E-ük.</string>
     <string name="conversation_options_guest_not_editable_description">Nem tudja letiltani a vendég opciót e beszélgetésben, mivel ezt valaki egy másik csapatból hozta létre.</string>
     <string name="conversation_options_renamed">Beszélgetés átnevezve</string>
     <string name="disable_guest_dialog_title">Kikapcsolja a vendég hozzáférést?</string>
@@ -523,10 +523,10 @@
     <string name="delete_conversation_locally_conversation_dialog_description">Nem fog tudni hozzáférni a beszélgetéshez és annak tartalmához. Nincs lehetőség a visszaállításra.</string>
     <string name="delete_conversation_locally_delete_for_me_label">Törlés nálam</string>
     <!-- Import/Export External Media -->
-    <string name="import_media_content_title">Megosztás Wire-rel</string>
+    <string name="import_media_content_title">Megosztás Nova E2E-rel</string>
     <string name="import_media_searchbar_title">Beszélgetés keresése</string>
     <string name="import_media_send_button_title">Küldés</string>
-    <string name="export_media_subject_title">Média megosztása Wire-ből</string>
+    <string name="export_media_subject_title">Média megosztása Nova E2E-ből</string>
     <!--Read receipts -->
     <string name="conversation_options_read_receipt_label">Olvasási visszaigazolások</string>
     <string name="conversation_options_read_receipt_description">Amikor ez be van kapcsolva, az emberek láthatják, mikor olvasták el a beszélgetés üzeneteit.</string>
@@ -691,8 +691,8 @@
     <string name="label_system_message_conversation_history_lost_protocol_changed">Ön nem frissítette idejében az applikációt. Néhány üzenet hiányozhat innen.</string>
     <string name="label_system_message_conversation_protocol_changed_proteus">A titkosítási eljárás megváltoztatása törölve.</string>
     <string name="label_system_message_conversation_protocol_changed_during_a_call">Az MLS-re átállás miatt gondok lehetnek a jelenlegi hívással. Ha ez áll fenn, fejezze be azt, majd indítson új hívást.</string>
-    <string name="label_system_message_conversation_protocol_changed_mixed">A titkosítási eljárás megváltoztatása elkezdődött. Gondoskodjon összes Wire-kliense frissítéséről.</string>
-    <string name="label_system_message_conversation_protocol_changed_mls">Ez a beszélgetés immár az új Messaging Layer Security (MLS) protokollt használja. A zökkenőmentes kommunikációhoz mindig a Wire legfrissebb verzióját használja.</string>
+    <string name="label_system_message_conversation_protocol_changed_mixed">A titkosítási eljárás megváltoztatása elkezdődött. Gondoskodjon összes Nova E2E-kliense frissítéséről.</string>
+    <string name="label_system_message_conversation_protocol_changed_mls">Ez a beszélgetés immár az új Messaging Layer Security (MLS) protokollt használja. A zökkenőmentes kommunikációhoz mindig a Nova E2E legfrissebb verzióját használja.</string>
     <string name="label_system_message_receipt_mode_on">be</string>
     <string name="label_system_message_receipt_mode_off">ki</string>
     <string name="label_system_message_conversation_started_by_self">**Ön** indította a beszélgetést</string>
@@ -913,15 +913,15 @@
     <string name="calling_ongoing_double_tap_for_full_screen">Koppintson duplán egy csempén a teljes kijelzőn megjelenítéshez</string>
     <string name="calling_ongoing_double_tap_to_go_back">Visszalépéshez koppintson duplán</string>
     <string name="calling_feature_unavailable_title_alert">Ez a funkció nem érhető el</string>
-    <string name="calling_feature_unavailable_message_alert">Konferenciahívás kezdeményezése lehetőség csak a Wire fizetős verziójában elérhető.</string>
+    <string name="calling_feature_unavailable_message_alert">Konferenciahívás kezdeményezése lehetőség csak a Nova E2E fizetős verziójában elérhető.</string>
     <string name="calling_feature_unavailable_team_member_message_alert">Konferenciahívás indításához a csapatának Vállalati szintű előfizetésre kell váltania.</string>
     <string name="calling_feature_unavailable_team_admin_title_alert">Vállalati szintre váltás</string>
     <string name="calling_feature_unavailable_team_admin_message_alert">A csapata jelenleg az ingyenes Alap csomagot használja. Lépjen Vállalati szintre, hogy hozzáférjenek olyan lehetőségekhez, mint egyebek közt a konferenciahívás indítása.</string>
-    <string name="calling_feature_unavailable_team_admin_message_link_alert">Tudjon meg többet a Wire árairól</string>
+    <string name="calling_feature_unavailable_team_admin_message_link_alert">Tudjon meg többet a Nova E2E árairól</string>
     <string name="calling_feature_unavailable_team_admin_upgrade_action_alert">Váltás magasabb csomagra</string>
-    <string name="calling_feature_enabled_title_alert">Wire Vállalati szint</string>
+    <string name="calling_feature_enabled_title_alert">Nova E2E Vállalati szint</string>
     <string name="calling_feature_enabled_message_alert">Csapata Vállalati szintre lépett, ami hozzáférést biztosít olyan lehetőségekhez, mint egyebek közt a konferenciahívások.</string>
-    <string name="calling_feature_enabled_message_link_alert">Tudjon meg többet a Wire Vállalati szintről</string>
+    <string name="calling_feature_enabled_message_link_alert">Tudjon meg többet a Nova E2E Vállalati szintről</string>
     <string name="calling_screen_connecting_until_call_established">Csatlakozás…</string>
     <string name="calling_confirm_start_call_title_dialog">Hívás indítása</string>
     <string name="calling_confirm_start_call_description_dialog">Biztosan hívni akarja ő(ke)t: %1$s?</string>
@@ -939,8 +939,8 @@
     <string name="connection_label_accepting_request_description">Ha jóváhagyja a kérelmét, bekerül a partnerek közé, és közvetlenül tudnak kommunikálni egymással.</string>
     <string name="connection_label_send_unverified_warning">Győződjön meg %s személyazonosságáról mielőtt csatlakozik.</string>
     <string name="connection_label_received_unverified_warning">Ellenőrizze a személyazonosságot mielőtt elfogadja a kapcsolódási kérelmet.</string>
-    <string name="connection_label_user_not_found_warning_title">A Wire nem találja ezt a személyt</string>
-    <string name="connection_label_user_not_found_warning_description">Lehet, hogy nincsen rá engedélye ezzel a fiókkal, vagy a személy nincs fent a Wire-ön.</string>
+    <string name="connection_label_user_not_found_warning_title">A Nova E2E nem találja ezt a személyt</string>
+    <string name="connection_label_user_not_found_warning_description">Lehet, hogy nincsen rá engedélye ezzel a fiókkal, vagy a személy nincs fent a Nova E2E-ön.</string>
     <!-- Gallery -->
     <string name="media_gallery_default_title_name">Média galéria</string>
     <string name="media_gallery_on_image_downloaded">Mentve a Letöltések mappába</string>
@@ -979,7 +979,7 @@
     <string name="block_user_dialog_title">Letiltja a felhasználót?</string>
     <string name="block_user_dialog_body">%1$s nem tudja majd Önt elérni vagy hozzáadni csoportos beszélgetésekhez. Erről ő nem kap értesítést.</string>
     <string name="block_user_dialog_confirm_button">Letiltás</string>
-    <string name="other_user_devices_description">A Wire minden eszköznek egyedi ujjlenyomatot ad. Hasonlítsa össze őket %1$s partnerrel, és ellenőrizze a beszélgetést.</string>
+    <string name="other_user_devices_description">A Nova E2E minden eszköznek egyedi ujjlenyomatot ad. Hasonlítsa össze őket %1$s partnerrel, és ellenőrizze a beszélgetést.</string>
     <!--Settings -->
     <string name="settings_general_label">Általános</string>
     <string name="settings_account_settings_label">Fiók beállításai</string>
@@ -1010,7 +1010,7 @@
     <string name="settings_myaccount_reset_password">Jelszó megváltozatása</string>
     <!--Settings, My Account > Display name -->
     <string name="settings_myaccount_display_name_title">Profilneve</string>
-    <string name="settings_myaccount_display_name_description">Mások a profilnevét – amit a Wire-ben nem csak egy személy viselhet – látják beszélgetésekben, hívásokban és a felhasználókeresőben.</string>
+    <string name="settings_myaccount_display_name_description">Mások a profilnevét – amit a Nova E2E-ben nem csak egy személy viselhet – látják beszélgetésekben, hívásokban és a felhasználókeresőben.</string>
     <string name="settings_myaccount_display_name_error">Adja meg profilnevét</string>
     <string name="settings_myaccount_display_name_updated">Profilneve megváltozott</string>
     <string name="settings_myaccount_handle_updated">Profilneve megváltozott</string>
@@ -1032,7 +1032,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="settings_set_lock_screen_description">Az alkalmazás %1$s tétlenség után zárolja önmagát. Az alkalmazás feloldásához be kell írnia a titkos jelkódot, vagy biometrikus azonosítást kell használnia.\n\nJól jegyezze meg ezt a jelkódot, mert nincs lehetőség a visszanyerésére.</string>
     <string name="settings_set_lock_screen_passcode_label">Jelkód</string>
     <string name="settings_set_lock_screen_continue_button_label">Jelkód beállítása</string>
-    <string name="settings_enter_lock_screen_title">Adja meg a jelkódot a Wire feloldásához</string>
+    <string name="settings_enter_lock_screen_title">Adja meg a jelkódot a Nova E2E feloldásához</string>
     <string name="settings_enter_lock_screen_unlock_button_label">Feloldás</string>
     <string name="settings_enter_lock_screen_wrong_passcode_label">Ellenőrizze a jelkódot, és próbálja meg újra</string>
     <string name="settings_enter_lock_screen_forgot_passcode_label">Elfelejtette a jelkódot?</string>
@@ -1042,10 +1042,10 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="password_validation_digit">Egy számjegy</string>
     <string name="password_validation_special_character">Egy különleges karakter</string>
     <string name="turn_app_lock_off_dialog_title">Kikapcsolja az alkalmazászárat?</string>
-    <string name="turn_app_lock_off_dialog_description">Többé nem szükséges feloldania a Wire-t jelkóddal vagy biometrikus azonosítással.</string>
+    <string name="turn_app_lock_off_dialog_description">Többé nem szükséges feloldania a Nova E2E-t jelkóddal vagy biometrikus azonosítással.</string>
     <string name="label_turn_off">Kikapcsolás</string>
-    <string name="team_app_lock_enabled">Az alkalmazászár mostantól kötelező. A Wire egy bizonyos tétlenség után zárolja magát. Az alkalmazás feloldásához be kell írnia a jelkódot, vagy biometrikus azonosítást kell használnia.</string>
-    <string name="team_app_lock_disabled">Az alkalmazászár többé nem kötelező. A Wire a jövőben nem zárolja magát bizonyos tétlenség után.</string>
+    <string name="team_app_lock_enabled">Az alkalmazászár mostantól kötelező. A Nova E2E egy bizonyos tétlenség után zárolja magát. Az alkalmazás feloldásához be kell írnia a jelkódot, vagy biometrikus azonosítást kell használnia.</string>
+    <string name="team_app_lock_disabled">Az alkalmazászár többé nem kötelező. A Nova E2E a jövőben nem zárolja magát bizonyos tétlenség után.</string>
     <string name="settings_forgot_lock_screen_title">Elfelejtette az alkalmazászár jelkódját?</string>
     <string name="settings_forgot_lock_screen_please_wait_label">Kérem, várjon…</string>
     <!--Devices -->
@@ -1130,7 +1130,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="backup_dialog_create_backup_title">Mentés létrehozása</string>
     <string name="backup_dialog_create_backup_subtitle">Beszélgetések mentése...</string>
     <string name="backup_dialog_create_error_title">Valami hiba történt</string>
-    <string name="backup_dialog_create_error_subtitle">A mentést nem sikerült elkészíteni. Próbálja újra, vagy forduljon a Wire ügyfélszolgálatához.</string>
+    <string name="backup_dialog_create_error_subtitle">A mentést nem sikerült elkészíteni. Próbálja újra, vagy forduljon a Nova E2E ügyfélszolgálatához.</string>
     <string name="backup_label_conversation_successfully_saved">A beszélgetések mentése sikerült</string>
     <string name="backup_label_saving_conversations">Beszélgetések mentése</string>
     <string name="backup_label_wrong_password">Hibás jelszó</string>
@@ -1148,11 +1148,11 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="backup_dialog_create_backup_save">Fájl mentése</string>
     <string name="backup_dialog_create_backup_share">Fájl megosztása</string>
     <string name="backup_dialog_restore_incompatible_version_error_title">A biztonsági másolat nem kompatibilis</string>
-    <string name="backup_dialog_restore_incompatible_version_error_message">Ez a mentés egy újabb vagy elavultabb Wire verzióval készült, és nem lehet itt visszaállítani.</string>
+    <string name="backup_dialog_restore_incompatible_version_error_message">Ez a mentés egy újabb vagy elavultabb Nova E2E verzióval készült, és nem lehet itt visszaállítani.</string>
     <string name="backup_dialog_restore_wrong_user_error_title">Rossz mentés</string>
     <string name="backup_dialog_restore_wrong_user_error_message">Nem állíthatja vissza egy másik fiók előzményeit.</string>
     <string name="backup_dialog_restore_general_error_title">Valami hiba történt</string>
-    <string name="backup_dialog_restore_general_error_message">Az előzményeit nem sikerült visszaállítani. Próbálja újra, vagy forduljon a Wire ügyfélszolgálatához.</string>
+    <string name="backup_dialog_restore_general_error_message">Az előzményeit nem sikerült visszaállítani. Próbálja újra, vagy forduljon a Nova E2E ügyfélszolgálatához.</string>
     <string name="conversation_content_deleted">A beszélgetés tartalma törölve</string>
     <string name="conversation_content_delete_failure">A beszélgetés tartalmát nem sikerült törölni</string>
     <string name="group_label">csoport</string>
@@ -1160,7 +1160,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="proxy_credential_description">Ez a kiszolgáló a következő proxyszerver használatára van beállítva: %1$s</string>
     <string name="label_proxy_credentials">PROXY AZONOSÍTÓK</string>
     <string name="label_proxy_password">PROXY JELSZÓ</string>
-    <string name="label_wire_credentials">WIRE AZONOSÍTÓK</string>
+    <string name="label_wire_credentials">NOVA E2E AZONOSÍTÓK</string>
     <string name="dialog_clear_content_title">Törli a tartalmat?</string>
     <string name="dialog_clear_content_option">Tartalom törlése</string>
     <string name="dialog_clear_content_text">\"Ez törli a beszélgetés eddigi előzményeit az összes eszközén. Ön benne marad a(z) %1$s beszélgetésben, és hozzáfér majd %1$s összes új történéséhez</string>
@@ -1177,7 +1177,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="bullet_finger_point">👉</string>
     <!-- Update App dialog -->
     <string name="update_app_dialog_title">Frissítés szükséges</string>
-    <string name="update_app_dialog_body">Lemarad az új képességekről. Frissítsen a Wire legújabb verziójára, hogy tovább használja az alkalmazást ezzel a fiókkal.</string>
+    <string name="update_app_dialog_body">Lemarad az új képességekről. Frissítsen a Nova E2E legújabb verziójára, hogy tovább használja az alkalmazást ezzel a fiókkal.</string>
     <string name="update_app_dialog_button">Frissítés</string>
     <string name="cancel_login_button_label">Mégsem</string>
     <string name="cancel_login_dialog_description">Ha mégsem lép be, kijelentkezve marad.</string>
@@ -1185,7 +1185,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <!-- Restart App dialog -->
     <!-- Analytics Usage dialog -->
     <string name="analytics_usage_dialog_title">Hozzájárulás a felhasználási adatok megosztásához</string>
-    <string name="analytics_usage_dialog_text">Segítse a Wire fejlesztését felhasználási adatai álnéven történő megosztásával. Az adatállomány az Ön személyes adataival nincs összekapcsolva, és a Wire Group-on kívüli harmadik féllel sem kerül megosztásra. Tartalmazza például az egyes funkciók használatának gyakoriságát, az alkalmazás verzióját, az eszköz típusát és operációs rendszerét. Az adatok legkésőbb 365 nap után törlésre kerülnek.\n\nTovábbi részletek az Adatvédelmi Szabályzatban. Hozzájárulását bármikor visszavonhatja.</string>
+    <string name="analytics_usage_dialog_text">Segítse a Nova E2E fejlesztését felhasználási adatai álnéven történő megosztásával. Az adatállomány az Ön személyes adataival nincs összekapcsolva, és a Nova E2E Group-on kívüli harmadik féllel sem kerül megosztásra. Tartalmazza például az egyes funkciók használatának gyakoriságát, az alkalmazás verzióját, az eszköz típusát és operációs rendszerét. Az adatok legkésőbb 365 nap után törlésre kerülnek.\n\nTovábbi részletek az Adatvédelmi Szabályzatban. Hozzájárulását bármikor visszavonhatja.</string>
     <string name="analytics_usage_dialog_button_agree">Elfogad</string>
     <string name="analytics_usage_dialog_button_decline">Elutasít</string>
     <string name="analytics_usage_dialog_button_privacy_policy">Adatvédelmi Szabályzat</string>
@@ -1194,8 +1194,8 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="label_manual_migration_title">Átlépés a 3.82.38-as verzióról</string>
     <string name="start_manual_migration">Indítás</string>
     <string name="file_sharing_restricted_description_by_team">Nem tudja megosztani ezt a fájlt, mivel ez a lehetőség le van tiltva e fiók számára.</string>
-    <string name="file_sharing_restricted_description_no_users">Be kell jelentkeznie a Wire-be, mielőtt bármit is meg tudna osztani</string>
-    <string name="file_sharing_restricted_button_text_no_users">Wire megnyitása</string>
+    <string name="file_sharing_restricted_description_no_users">Be kell jelentkeznie a Nova E2E-be, mielőtt bármit is meg tudna osztani</string>
+    <string name="file_sharing_restricted_button_text_no_users">Nova E2E megnyitása</string>
     <!-- join conversation dialog -->
     <string name="join_conversation_dialog_title">Csatlakozik a beszélgetéshez?</string>
     <string name="join_conversation_dialog_message">Meghívták egy beszélgetésbe.\n\n%1$s</string>
@@ -1217,7 +1217,7 @@ Ez a beállítás az összes beszélgetésre érvényes ezen az eszközön.</str
     <string name="invalid_link_dialog_body">A linket nem sikerült megnyitni</string>
     <!-- guest room link -->
     <string name="folder_label_guest_link">Vendég-link</string>
-    <string name="guest_link_description">Hívjon meg másokat a beszélgetésbe egy vendég-linkkel. Ezzel bárki csatlakozhat a beszélgetéshez, még ha nincs is Wire-je.</string>
+    <string name="guest_link_description">Hívjon meg másokat a beszélgetésbe egy vendég-linkkel. Ezzel bárki csatlakozhat a beszélgetéshez, még ha nincs is Nova E2E-je.</string>
     <string name="guest_link_button_create_link">Vendég-link létrehozása</string>
     <string name="guest_link_button_copy_link">Vendég-link másolása</string>
     <string name="guest_link_button_share_link">Vendég-link megosztása</string>
@@ -1262,7 +1262,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="settings_myaccount_email_verification_email_sent">A megerősítő e-mailt elküldtük a(z) %1$s címére.\n\nJelenlegi e-mail címe nem változik, míg nem erősíti meg az újat. Nézze meg a postaládáját, és kövesse az utasításokat.</string>
     <string name="label_resend_verification_email">Megerősítő e-mail újraküldése</string>
     <string name="settings_myaccount_email_generic_error">Valami hiba történt. Kérjük, próbálja meg újra.</string>
-    <string name="settings_myaccount_handle_description">Felhasználóneve segít másoknak megtalálni Önt és kapcsolatba lépni Önnel a Wire-ben. Ez egyedi azonosító a Wire-ben.</string>
+    <string name="settings_myaccount_handle_description">Felhasználóneve segít másoknak megtalálni Önt és kapcsolatba lépni Önnel a Nova E2E-ben. Ez egyedi azonosító a Nova E2E-ben.</string>
     <string name="create_account_handle_title">Az Ön felhasználóneve</string>
     <!-- Asset limits error messages -->
     <string name="title_video_could_not_be_sent">A videót nem sikerült elküldeni</string>
@@ -1342,8 +1342,8 @@ Kérjük, próbálja meg újra.</string>
     <string name="delete_acount_dialog_title">Fiók törlése</string>
     <string name="delete_acount_dialog_text">Ha továbblép, küldünk egy e-mailt. Fiókja végleges törléséhez nyissa meg a kapott linket.</string>
     <string name="end_to_end_identity_required_dialog_title">Végpontok közötti azonosító tanúsítvány</string>
-    <string name="end_to_end_identity_required_dialog_text">Mostantól az Ön csapata végpontok közötti azonosítást alkalmaz, hogy a Wire használatát még biztonságosabbá tegye.\n\nA következő lépésben adja meg az azonosítószolgáltatójához használt azonosítóit, így automatikusan megkapja az azonosító tanúsítványt ehhez az eszközhöz.</string>
-    <string name="end_to_end_identity_required_dialog_text_no_snooze">Az Ön csapata már végpontok közötti azonosítást alkalmaz, hogy a Wire használatát még biztonságosabbá tegye.\n\nA következő lépésben adja meg az azonosítószolgáltatójához használt azonosítóit, így automatikusan megkapja az azonosító tanúsítványt ehhez az eszközhöz.</string>
+    <string name="end_to_end_identity_required_dialog_text">Mostantól az Ön csapata végpontok közötti azonosítást alkalmaz, hogy a Nova E2E használatát még biztonságosabbá tegye.\n\nA következő lépésben adja meg az azonosítószolgáltatójához használt azonosítóit, így automatikusan megkapja az azonosító tanúsítványt ehhez az eszközhöz.</string>
+    <string name="end_to_end_identity_required_dialog_text_no_snooze">Az Ön csapata már végpontok közötti azonosítást alkalmaz, hogy a Nova E2E használatát még biztonságosabbá tegye.\n\nA következő lépésben adja meg az azonosítószolgáltatójához használt azonosítóit, így automatikusan megkapja az azonosító tanúsítványt ehhez az eszközhöz.</string>
     <string name="end_to_end_identity_required_dialog_positive_button">Tanúsítvány beszerzése</string>
     <string name="end_to_end_identity_required_dialog_snooze_button">Emlékeztessen később</string>
     <string name="end_to_end_identity_snooze_dialog_text">Az azonosító tanúsítvány beszerzésére rendelkezésre álló idő %1$s.\nA Beállításokban nyissa meg az Eszközök menüt, és válassza az Azonosító tanúsítvány beszerzése ehhez az eszközhöz lehetőséget. </string>
@@ -1374,7 +1374,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="record_audio_discard_dialog_text">A hangüzenet törlésre kerül, és nem lehet elküldeni.</string>
     <string name="record_audio_discard_dialog_discard_button">Eldobás</string>
     <string name="record_audio_permission_denied_dialog_title">Hozzáférés a mikrofonhoz</string>
-    <string name="record_audio_permission_denied_dialog_text">A Wire-nek a mikrofon használatára vonatkozó engedélyre van szüksége, hogy hangüzeneteket rögzíthessen. Adjon hozzáférést eszköze beállításaiban.</string>
+    <string name="record_audio_permission_denied_dialog_text">A Nova E2E-nek a mikrofon használatára vonatkozó engedélyre van szüksége, hogy hangüzeneteket rögzíthessen. Adjon hozzáférést eszköze beállításaiban.</string>
     <string name="record_audio_permission_denied_dialog_settings_button">Beállítások</string>
     <string name="record_audio_max_file_size_reached_title">Felvétel leállítva</string>
     <string name="record_audio_max_file_size_reached_text">A hangüzenetek fájlméretének felső korlátja %1$d MB.</string>
@@ -1402,7 +1402,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="conversation_options_create_password_protected_guest_link_password_generated">Új jelszó generálva</string>
     <!--    biometrics-->
     <string name="biometrics_prompt_dialog_title">Biometrikus azonosítás</string>
-    <string name="biometrics_prompt_dialog_subtitle">Wire feloldása</string>
+    <string name="biometrics_prompt_dialog_subtitle">Nova E2E feloldása</string>
     <string name="biometrics_use_passcode_button">Jelkód használata</string>
     <string name="biometrics_app_unlock_too_many_attempts">Túl sok kísérlet történt a biometrikus módszerrel. Feloldás jelkóddal.</string>
     <!--    e2ei-->
@@ -1449,19 +1449,19 @@ Kérjük, próbálja meg újra.</string>
     <string name="sure_about_calling_in_degraded_dialog_title">A beszélgetés többé nem ellenőrzött</string>
     <string name="sure_about_calling_in_degraded_dialog_body">Legalább egy résztvevő új eszközt kezdett használni, vagy érvénytelen a tanúsítványa.\n\nMégis kezdeményezni kívánja a hívást?</string>
     <string name="sure_about_calling_in_degraded_dialog_positiv_button">Hívás mindenképpen</string>
-    <string name="notifications_permission_dialog_description">Az alkalmazás teljeskörű használatához, üzenetek és hívások fogadásához engedélyezze a Wire számára, hogy értesítéseket jeleníthessen meg.</string>
-    <string name="call_permission_dialog_description">Hanghíváshoz engedélyezze az eszköze beállításaiban, hogy a Wire használhassa mikrofonját.</string>
-    <string name="record_video_permission_dialog_description">Videórögzítéshez engedélyezze az eszköze beállításaiban, hogy a Wire használhassa kameráját.</string>
-    <string name="take_picture_permission_dialog_description">Fényképkészítéshez engedélyezze az eszköze beállításaiban, hogy a Wire használhassa kameráját.</string>
-    <string name="open_gallery_permission_dialog_description">Képküldéshez engedélyezze az eszköze beállításaiban, hogy a Wire hozzáférhessen a Fotókhoz.</string>
-    <string name="attach_file_permission_dialog_description">Fájlküldéshez engedélyezze az eszköze beállításaiban, hogy a Wire hozzáférhessen a fájljaihoz.</string>
-    <string name="save_permission_dialog_description">Fájlmentéshez engedélyezze az eszköze beállításaiban, hogy a Wire hozzáférhessen a Letöltések mappához.</string>
-    <string name="save_backup_file_permission_dialog_description">A biztonsági másolat mentéséhez engedélyezze az eszköze beállításaiban, hogy a Wire hozzáférhessen a Letöltések mappához.</string>
-    <string name="restore_backup_permission_dialog_description">A beszélgetések visszaállításához engedélyezze az eszköze beállításaiban, hogy a Wire hozzáférhessen a fájljaihoz.</string>
-    <string name="camera_permission_dialog_description">A kamera bekapcsolásához engedélyezze az eszköze beállításaiban, hogy a Wire használhassa kameráját.</string>
+    <string name="notifications_permission_dialog_description">Az alkalmazás teljeskörű használatához, üzenetek és hívások fogadásához engedélyezze a Nova E2E számára, hogy értesítéseket jeleníthessen meg.</string>
+    <string name="call_permission_dialog_description">Hanghíváshoz engedélyezze az eszköze beállításaiban, hogy a Nova E2E használhassa mikrofonját.</string>
+    <string name="record_video_permission_dialog_description">Videórögzítéshez engedélyezze az eszköze beállításaiban, hogy a Nova E2E használhassa kameráját.</string>
+    <string name="take_picture_permission_dialog_description">Fényképkészítéshez engedélyezze az eszköze beállításaiban, hogy a Nova E2E használhassa kameráját.</string>
+    <string name="open_gallery_permission_dialog_description">Képküldéshez engedélyezze az eszköze beállításaiban, hogy a Nova E2E hozzáférhessen a Fotókhoz.</string>
+    <string name="attach_file_permission_dialog_description">Fájlküldéshez engedélyezze az eszköze beállításaiban, hogy a Nova E2E hozzáférhessen a fájljaihoz.</string>
+    <string name="save_permission_dialog_description">Fájlmentéshez engedélyezze az eszköze beállításaiban, hogy a Nova E2E hozzáférhessen a Letöltések mappához.</string>
+    <string name="save_backup_file_permission_dialog_description">A biztonsági másolat mentéséhez engedélyezze az eszköze beállításaiban, hogy a Nova E2E hozzáférhessen a Letöltések mappához.</string>
+    <string name="restore_backup_permission_dialog_description">A beszélgetések visszaállításához engedélyezze az eszköze beállításaiban, hogy a Nova E2E hozzáférhessen a fájljaihoz.</string>
+    <string name="camera_permission_dialog_description">A kamera bekapcsolásához engedélyezze az eszköze beállításaiban, hogy a Nova E2E használhassa kameráját.</string>
     <!-- Share Location -->
     <string name="location_attachment_share_title">Helyzet megosztása</string>
-    <string name="location_app_permission_dialog_body">Helyzete elküldéséhez engedélyezze a Wire számára az eszköz helyzetéhez való hozzáférést.</string>
+    <string name="location_app_permission_dialog_body">Helyzete elküldéséhez engedélyezze a Nova E2E számára az eszköz helyzetéhez való hozzáférést.</string>
     <string name="location_loading_label">Kérem, várjon...</string>
     <string name="location_could_not_be_shared">A helyzetét nem sikerült megosztani</string>
     <!-- Asset Preview -->
@@ -1484,7 +1484,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="debug_settings_screen_title">Hibakeresési beállítások</string>
     <!--    Personal to team migration screen-->
     <string name="personal_to_team_migration_step_label">%1$d. lépés a 4-ből</string>
-    <string name="personal_to_team_migration_back_to_wire_button">Vissza a Wire-höz</string>
+    <string name="personal_to_team_migration_back_to_wire_button">Vissza a Nova E2E-höz</string>
     <string name="personal_to_team_migration_back_button_label">Vissza</string>
     <string name="personal_to_team_migration_back_button_team_name_content_description">Visszalépés a csapatfiók áttekintéséhez</string>
     <string name="personal_to_team_migration_back_button_confirmation_content_description">Visszalépés a csapatnév lapra</string>
@@ -1505,7 +1505,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="personal_to_team_migration_team_plan_availability_status_details">Tudassa csapatával, hogy elérhető, elfoglalt vagy távol van.</string>
     <string name="personal_to_team_migration_team_plan_upgrade_to_enterprise_label">Vállalati szintre váltás:</string>
     <string name="personal_to_team_migration_team_plan_upgrade_to_enterprise_description">Jusson további funkciókhoz és kiemelt támogatáshoz.</string>
-    <string name="personal_to_team_migration_team_plan_learn_more_about_wire_plan">Tudjon meg többet a Wire csomagjairól</string>
+    <string name="personal_to_team_migration_team_plan_learn_more_about_wire_plan">Tudjon meg többet a Nova E2E csomagjairól</string>
     <string name="personal_to_team_migration_team_name_step">Csapat neve</string>
     <string name="personal_to_team_migration_team_name_description">Válasszon nevet csapatának. Bármikor megváltoztathatja.</string>
     <string name="personal_to_team_migration_team_name_text_field_placeholder">Az Ön csapata</string>
@@ -1515,7 +1515,7 @@ Kérjük, próbálja meg újra.</string>
     <string name="personal_to_team_migration_confirmation_step_bullet_list_third_item">Ez a változtatás végleges és visszavonhatatlan</string>
     <string name="personal_to_team_migration_confirmation_step_terms">Elfogadom az áttérés feltételeit, és megértettem, hogy ez a változás visszafordíthatatlan.</string>
     <string name="personal_to_team_migration_confirmation_step_wire_terms_of_use_accept_label">Elfogadom</string>
-    <string name="personal_to_team_migration_confirmation_step_wire_terms_of_use_label">A Wire felhasználási feltételei.</string>
+    <string name="personal_to_team_migration_confirmation_step_wire_terms_of_use_label">A Nova E2E felhasználási feltételei.</string>
     <string name="personal_to_team_migration_done_step">Gratulálunk %1$s!</string>
     <string name="personal_to_team_migration_done_step_now_team_member_label">Ön mostantól a(z) %1$s csapat tulajdonosa.</string>
     <string name="personal_to_team_migration_done_step_go_to_team_label">Ugorjon a Csapatkezeléshez, hogy:</string>
@@ -1528,8 +1528,8 @@ Kérjük, próbálja meg újra.</string>
     <string name="personal_to_team_migration_error_title">A csapat nem jött létre</string>
     <string name="personal_to_team_migration_error_title_already_in_team">Már tagja egy csapatnak</string>
     <string name="personal_to_team_migration_error_message_already_in_team">Már létrehozott egy csapatot vagy csatlakozott egyhez ezzel az e-mail-címmel egy másik eszközön.</string>
-    <string name="personal_to_team_migration_error_message_slow_network">A Wire nem tudta véghez vinni a csapat létrehozását a lassú internetkapcsolat miatt.</string>
-    <string name="personal_to_team_migration_error_message_unknown_error">A Wire nem tudta véghez vinni a csapat létrehozását ismeretlen hiba miatt.</string>
+    <string name="personal_to_team_migration_error_message_slow_network">A Nova E2E nem tudta véghez vinni a csapat létrehozását a lassú internetkapcsolat miatt.</string>
+    <string name="personal_to_team_migration_error_message_unknown_error">A Nova E2E nem tudta véghez vinni a csapat létrehozását ismeretlen hiba miatt.</string>
     <string name="reaction_sender_self">Ön</string>
     <string name="emoji_picker_select_reaction">Reakció kiválasztása</string>
     <string name="label_user_database_profile">Adatbázis-naplózó</string>
@@ -1551,7 +1551,7 @@ Kérjük, próbálja meg újra.</string>
     <!--    channel not available dialog-->
     <string name="channel_not_available_dialog_title">A csatornák csapattagok számára érhetők el.</string>
     <string name="channel_not_available_dialog_description">Hozzon létre csapatot, és kezdjen együttműködni költségmentesen!</string>
-    <string name="channel_not_available_dialog_create_team_button">Wire csapat létrehozása</string>
+    <string name="channel_not_available_dialog_create_team_button">Nova E2E csapat létrehozása</string>
     <string name="custimization_options_header_title">Beállítások</string>
     <!-- Apps-->
     <!-- Pending messages service notification -->

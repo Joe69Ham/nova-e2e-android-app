@@ -105,14 +105,14 @@
     <string name="connection_label_connect">Связаться</string>
     <!-- Missing keyPackages dialog -->
     <string name="missing_keypackage_dialog_title">Невозможно начать беседу</string>
-    <string name="missing_keypackage_dialog_body">Вы не можете начать беседу с %1$s прямо сейчас. %1$s следует сначала открыть Wire или авторизоваться. Пожалуйста, повторите попытку позже.</string>
+    <string name="missing_keypackage_dialog_body">Вы не можете начать беседу с %1$s прямо сейчас. %1$s следует сначала открыть Nova E2E или авторизоваться. Пожалуйста, повторите попытку позже.</string>
     <string name="connection_pending_label">ожидание</string>
     <string name="label_search_people_instruction">Поиск пользователей по названию их профиля или @псевдониму</string>
     <string name="label_learn_more_searching_user">Подробнее</string>
     <!-- Search Contact-->
     <string name="label_selected">Выбрано (%1$d)</string>
     <string name="label_contacts">Контакты</string>
-    <string name="label_public_wire">Wire Public</string>
+    <string name="label_public_wire">Nova E2E Public</string>
     <string name="content_description_select_label">выбрать</string>
     <string name="content_description_unselect_label">отменить выбор</string>
     <string name="label_show_more">Развернуть</string>
