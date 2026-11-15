@@ -108,13 +108,14 @@ public data class ServerConfig(
 
     public companion object {
         public val PRODUCTION: Links = Links(
-            api = """https://prod-nginz-https.wire.com""",
-            accounts = """https://account.wire.com""",
-            webSocket = """https://prod-nginz-ssl.wire.com""",
-            teams = """https://teams.wire.com""",
-            blackList = """https://clientblacklist.wire.com/prod""",
-            website = """https://wire.com""",
-            title = "production",
+            // Nova E2E: eigenes Backend statt Wire-Produktion
+            api = """https://nginz-https.e2e.novaos.cloud""",
+            accounts = """https://account.e2e.novaos.cloud""",
+            webSocket = """https://nginz-ssl.e2e.novaos.cloud""",
+            teams = """https://teams.e2e.novaos.cloud""",
+            blackList = """https://webapp.e2e.novaos.cloud/client-blacklist""",
+            website = """https://novaos.cloud/e2e""",
+            title = "Nova E2E",
             isOnPremises = false,
             apiProxy = null
         )
