@@ -1,0 +1,32 @@
+# Coverage configuration
+#
+# Validate this file using the following command in root project:
+# curl -X POST --data-binary @codecov.yml https://codecov.io/validate
+# ----------------------
+coverage:
+    status:
+        project:
+            default:
+                # basic
+                target: auto
+                threshold: 1%
+                base: auto
+        patch:
+            default:
+                informational: true # don't fail the build if patch coverage is below threshold
+                target: 80%
+                base: auto
+
+# Ignoring Paths
+# --------------
+# which folders/files to ignore
+ignore:
+    - ".*/.*test/.*"
+
+# Pull request comments:
+# ----------------------
+# Diff is the Coverage Diff of the pull request.
+# Files are the files impacted by the pull request
+comment:
+    layout: diff, files, footer
+    behavior: default

@@ -1,0 +1,798 @@
+/*
+ * Wire
+ * Copyright (C) 2024 Wire Swiss GmbH
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+
+package com.wire.kalium.logic.data.message
+
+import com.wire.kalium.common.error.CoreFailure
+import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.common.error.wrapFlowStorageRequest
+import com.wire.kalium.common.error.wrapStorageNullableRequest
+import com.wire.kalium.common.error.wrapStorageRequest
+import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.map
+import com.wire.kalium.common.functional.mapRight
+import com.wire.kalium.common.logger.kaliumLogger
+import com.wire.kalium.logic.data.asset.AssetMessage
+import com.wire.kalium.logic.data.asset.AssetTransferStatus
+import com.wire.kalium.logic.data.asset.SUPPORTED_IMAGE_ASSET_MIME_TYPES
+import com.wire.kalium.logic.data.asset.toDao
+import com.wire.kalium.logic.data.asset.toModel
+import com.wire.kalium.logic.data.conversation.ClientId
+import com.wire.kalium.logic.data.conversation.Conversation
+import com.wire.kalium.logic.data.conversation.ReceiptModeMapper
+import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.id.MessageId
+import com.wire.kalium.logic.data.id.toDao
+import com.wire.kalium.logic.data.id.toModel
+import com.wire.kalium.logic.data.message.linkpreview.LinkPreviewMapper
+import com.wire.kalium.logic.data.message.mention.MessageMentionMapper
+import com.wire.kalium.logic.data.notification.LocalNotification
+import com.wire.kalium.logic.data.notification.LocalNotificationMessageMapper
+import com.wire.kalium.logic.data.notification.LocalNotificationMessageMapperImpl
+import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.di.MapperProvider
+import com.wire.kalium.messaging.sending.MessageTarget
+import com.wire.kalium.messaging.sending.MessageTransport
+import com.wire.kalium.messaging.sending.MessageTransportImpl
+import com.wire.kalium.messaging.sending.OutgoingMessages
+import com.wire.kalium.network.api.base.authenticated.message.MLSMessageApi
+import com.wire.kalium.network.api.base.authenticated.message.MessageApi
+import com.wire.kalium.persistence.dao.message.InsertMessageResult
+import com.wire.kalium.persistence.dao.message.MessageDAO
+import com.wire.kalium.persistence.dao.message.MessageEntity
+import com.wire.kalium.persistence.dao.message.MessageEntityContent
+import com.wire.kalium.persistence.dao.message.RecipientFailureTypeEntity
+import com.wire.kalium.util.DelicateKaliumApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlin.time.Instant
+import kotlin.collections.map
+
+@Suppress("TooManyFunctions")
+internal interface MessageRepository : OutgoingMessages, MessageTransport {
+    /**
+     * this fun should never be used directly, use PersistMessageUseCase() instead
+     * @see PersistMessageUseCase
+     */
+    @DelicateKaliumApi(
+        message = "Calling this function directly may cause conversation list to be displayed in an incorrect order",
+        replaceWith = ReplaceWith("com.wire.kalium.logic.data.message.PersistMessageUseCase")
+    )
+    suspend fun persistMessage(
+        message: Message.Standalone,
+        updateConversationModifiedDate: Boolean = false,
+    ): Either<CoreFailure, InsertMessageResult>
+
+    suspend fun persistSystemMessageToAllConversations(
+        message: Message.System
+    ): Either<CoreFailure, Unit>
+
+    suspend fun markMessageAsDeleted(messageUuid: String, conversationId: ConversationId): Either<StorageFailure, Unit>
+    suspend fun updateMessageStatus(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuid: String
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateMessageStatusIfNotAcknowledged(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuid: String
+    ): Either<CoreFailure, Unit>
+
+    suspend fun claimFailedMessageForRetry(conversationId: ConversationId, messageUuid: String): Either<CoreFailure, Boolean>
+
+    suspend fun updatePendingTextPolicy(
+        conversationId: ConversationId,
+        messageId: String,
+        expireAfterMillis: Long?,
+        expectsReadConfirmation: Boolean,
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateMessagesStatus(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuids: List<String>
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateAssetMessageTransferStatus(
+        transferStatus: AssetTransferStatus,
+        conversationId: ConversationId,
+        messageUuid: String
+    ): Either<CoreFailure, Unit>
+
+    fun observeMessageById(conversationId: ConversationId, messageUuid: String): Flow<Either<StorageFailure, Message>>
+
+    fun getMessagesByConversationIdAndVisibility(
+        conversationId: ConversationId,
+        limit: Int,
+        offset: Int,
+        visibility: List<Message.Visibility> = Message.Visibility.entries
+    ): Flow<List<Message>>
+
+    suspend fun getLastMessagesForConversationIds(
+        conversationIdList: List<ConversationId>
+    ): Either<StorageFailure, Map<ConversationId, Message>>
+
+    suspend fun getNotificationMessage(messageSizePerConversation: Int = 10): Either<CoreFailure, List<LocalNotification>>
+
+    fun getMessagesByConversationIdAndVisibilityAfterDate(
+        conversationId: ConversationId,
+        date: String,
+        visibility: List<Message.Visibility> = Message.Visibility.entries
+    ): Flow<List<Message>>
+
+    suspend fun getAllPendingMessagesFromUser(senderUserId: UserId): Either<CoreFailure, List<Message>>
+    suspend fun getPendingConfirmationMessagesByConversationAfterDate(
+        conversationId: ConversationId,
+        afterDateTime: Instant,
+        untilDateTime: Instant,
+        visibility: List<Message.Visibility> = Message.Visibility.entries
+    ): Either<CoreFailure, Map<UserId, List<String>>>
+
+    suspend fun updateTextMessage(
+        conversationId: ConversationId,
+        messageId: String,
+        messageContent: MessageContent.Text,
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateLegalHoldMessageMembers(
+        messageId: String,
+        conversationId: ConversationId,
+        newMembers: List<UserId>,
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateLinkPreviewImageLocalPath(
+        conversationId: ConversationId,
+        messageId: String,
+        urlOffset: Int,
+        localPath: String
+    ): Either<CoreFailure, Unit>
+
+    suspend fun resetAssetTransferStatus()
+    suspend fun markProteusMessagesAsDecryptionResolved(
+        userId: UserId,
+        clientId: ClientId,
+    ): Either<CoreFailure, Unit>
+
+    suspend fun getReceiptModeFromGroupConversationByQualifiedID(
+        conversationId: ConversationId
+    ): Either<CoreFailure, Conversation.ReceiptMode?>
+
+    suspend fun getAllPendingEphemeralMessages(): Either<CoreFailure, List<Message>>
+
+    suspend fun getAllAlreadyEndedEphemeralMessages(): Either<CoreFailure, List<Message>>
+
+    suspend fun markSelfDeletionEndDate(
+        conversationId: ConversationId,
+        messageUuid: String,
+        deletionEndDate: Instant
+    ): Either<CoreFailure, Unit>
+
+    fun observeMessageVisibility(
+        messageUuid: String,
+        conversationId: ConversationId
+    ): Flow<Either<StorageFailure, MessageEntity.Visibility>>
+
+    suspend fun moveMessagesToAnotherConversation(
+        originalConversation: ConversationId,
+        targetConversation: ConversationId
+    ): Either<StorageFailure, Unit>
+
+    suspend fun getSearchedConversationMessagePosition(
+        conversationId: ConversationId,
+        messageId: String
+    ): Either<StorageFailure, Int>
+
+    /**
+     * Search messages in a conversation by text content.
+     * @param conversationId The conversation to search in
+     * @param searchQuery The text to search for (case-insensitive, partial match)
+     * @param limit Maximum number of results to return
+     * @param offset Offset for pagination
+     * @return List of messages matching the search query, ordered by date descending
+     */
+    suspend fun searchMessagesByText(
+        conversationId: ConversationId,
+        searchQuery: String,
+        limit: Int,
+        offset: Int
+    ): Either<StorageFailure, List<Message.Standalone>>
+
+    /**
+     * Search messages across all conversations by text content.
+     * @param searchQuery The text to search for (case-insensitive, partial match)
+     * @param limit Maximum number of results to return
+     * @param offset Offset for pagination
+     * @return List of messages matching the search query, ordered by date descending
+     */
+    suspend fun searchMessagesByTextGlobally(
+        searchQuery: String,
+        limit: Int,
+        offset: Int
+    ): Either<StorageFailure, List<Message.Standalone>>
+
+    val extensions: MessageRepositoryExtensions
+    suspend fun getImageAssetMessagesByConversationId(
+        conversationId: ConversationId,
+        limit: Int,
+        offset: Int
+    ): List<AssetMessage>
+
+    fun observeAssetStatuses(
+        conversationId: ConversationId
+    ): Flow<Either<StorageFailure, List<MessageAssetStatus>>>
+
+    suspend fun getMessageAssetTransferStatus(
+        messageId: String,
+        conversationId: ConversationId
+    ): Either<StorageFailure, AssetTransferStatus>
+
+    suspend fun getAllAssetIdsFromConversationId(
+        conversationId: ConversationId,
+    ): Either<StorageFailure, List<String>>
+
+    suspend fun getSenderNameByMessageId(conversationId: ConversationId, messageId: String): Either<CoreFailure, String>
+    suspend fun getNextAudioMessageInConversation(conversationId: ConversationId, messageId: String): Either<CoreFailure, String>
+    suspend fun updateMessagesStatusIfNotRead(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageIds: List<String>
+    ): Either<CoreFailure, Unit>
+
+    suspend fun updateCompositeMessage(
+        conversationId: ConversationId,
+        messageContent: MessageContent.CompositeEdited,
+        newMessageId: String,
+        editInstant: Instant
+    ): Either<StorageFailure, Unit>
+
+    fun observeAssetStatuses(): Flow<Either<StorageFailure, List<AssetTransferStatus>>>
+
+    suspend fun updateAudioMessageNormalizedLoudness(
+        conversationId: ConversationId,
+        messageId: String,
+        normalizedLoudness: ByteArray
+    ): Either<CoreFailure, Unit>
+}
+
+// TODO: suppress TooManyFunctions for now, something we need to fix in the future
+@Suppress("LongParameterList", "TooManyFunctions")
+internal class MessageDataSource internal constructor(
+    private val selfUserId: UserId,
+    messageApi: MessageApi,
+    mlsMessageApi: MLSMessageApi,
+    private val messageDAO: MessageDAO,
+    sendMessageFailureMapper: SendMessageFailureMapper = MapperProvider.sendMessageFailureMapper(),
+    private val messageMapper: MessageMapper = MapperProvider.messageMapper(selfUserId),
+    private val linkPreviewMapper: LinkPreviewMapper = MapperProvider.linkPreviewMapper(),
+    private val messageMentionMapper: MessageMentionMapper = MapperProvider.messageMentionMapper(selfUserId),
+    private val receiptModeMapper: ReceiptModeMapper = MapperProvider.receiptModeMapper(),
+    sendMessagePartialFailureMapper: SendMessagePartialFailureMapper = MapperProvider.sendMessagePartialFailureMapper(),
+    private val notificationMapper: LocalNotificationMessageMapper = LocalNotificationMessageMapperImpl()
+) : MessageRepository {
+
+    private val transport = MessageTransportImpl(
+        messageApi,
+        mlsMessageApi,
+        sendMessageFailureMapper,
+        sendMessagePartialFailureMapper
+    )
+
+    override val extensions: MessageRepositoryExtensions = MessageRepositoryExtensionsImpl(
+        messageDAO,
+        messageMapper,
+    )
+
+    override fun getMessagesByConversationIdAndVisibility(
+        conversationId: ConversationId,
+        limit: Int,
+        offset: Int,
+        visibility: List<Message.Visibility>
+    ): Flow<List<Message>> =
+        messageDAO.getMessagesByConversationAndVisibility(
+            conversationId.toDao(),
+            limit,
+            offset,
+            visibility.map { it.toEntityVisibility() }
+        ).map { messagelist -> messagelist.map(messageMapper::fromEntityToMessage) }
+
+    override suspend fun getLastMessagesForConversationIds(
+        conversationIdList: List<ConversationId>
+    ): Either<StorageFailure, Map<ConversationId, Message>> = wrapStorageRequest {
+        messageDAO.getLastMessagesByConversations(conversationIdList.map { it.toDao() })
+    }.map { it.map { it.key.toModel() to messageMapper.fromEntityToMessage(it.value) }.toMap() }
+
+    override suspend fun getImageAssetMessagesByConversationId(
+        conversationId: ConversationId,
+        limit: Int,
+        offset: Int
+    ): List<AssetMessage> = messageDAO.getImageMessageAssets(
+        conversationId.toDao(),
+        mimeTypes = SUPPORTED_IMAGE_ASSET_MIME_TYPES,
+        limit,
+        offset
+    )
+        .map(messageMapper::fromAssetEntityToAssetMessage)
+
+    override suspend fun getNotificationMessage(
+        messageSizePerConversation: Int
+    ): Either<CoreFailure, List<LocalNotification>> = wrapStorageRequest {
+        val notificationEntities = messageDAO.getNotificationMessage()
+        notificationMapper.fromEntitiesToLocalNotifications(
+            notificationEntities,
+            messageSizePerConversation
+        ) { message -> messageMapper.fromMessageToLocalNotificationMessage(message) }
+    }
+
+    @DelicateKaliumApi(
+        message = "Calling this function directly may cause conversation list to be displayed in an incorrect order",
+        replaceWith = ReplaceWith("com.wire.kalium.logic.data.message.PersistMessageUseCase")
+    )
+    override suspend fun persistMessage(
+        message: Message.Standalone,
+        updateConversationModifiedDate: Boolean,
+    ): Either<CoreFailure, InsertMessageResult> = wrapStorageRequest {
+        messageDAO.insertOrIgnoreMessage(
+            messageMapper.fromMessageToEntity(message),
+            updateConversationModifiedDate
+        )
+    }
+
+    override suspend fun persistSystemMessageToAllConversations(
+        message: Message.System
+    ): Either<CoreFailure, Unit> {
+        messageMapper.fromMessageToEntity(message).let {
+            return if (it is MessageEntity.System) {
+                wrapStorageRequest {
+                    messageDAO.persistSystemMessageToAllConversations(it)
+                }
+            } else Either.Left(CoreFailure.OnlySystemMessageAllowed)
+        }
+    }
+
+    override suspend fun deleteMessage(messageUuid: String, conversationId: ConversationId): Either<CoreFailure, Unit> =
+        wrapStorageRequest {
+            messageDAO.deleteMessage(messageUuid, conversationId.toDao())
+        }
+
+    override suspend fun markMessageAsDeleted(
+        messageUuid: String,
+        conversationId: ConversationId
+    ): Either<StorageFailure, Unit> =
+        wrapStorageRequest {
+            messageDAO.markMessageAsDeleted(id = messageUuid, conversationsId = conversationId.toDao())
+        }
+
+    override suspend fun getMessageById(
+        conversationId: ConversationId,
+        messageUuid: String
+    ): Either<StorageFailure, Message> =
+        wrapStorageRequest {
+            messageDAO.getMessageById(messageUuid, conversationId.toDao())
+        }.map(messageMapper::fromEntityToMessage)
+
+    override fun observeMessageById(conversationId: ConversationId, messageUuid: String): Flow<Either<StorageFailure, Message>> =
+        messageDAO.observeMessageById(messageUuid, conversationId.toDao())
+            .wrapStorageRequest()
+            .mapRight(messageMapper::fromEntityToMessage)
+
+    override fun getMessagesByConversationIdAndVisibilityAfterDate(
+        conversationId: ConversationId,
+        date: String,
+        visibility: List<Message.Visibility>
+    ): Flow<List<Message>> = messageDAO.observeMessagesByConversationAndVisibilityAfterDate(
+        conversationId.toDao(),
+        date,
+        visibility.map { it.toEntityVisibility() }
+    ).map { messageList -> messageList.map(messageMapper::fromEntityToMessage) }
+
+    override suspend fun updateMessageStatus(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuid: String
+    ) =
+        wrapStorageRequest {
+            messageDAO.updateMessageStatus(
+                status = messageStatus,
+                id = messageUuid,
+                conversationId = conversationId.toDao()
+            )
+        }
+
+    override suspend fun updateMessageStatusIfNotAcknowledged(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuid: String
+    ) = wrapStorageRequest {
+        messageDAO.updateMessageStatusIfNotAcknowledged(messageStatus, messageUuid, conversationId.toDao())
+    }
+
+    override suspend fun claimFailedMessageForRetry(conversationId: ConversationId, messageUuid: String) = wrapStorageRequest {
+        messageDAO.claimFailedMessageForRetry(messageUuid, conversationId.toDao())
+    }
+
+    override suspend fun updatePendingTextPolicy(
+        conversationId: ConversationId,
+        messageId: String,
+        expireAfterMillis: Long?,
+        expectsReadConfirmation: Boolean,
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.updatePendingTextPolicy(conversationId.toDao(), messageId, expireAfterMillis, expectsReadConfirmation)
+    }
+
+    override suspend fun updateMessagesStatus(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageUuids: List<String>
+    ) =
+        wrapStorageRequest {
+            messageDAO.updateMessagesStatus(
+                status = messageStatus,
+                id = messageUuids,
+                conversationId = conversationId.toDao()
+            )
+        }
+
+    override suspend fun updateAssetMessageTransferStatus(
+        transferStatus: AssetTransferStatus,
+        conversationId: ConversationId,
+        messageUuid: String
+    ): Either<CoreFailure, Unit> =
+        wrapStorageRequest {
+            messageDAO.updateAssetTransferStatus(
+                transferStatus.toDao(),
+                messageUuid,
+                conversationId.toDao()
+            )
+        }
+
+    override suspend fun sendEnvelope(
+        conversationId: ConversationId,
+        envelope: MessageEnvelope,
+        messageTarget: MessageTarget
+    ): Either<CoreFailure, MessageSent> = transport.sendEnvelope(conversationId, envelope, messageTarget)
+
+    override suspend fun broadcastEnvelope(
+        envelope: MessageEnvelope,
+        messageOption: BroadcastMessageOption
+    ): Either<CoreFailure, Instant> = transport.broadcastEnvelope(envelope, messageOption)
+
+    override suspend fun sendMLSMessage(message: MLSMessageApi.Message): Either<CoreFailure, MessageSent> =
+        transport.sendMLSMessage(message)
+
+    override suspend fun getAllPendingMessagesFromUser(senderUserId: UserId): Either<CoreFailure, List<Message>> =
+        wrapStorageRequest {
+            messageDAO.getAllPendingMessagesFromUser(senderUserId.toDao())
+                .map(messageMapper::fromEntityToMessage)
+        }
+
+    override suspend fun getPendingConfirmationMessagesByConversationAfterDate(
+        conversationId: ConversationId,
+        afterDateTime: Instant,
+        untilDateTime: Instant,
+        visibility: List<Message.Visibility>
+    ): Either<CoreFailure, Map<UserId, List<String>>> = wrapStorageRequest {
+        messageDAO.getMessageIdsThatExpectReadConfirmationWithinDates(
+            conversationId.toDao(),
+            afterDateTime,
+            untilDateTime,
+            visibility.map { it.toEntityVisibility() }
+        ).mapKeys { (senderUserId, _) -> senderUserId.toModel() }
+    }
+
+    override suspend fun updateTextMessage(
+        conversationId: ConversationId,
+        messageContent: MessageContent.TextEdited,
+        newMessageId: String,
+        editInstant: Instant
+    ): Either<CoreFailure, Unit> {
+        return wrapStorageRequest {
+            messageDAO.updateTextMessageContent(
+                editInstant = editInstant,
+                conversationId = conversationId.toDao(),
+                currentMessageId = messageContent.editMessageId,
+                newTextContent = MessageEntityContent.Text(
+                    messageContent.newContent,
+                    messageContent.newLinkPreviews.map { linkPreviewMapper.fromModelToDao(it) },
+                    messageContent.newMentions.map { messageMentionMapper.fromModelToDao(it) }
+                ),
+                newMessageId = newMessageId
+            )
+        }
+    }
+
+    override suspend fun updateTextMessage(
+        conversationId: ConversationId,
+        messageId: String,
+        messageContent: MessageContent.Text,
+    ): Either<CoreFailure, Unit> {
+        return wrapStorageRequest {
+            messageDAO.updateTextMessageContent(
+                conversationId = conversationId.toDao(),
+                messageId = messageId,
+                textContent = MessageEntityContent.Text(
+                    messageContent.value,
+                    messageContent.linkPreviews.map { linkPreviewMapper.fromModelToDao(it) },
+                    messageContent.mentions.map { messageMentionMapper.fromModelToDao(it) }
+                ),
+            )
+        }
+    }
+
+    override suspend fun updateLegalHoldMessageMembers(
+        messageId: String,
+        conversationId: ConversationId,
+        newMembers: List<UserId>,
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.updateLegalHoldMessageMembers(conversationId.toDao(), messageId, newMembers.map { it.toDao() })
+    }
+
+    override suspend fun updateMultipartMessage(
+        conversationId: ConversationId,
+        messageContent: MessageContent.MultipartEdited,
+        newMessageId: String,
+        editInstant: Instant
+    ): Either<CoreFailure, Unit> {
+        return wrapStorageRequest {
+            messageDAO.updateTextMessageContent(
+                editInstant = editInstant,
+                conversationId = conversationId.toDao(),
+                currentMessageId = messageContent.editMessageId,
+                newTextContent = messageContent.toEntity(),
+                newMessageId = newMessageId
+            )
+        }
+    }
+
+    override suspend fun updateLinkPreviewImageLocalPath(
+        conversationId: ConversationId,
+        messageId: String,
+        urlOffset: Int,
+        localPath: String
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.updateLinkPreviewImageLocalPath(
+            conversationId = conversationId.toDao(),
+            messageId = messageId,
+            urlOffset = urlOffset,
+            localPath = localPath
+        )
+    }
+
+    override suspend fun resetAssetTransferStatus() {
+        wrapStorageRequest {
+            messageDAO.resetAssetTransferStatus()
+        }
+    }
+
+    override suspend fun markProteusMessagesAsDecryptionResolved(
+        userId: UserId,
+        clientId: ClientId,
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.markProteusMessagesAsDecryptionResolved(
+            userId = userId.toDao(),
+            clientId = clientId.value
+        )
+    }
+
+    override suspend fun getReceiptModeFromGroupConversationByQualifiedID(
+        conversationId: ConversationId
+    ): Either<CoreFailure, Conversation.ReceiptMode?> = wrapStorageNullableRequest {
+        messageDAO.getReceiptModeFromGroupConversationByQualifiedID(conversationId.toDao())
+            ?.let { receiptModeMapper.fromEntityToModel(it) }
+    }
+
+    override suspend fun promoteMessageToSentUpdatingServerTime(
+        conversationId: ConversationId,
+        messageUuid: String,
+        serverDate: Instant?,
+        millis: Long
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.promoteMessageToSentUpdatingServerTime(
+            conversationId.toDao(),
+            messageUuid,
+            serverDate,
+            millis
+        )
+    }
+
+    override suspend fun getAllPendingEphemeralMessages(): Either<CoreFailure, List<Message>> =
+        wrapStorageRequest {
+            messageDAO.getAllPendingEphemeralMessages().map(messageMapper::fromEntityToMessage)
+        }
+
+    override suspend fun getAllAlreadyEndedEphemeralMessages(): Either<CoreFailure, List<Message>> =
+        wrapStorageRequest {
+            messageDAO
+                .getAllAlreadyEndedEphemeralMessages()
+                .map(messageMapper::fromEntityToMessage)
+        }
+
+    override suspend fun markSelfDeletionEndDate(
+        conversationId: ConversationId,
+        messageUuid: String,
+        deletionEndDate: Instant
+    ): Either<CoreFailure, Unit> {
+        return wrapStorageRequest {
+            messageDAO.updateSelfDeletionEndDate(conversationId.toDao(), messageUuid, deletionEndDate)
+        }
+    }
+
+    override fun observeMessageVisibility(
+        messageUuid: String,
+        conversationId: ConversationId
+    ): Flow<Either<StorageFailure, MessageEntity.Visibility>> =
+        wrapFlowStorageRequest {
+            messageDAO.observeMessageVisibility(messageUuid, conversationId.toDao())
+        }
+
+    /**
+     * Persist a list of users ids that failed to receive the message
+     * [RecipientFailureTypeEntity.MESSAGE_DELIVERY_FAILED]
+     */
+    override suspend fun persistRecipientsDeliveryFailure(
+        conversationId: ConversationId,
+        messageUuid: String,
+        usersWithFailedDeliveryList: List<UserId>,
+    ): Either<CoreFailure, Unit> = wrapStorageRequest({
+        kaliumLogger.w("Ignoring failed recipients for this 'not' Message.Regular: ${it.message.orEmpty()})")
+        Either.Right(Unit)
+    }) {
+        messageDAO.insertFailedRecipientDelivery(
+            messageUuid,
+            conversationId.toDao(),
+            usersWithFailedDeliveryList.map { it.toDao() },
+            RecipientFailureTypeEntity.MESSAGE_DELIVERY_FAILED
+        )
+    }
+
+    /**
+     * Persist a list of users ids whose clients are missing and could not be retrieved
+     * [RecipientFailureTypeEntity.NO_CLIENTS_TO_DELIVER]
+     */
+    override suspend fun persistNoClientsToDeliverFailure(
+        conversationId: ConversationId,
+        messageUuid: String,
+        usersWithFailedDeliveryList: List<UserId>
+    ): Either<CoreFailure, Unit> = wrapStorageRequest({
+        kaliumLogger.w("Ignoring failed recipients for this 'not' Message.Regular : ${it.message.orEmpty()})")
+        Either.Right(Unit)
+    }) {
+        messageDAO.insertFailedRecipientDelivery(
+            messageUuid,
+            conversationId.toDao(),
+            usersWithFailedDeliveryList.map { it.toDao() },
+            RecipientFailureTypeEntity.NO_CLIENTS_TO_DELIVER
+        )
+    }
+
+    override suspend fun moveMessagesToAnotherConversation(
+        originalConversation: ConversationId,
+        targetConversation: ConversationId
+    ): Either<StorageFailure, Unit> = wrapStorageRequest {
+        messageDAO.moveMessages(
+            from = originalConversation.toDao(),
+            to = targetConversation.toDao()
+        )
+    }
+
+    override suspend fun getSearchedConversationMessagePosition(
+        conversationId: ConversationId,
+        messageId: String
+    ): Either<StorageFailure, Int> = wrapStorageRequest {
+        messageDAO.getSearchedConversationMessagePosition(
+            conversationId = conversationId.toDao(),
+            messageId = messageId
+        )
+    }
+
+    override suspend fun searchMessagesByText(
+        conversationId: ConversationId,
+        searchQuery: String,
+        limit: Int,
+        offset: Int
+    ): Either<StorageFailure, List<Message.Standalone>> = wrapStorageRequest {
+        messageDAO.searchMessagesByText(
+            conversationId = conversationId.toDao(),
+            searchQuery = searchQuery,
+            limit = limit,
+            offset = offset
+        ).map { messageMapper.fromEntityToMessage(it) }
+    }
+
+    override suspend fun searchMessagesByTextGlobally(
+        searchQuery: String,
+        limit: Int,
+        offset: Int
+    ): Either<StorageFailure, List<Message.Standalone>> = wrapStorageRequest {
+        messageDAO.searchMessagesByTextGlobally(
+            searchQuery = searchQuery,
+            limit = limit,
+            offset = offset
+        ).map { messageMapper.fromEntityToMessage(it) }
+    }
+
+    override fun observeAssetStatuses(
+        conversationId: ConversationId
+    ) = messageDAO.observeAssetStatuses(conversationId.toDao())
+        .wrapStorageRequest()
+        .mapRight { assetStatusEntities -> assetStatusEntities.map { it.toModel() } }
+
+    override fun observeAssetStatuses() = messageDAO.observeAssetStatuses()
+        .wrapStorageRequest()
+        .mapRight { assetStatusEntities -> assetStatusEntities.map { it.transfer_status.toModel() } }
+
+    override suspend fun getMessageAssetTransferStatus(
+        messageId: String,
+        conversationId: ConversationId
+    ): Either<StorageFailure, AssetTransferStatus> = wrapStorageRequest {
+        messageDAO.getMessageAssetTransferStatus(messageId, conversationId.toDao()).toModel()
+    }
+
+    override suspend fun getAllAssetIdsFromConversationId(
+        conversationId: ConversationId
+    ): Either<StorageFailure, List<String>> {
+        return wrapStorageRequest {
+            messageDAO.getAllMessageAssetIdsForConversationId(conversationId = conversationId.toDao())
+        }
+    }
+
+    override suspend fun getSenderNameByMessageId(conversationId: ConversationId, messageId: String): Either<CoreFailure, String> =
+        wrapStorageRequest { messageDAO.getSenderNameById(messageId, conversationId.toDao()) }
+
+    override suspend fun getNextAudioMessageInConversation(
+        conversationId: ConversationId,
+        messageId: String
+    ): Either<CoreFailure, String> =
+        wrapStorageRequest { messageDAO.getNextAudioMessageInConversation(messageId, conversationId.toDao()) }
+
+    override suspend fun updateMessagesStatusIfNotRead(
+        messageStatus: MessageEntity.Status,
+        conversationId: ConversationId,
+        messageIds: List<String>
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.updateMessagesStatusIfNotRead(messageStatus, conversationId.toDao(), messageIds)
+    }
+
+    override suspend fun updateCompositeMessage(
+        conversationId: ConversationId,
+        messageContent: MessageContent.CompositeEdited,
+        newMessageId: MessageId,
+        editInstant: Instant
+    ): Either<StorageFailure, Unit> = wrapStorageRequest {
+        messageDAO.updateCompositeMessageContent(
+            conversationId = conversationId.toDao(),
+            currentMessageId = messageContent.editMessageId,
+            editInstant = editInstant,
+            newCompositeContent = messageContent.toEntity(),
+            newMessageId = newMessageId
+        )
+    }
+
+    override suspend fun updateAudioMessageNormalizedLoudness(
+        conversationId: ConversationId,
+        messageId: String,
+        normalizedLoudness: ByteArray
+    ): Either<CoreFailure, Unit> = wrapStorageRequest {
+        messageDAO.updateAudioMessageNormalizedLoudness(
+            conversationId = conversationId.toDao(),
+            messageId = messageId,
+            normalizedLoudness = normalizedLoudness
+        )
+    }
+}

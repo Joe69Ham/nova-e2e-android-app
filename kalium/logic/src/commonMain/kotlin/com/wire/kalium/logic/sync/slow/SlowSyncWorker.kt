@@ -1,0 +1,230 @@
+/*
+ * Wire
+ * Copyright (C) 2024 Wire Swiss GmbH
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+
+package com.wire.kalium.logic.sync.slow
+
+import com.wire.kalium.common.error.CoreFailure
+import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.flatMap
+import com.wire.kalium.common.functional.flatMapLeft
+import com.wire.kalium.common.functional.foldToEitherWhileRight
+import com.wire.kalium.common.functional.isRight
+import com.wire.kalium.common.functional.map
+import com.wire.kalium.common.functional.nullableFold
+import com.wire.kalium.common.functional.onFailure
+import com.wire.kalium.common.functional.right
+import com.wire.kalium.common.logger.kaliumLogger
+import com.wire.kalium.logger.KaliumLogger
+import com.wire.kalium.logger.KaliumLogger.Companion.ApplicationFlow.SYNC
+import com.wire.kalium.logic.data.client.CryptoTransactionProvider
+import com.wire.kalium.logic.data.client.IsClientAsyncNotificationsCapableProvider
+import com.wire.kalium.logic.data.conversation.JoinExistingMLSConversationsUseCase
+import com.wire.kalium.logic.data.event.EventRepository
+import com.wire.kalium.logic.data.sync.SlowSyncProgress
+import com.wire.kalium.logic.data.sync.SlowSyncStep
+import com.wire.kalium.logic.feature.connection.SyncConnectionsUseCase
+import com.wire.kalium.logic.feature.conversation.SyncConversationsUseCase
+import com.wire.kalium.logic.feature.conversation.mls.OneOnOneResolver
+import com.wire.kalium.logic.feature.debug.OptimizeDatabaseResult
+import com.wire.kalium.logic.feature.debug.OptimizeDatabaseUseCase
+import com.wire.kalium.logic.feature.featureConfig.SyncFeatureConfigsUseCase
+import com.wire.kalium.logic.feature.legalhold.FetchLegalHoldForSelfUserFromRemoteUseCase
+import com.wire.kalium.logic.feature.meeting.SyncMeetingsUseCase
+import com.wire.kalium.logic.feature.meeting.asEither
+import com.wire.kalium.logic.feature.team.SyncSelfTeamUseCase
+import com.wire.kalium.logic.feature.user.SyncContactsUseCase
+import com.wire.kalium.logic.feature.user.SyncSelfUserUseCase
+import com.wire.kalium.logic.feature.user.SyncUserPropertiesUseCase
+import com.wire.kalium.logic.feature.user.UpdateSelfUserSupportedProtocolsUseCase
+import com.wire.kalium.logic.feature.user.toEither
+import com.wire.kalium.logic.sync.KaliumSyncException
+import com.wire.kalium.logic.sync.slow.migration.steps.SyncMigrationStep
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.flow.flow
+import kotlin.time.ExperimentalTime
+import kotlin.time.measureTime
+import kotlin.time.measureTimedValue
+
+internal interface SlowSyncWorker {
+
+    /**
+     * Performs all [SlowSyncStep] in the correct order,
+     * emits the current ongoing step.
+     */
+    suspend fun slowSyncStepsFlow(migrationSteps: List<SyncMigrationStep>): Flow<SlowSyncStep>
+}
+
+@Suppress("LongParameterList")
+internal class SlowSyncWorkerImpl(
+    private val isClientAsyncNotificationsCapableProvider: IsClientAsyncNotificationsCapableProvider,
+    private val eventRepository: EventRepository,
+    private val syncSelfUser: SyncSelfUserUseCase,
+    private val syncUserProperties: SyncUserPropertiesUseCase,
+    private val syncFeatureConfigs: SyncFeatureConfigsUseCase,
+    private val updateSupportedProtocols: UpdateSelfUserSupportedProtocolsUseCase,
+    private val syncConversations: SyncConversationsUseCase,
+    private val syncConnections: SyncConnectionsUseCase,
+    private val syncSelfTeam: SyncSelfTeamUseCase,
+    private val syncContacts: SyncContactsUseCase,
+    private val joinMLSConversations: JoinExistingMLSConversationsUseCase,
+    private val fetchLegalHoldForSelfUserFromRemoteUseCase: FetchLegalHoldForSelfUserFromRemoteUseCase,
+    private val oneOnOneResolver: OneOnOneResolver,
+    private val transactionProvider: CryptoTransactionProvider,
+    private val optimizer: OptimizeDatabaseUseCase,
+    private val syncMeetings: SyncMeetingsUseCase,
+    logger: KaliumLogger = kaliumLogger,
+    private val onJoinProgress: (SlowSyncProgress) -> Unit = {},
+) : SlowSyncWorker {
+
+    private val logger = logger.withFeatureId(SYNC)
+
+    @OptIn(ExperimentalTime::class)
+    override suspend fun slowSyncStepsFlow(migrationSteps: List<SyncMigrationStep>): Flow<SlowSyncStep> = flow {
+
+        suspend fun Either<CoreFailure, Unit>.continueWithStep(
+            slowSyncStep: SlowSyncStep,
+            step: suspend () -> Either<CoreFailure, Unit>
+        ) = flatMap { performStep(slowSyncStep, step) }
+
+        suspend fun Either<CoreFailure, Unit>.continueWithOptionalStep(
+            shouldRun: Boolean,
+            slowSyncStep: SlowSyncStep,
+            step: suspend () -> Either<CoreFailure, Unit>
+        ) = if (shouldRun) {
+            continueWithStep(slowSyncStep, step)
+        } else {
+            this
+        }
+
+        logger.d("Starting SlowSync")
+        val lastSavedEventIdState = getLastSavedEventIdState(
+            isClientAsyncNotificationsCapable = isClientAsyncNotificationsCapableProvider.isClientAsyncNotificationsCapable()
+        )
+
+        val timeTaken = measureTime {
+            performStep(SlowSyncStep.MIGRATION) {
+                migrationSteps.foldToEitherWhileRight(Unit) { step, _ ->
+                    step()
+                }
+            }
+                .continueWithStep(SlowSyncStep.SELF_USER, syncSelfUser::invoke)
+                .continueWithStep(SlowSyncStep.USER_PROPERTIES) {
+                    // result of this step is intentionally ignored
+                    syncUserProperties.invoke()
+                        .onFailure {
+                            kaliumLogger.e("Failure during User Properties Sync $it")
+                        }.flatMapLeft { Unit.right() }
+                }
+                .continueWithStep(SlowSyncStep.FEATURE_FLAGS, syncFeatureConfigs::invoke)
+                .continueWithStep(SlowSyncStep.UPDATE_SUPPORTED_PROTOCOLS) { updateSupportedProtocols.invoke().toEither().map { } }
+                .continueWithStep(SlowSyncStep.CONVERSATIONS, syncConversations::invoke)
+                .continueWithStep(SlowSyncStep.CONNECTIONS, syncConnections::invoke)
+                .continueWithStep(SlowSyncStep.SELF_TEAM, syncSelfTeam::invoke)
+                .continueWithStep(SlowSyncStep.LEGAL_HOLD) { fetchLegalHoldForSelfUserFromRemoteUseCase().map { } }
+                .continueWithStep(SlowSyncStep.CONTACTS, syncContacts::invoke)
+                .continueWithOptionalStep(syncMeetings.isEnabled(), SlowSyncStep.MEETINGS) { syncMeetings().asEither() }
+                .continueWithStep(SlowSyncStep.JOINING_MLS_CONVERSATIONS) {
+                    // If a last saved event ID already exists, pending events may still contain the
+                    // commit that establishes this MLS group, so slow sync must not force an
+                    // external-commit join here.
+                    joinMLSConversations(
+                        allowJoinByExternalCommit = !lastSavedEventIdState.hasExistingLastSavedEventId,
+                        onProgress = { onJoinProgress(it) },
+                    )
+                }
+                .continueWithStep(SlowSyncStep.RESOLVE_ONE_ON_ONE_PROTOCOLS) {
+                    transactionProvider.transaction(SlowSyncStep.RESOLVE_ONE_ON_ONE_PROTOCOLS.name) {
+                        oneOnOneResolver.resolveAllOneOnOneConversations(
+                            transactionContext = it,
+                            allowJoinByExternalCommit = !lastSavedEventIdState.hasExistingLastSavedEventId
+                        )
+                    }
+                }
+                .continueWithStep(SlowSyncStep.OPTIMIZE_DB, ::optimizeDatabase)
+                .flatMap {
+                    saveLastSavedEventIdIfNeeded(lastSavedEventIdState.lastSavedEventIdToSaveOnSuccess)
+                }
+                .onFailure {
+                    throw KaliumSyncException("Failure during SlowSync", it)
+                }
+        }
+        logger.i("SlowSync took $timeTaken")
+    }
+
+    private suspend fun saveLastSavedEventIdIfNeeded(lastSavedEventIdToSaveOnSuccess: String?) =
+        if (lastSavedEventIdToSaveOnSuccess != null) {
+            logger.i("Saving last saved event ID to complete SlowSync: $lastSavedEventIdToSaveOnSuccess")
+            eventRepository.updateLastSavedEventId(lastSavedEventIdToSaveOnSuccess)
+        } else {
+            logger.i("Skipping saving last saved event ID to complete SlowSync")
+            Either.Right(Unit)
+        }
+
+    private suspend fun getLastSavedEventIdState(
+        isClientAsyncNotificationsCapable: Boolean
+    ): LastSavedEventIdState {
+        val hasLastEventId = eventRepository.lastSavedEventId().isRight()
+        val lastSavedEventIdToSaveOnSuccess = if (hasLastEventId) {
+            logger.i("Last saved event ID already exists, skipping fetch")
+            null
+        } else if (isClientAsyncNotificationsCapable) {
+            logger.i("Last saved event ID does not exist, but async notifications are enabled, skipping fetch")
+            null
+        } else {
+            logger.i("Last saved event ID does not exist, fetching most recent event ID from remote")
+            eventRepository.fetchMostRecentEventId().onFailure {
+                throw KaliumSyncException("Failure during SlowSync. Unable to fetch most recent event ID", it)
+            }.nullableFold({ null }, { it })
+        }
+        return LastSavedEventIdState(
+            hasExistingLastSavedEventId = hasLastEventId,
+            lastSavedEventIdToSaveOnSuccess = lastSavedEventIdToSaveOnSuccess
+        )
+    }
+
+    private suspend fun FlowCollector<SlowSyncStep>.performStep(
+        slowSyncStep: SlowSyncStep,
+        step: suspend () -> Either<CoreFailure, Unit>
+    ): Either<CoreFailure, Unit> = measureTimedValue {
+        // Check for cancellation
+        currentCoroutineContext().ensureActive()
+
+        emit(slowSyncStep)
+        step()
+    }.run {
+        logger.i("SlowSync step '$slowSyncStep' took $duration")
+        value
+    }
+
+    private suspend fun optimizeDatabase(): Either<CoreFailure, Unit> =
+        when (val result = optimizer()) {
+            OptimizeDatabaseResult.Success -> Unit.right()
+            is OptimizeDatabaseResult.Failure -> {
+                logger.w("Database optimization failed during slow sync; continuing: ${result.error}")
+                Unit.right()
+            }
+        }
+
+    private data class LastSavedEventIdState(
+        val hasExistingLastSavedEventId: Boolean,
+        val lastSavedEventIdToSaveOnSuccess: String?,
+    )
+}

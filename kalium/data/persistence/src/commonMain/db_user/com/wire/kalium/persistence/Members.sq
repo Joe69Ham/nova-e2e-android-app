@@ -1,0 +1,146 @@
+import com.wire.kalium.persistence.dao.member.MemberEntity.Role;
+import com.wire.kalium.persistence.dao.QualifiedIDEntity;
+
+CREATE TABLE Member (
+    user TEXT AS QualifiedIDEntity NOT NULL,
+    conversation TEXT AS QualifiedIDEntity NOT NULL,
+    role TEXT AS Role NOT NULL,
+    CONSTRAINT member_conv PRIMARY KEY (user, conversation) ON CONFLICT IGNORE,
+    FOREIGN KEY (conversation) REFERENCES Conversation(qualified_id)  ON DELETE CASCADE,
+    FOREIGN KEY (user) REFERENCES User(qualified_id) ON DELETE CASCADE
+);
+
+CREATE INDEX Member_idx_conversation_user ON Member(conversation, user);
+
+insertMember:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+INSERT OR IGNORE INTO Member(user, conversation, role)
+VALUES (?, ?, ?);
+
+insertOrUpdateMember:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+INSERT INTO Member(user, conversation, role)
+VALUES (?, ?, ?)
+ON CONFLICT(user, conversation) DO UPDATE SET
+role = excluded.role;
+
+selectMembersNamesAndHandle:
+SELECT
+    mem.user,
+    usr.name,
+    usr.handle
+FROM Member AS mem
+JOIN User AS usr ON usr.qualified_id = mem.user
+WHERE mem.conversation = :conversationId;
+
+deleteMember:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+DELETE FROM Member WHERE conversation = :conversationId AND user = :userId;
+
+deleteMembers:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+DELETE FROM Member WHERE conversation = :conversationId AND user IN :userIds;
+
+deleteMembersFromConversation:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+DELETE FROM Member WHERE conversation = ?;
+
+selectAllMembers:
+SELECT * FROM Member;
+
+selectAllMembersByConversation:
+SELECT * FROM Member WHERE conversation = :conversation;
+
+selectMemberRoleByUserAndConversation:
+SELECT role FROM Member WHERE user = :userId AND conversation = :conversationId;
+
+isMemberAdmin:
+SELECT EXISTS(
+    SELECT 1 FROM Member
+    WHERE conversation = :conversationId
+      AND user = :userId
+      AND role = 'wire_admin'
+);
+
+selectConversationMemberCounts:
+SELECT
+    COUNT(*) AS conversationSize,
+    COALESCE(SUM(CASE WHEN usr.user_type IN ('APP', 'SERVICE') THEN 1 ELSE 0 END), 0) AS servicesCount,
+    COALESCE(SUM(CASE WHEN usr.user_type = 'GUEST' THEN 1 ELSE 0 END), 0) AS guestsCount,
+    COALESCE(SUM(CASE WHEN usr.user_type = 'GUEST' AND usr.team IS NOT NULL THEN 1 ELSE 0 END), 0) AS guestsProCount
+FROM Member AS mem
+LEFT JOIN User AS usr ON usr.qualified_id = mem.user
+WHERE mem.conversation = :conversationId;
+
+selectConversationsByMember:
+SELECT
+    Conversation.*
+FROM Member
+JOIN Conversation ON Conversation.qualified_id = Member.conversation
+WHERE Member.user = ?;
+
+updateMemberRole:
+-- @NotifyCustomKey conversation_list_membership
+-- @NotifyCustomKey Member
+UPDATE Member
+SET role = ?
+WHERE user = ? AND conversation = ?;
+
+isUserMember:
+SELECT user FROM Member WHERE conversation = :conversationId AND user = :userId;
+
+selectFederatedMembersWithOneOfDomainsFromGroupConversation:
+SELECT mem.* FROM Member AS mem
+JOIN Conversation AS con ON con.qualified_id = mem.conversation
+WHERE con.type IN ('GROUP', 'CHANNEL', 'MEETING') AND (user LIKE ('%@' || :firstDomain) OR user LIKE ('%@' || :secondDomain));
+
+selectFederatedMembersFromOneOnOneConversations:
+SELECT mem.* FROM Member AS mem
+JOIN Conversation AS con ON con.qualified_id = mem.conversation
+JOIN User AS usr ON usr.qualified_id = mem.user
+WHERE con.type == 'ONE_ON_ONE' AND user LIKE ('%@' || :domain) AND usr.defederated == 0;
+
+CREATE TRIGGER updateConversationProteusVerificationStatusAfterMemeberChange
+AFTER INSERT ON Member
+BEGIN
+    UPDATE Conversation
+    SET proteus_verification_status =
+        (CASE (SELECT
+            (COUNT(*) = 1 + SUM(CASE WHEN client.is_verified = 1 THEN 1 ELSE 0 END) AND COUNT(*) > 1)
+            FROM Member AS mem
+            LEFT JOIN Client AS client ON client.user_id = mem.user
+            WHERE mem.conversation = new.conversation
+            GROUP BY mem.conversation)
+        WHEN 1 THEN 'VERIFIED'
+        ELSE 'DEGRADED' END)
+    WHERE qualified_id = new.conversation;
+END;
+
+CREATE TRIGGER updateConversationProteusVerificationStatusAfterMemeberDelete
+AFTER DELETE ON Member
+BEGIN
+    UPDATE Conversation
+    SET proteus_verification_status =
+        (CASE (SELECT
+            (COUNT(*) = 1 + SUM(CASE WHEN client.is_verified = 1 THEN 1 ELSE 0 END) AND COUNT(*) > 1)
+            FROM Member AS mem
+            LEFT JOIN Client AS client ON client.user_id = mem.user
+            WHERE mem.conversation = old.conversation
+            GROUP BY mem.conversation)
+        WHEN 1 THEN 'VERIFIED'
+        ELSE 'DEGRADED' END)
+    WHERE qualified_id = old.conversation;
+END;
+
+selectChanges:
+SELECT changes();
+
+selectMembersForConversations:
+SELECT Member.conversation, Member.role, User.*
+FROM Member JOIN User ON User.qualified_id = Member.user
+WHERE Member.conversation IN :conversationIds;

@@ -1,0 +1,357 @@
+/*
+ * Wire
+ * Copyright (C) 2024 Wire Swiss GmbH
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+
+package com.wire.kalium.logic.data.message
+
+import com.wire.kalium.logic.data.notification.NotificationMessageKind
+import com.wire.kalium.logic.data.notification.classifyNotificationMessage
+import com.wire.kalium.logic.data.asset.AssetMessage
+import com.wire.kalium.logic.data.asset.toDao
+import com.wire.kalium.logic.data.asset.toModel
+import com.wire.kalium.logic.data.conversation.toDao
+import com.wire.kalium.logic.data.conversation.toModel
+import com.wire.kalium.logic.data.id.toDao
+import com.wire.kalium.logic.data.id.toModel
+import com.wire.kalium.logic.data.message.attachment.MessageAttachmentMapper
+import com.wire.kalium.logic.data.message.attachment.toModel
+import com.wire.kalium.logic.data.message.linkpreview.LinkPreviewMapper
+import com.wire.kalium.logic.data.message.mention.MessageMentionMapper
+import com.wire.kalium.logic.data.message.mention.toModel
+import com.wire.kalium.logic.data.notification.LocalNotificationCommentType
+import com.wire.kalium.logic.data.notification.LocalNotificationMessage
+import com.wire.kalium.logic.data.notification.LocalNotificationMessageAuthor
+import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.data.user.UserMapper
+import com.wire.kalium.logic.di.MapperProvider
+import com.wire.kalium.persistence.dao.asset.AssetMessageEntity
+import com.wire.kalium.persistence.dao.message.AssetTypeEntity
+import com.wire.kalium.persistence.dao.message.MessageAssetStatusEntity
+import com.wire.kalium.persistence.dao.message.MessageEntity
+import com.wire.kalium.persistence.dao.message.MessageEntityContent
+import com.wire.kalium.persistence.dao.message.MessagePreviewEntity
+import com.wire.kalium.persistence.dao.message.MessagePreviewEntityContent
+import com.wire.kalium.persistence.dao.message.NotificationMessageEntity
+import com.wire.kalium.persistence.dao.message.draft.MessageDraftEntity
+import okio.Path.Companion.toPath
+import kotlin.time.DurationUnit
+import kotlin.time.toDuration
+
+internal interface MessageMapper {
+    fun fromMessageToEntity(message: Message.Standalone): MessageEntity
+    fun fromEntityToMessage(message: MessageEntity): Message.Standalone
+    fun fromAssetEntityToAssetMessage(message: AssetMessageEntity): AssetMessage
+    fun fromEntityToMessagePreview(message: MessagePreviewEntity): MessagePreview
+    fun fromDraftToMessagePreview(message: MessageDraftEntity): MessagePreview
+    fun fromMessageToLocalNotificationMessage(message: NotificationMessageEntity): LocalNotificationMessage?
+    fun toMessageEntityContent(regularMessage: MessageContent.Regular): MessageEntityContent.Regular
+}
+
+@Suppress("TooManyFunctions")
+internal class MessageMapperImpl(
+    private val selfUserId: UserId,
+    linkPreviewMapper: LinkPreviewMapper = MapperProvider.linkPreviewMapper(),
+    messageMentionMapper: MessageMentionMapper = MapperProvider.messageMentionMapper(selfUserId),
+    private val userMapper: UserMapper = MapperProvider.userMapper(),
+    attachmentsMapper: MessageAttachmentMapper = MapperProvider.attachmentsMapper(),
+) : MessageMapper {
+    private val regularMessageMapper = RegularMessageMapper(selfUserId, linkPreviewMapper, messageMentionMapper, attachmentsMapper)
+
+    override fun fromMessageToEntity(message: Message.Standalone): MessageEntity =
+        when (message) {
+            is Message.Regular -> regularMessageMapper.toEntity(message)
+            is Message.System -> message.toEntity()
+        }
+
+    override fun fromEntityToMessage(message: MessageEntity): Message.Standalone {
+        return when (message) {
+            is MessageEntity.Regular -> mapRegularMessage(message)
+            is MessageEntity.System -> mapSystemMessage(message)
+        }
+    }
+
+    override fun fromAssetEntityToAssetMessage(message: AssetMessageEntity): AssetMessage {
+        return AssetMessage(
+            message.time,
+            message.username,
+            message.messageId,
+            message.conversationId.toModel(),
+            message.assetId,
+            message.width,
+            message.height,
+            message.assetPath?.toPath(),
+            message.isSelfAsset
+        )
+    }
+
+    private fun mapRegularMessage(message: MessageEntity.Regular): Message.Regular =
+        regularMessageMapper.fromEntity(message).copy(
+            sender = message.sender?.let {
+                if (message.isSelfMessage) {
+                    userMapper.fromUserDetailsEntityToSelfUser(it)
+                } else {
+                    userMapper.fromUserDetailsEntityToOtherUser(it)
+                }
+            },
+        )
+
+    private fun mapSystemMessage(message: MessageEntity.System) = Message.System(
+        id = message.id,
+        content = message.content.toMessageContent(),
+        conversationId = message.conversationId.toModel(),
+        date = message.date,
+        senderUserId = message.senderUserId.toModel(),
+        status = message.status.toModel(message.readCount),
+        visibility = message.visibility.toModel(),
+        senderUserName = message.senderName,
+        expirationData = message.expireAfterMs?.let {
+            Message.ExpirationData(
+                expireAfter = it.toDuration(DurationUnit.MILLISECONDS),
+                selfDeletionStatus = message.selfDeletionEndDate
+                    ?.let { Message.ExpirationData.SelfDeletionStatus.Started(it) }
+                    ?: Message.ExpirationData.SelfDeletionStatus.NotStarted
+            )
+        },
+        sender = message.sender?.let {
+            if (message.isSelfMessage) {
+                userMapper.fromUserDetailsEntityToSelfUser(it)
+            } else {
+                userMapper.fromUserDetailsEntityToOtherUser(it)
+            }
+        }
+    )
+
+    override fun fromEntityToMessagePreview(message: MessagePreviewEntity): MessagePreview {
+        return MessagePreview(
+            id = message.id,
+            conversationId = message.conversationId.toModel(),
+            content = message.content.toMessageContent(),
+            visibility = message.visibility.toModel(),
+            isSelfMessage = message.isSelfMessage,
+            senderUserId = message.senderUserId.toModel()
+        )
+    }
+
+    override fun fromDraftToMessagePreview(message: MessageDraftEntity): MessagePreview {
+        return MessagePreview(
+            id = message.conversationId.toString(),
+            conversationId = message.conversationId.toModel(),
+            content = MessagePreviewContent.Draft(message.text),
+            visibility = Message.Visibility.VISIBLE,
+            isSelfMessage = true,
+            senderUserId = selfUserId
+        )
+    }
+
+    @Suppress("ComplexMethod", "LongMethod")
+    override fun fromMessageToLocalNotificationMessage(
+        message: NotificationMessageEntity
+    ): LocalNotificationMessage? {
+        val sender = LocalNotificationMessageAuthor(
+            message.senderName.orEmpty(),
+            message.senderImage?.toModel()
+        )
+        if (message.isSelfDelete) {
+            return when (message.contentType) {
+                MessageEntity.ContentType.KNOCK -> LocalNotificationMessage.SelfDeleteKnock(
+                    message.id,
+                    message.date
+                )
+
+                else -> LocalNotificationMessage.SelfDeleteMessage(
+                    message.id,
+                    message.date
+                )
+            }
+        }
+        return when (classifyNotificationMessage(message.contentType, message.assetMimeType)) {
+            NotificationMessageKind.TEXT -> LocalNotificationMessage.Text(
+                messageId = message.id,
+                author = sender,
+                text = message.text.orEmpty(),
+                time = message.date,
+                isQuotingSelfUser = message.isQuotingSelf
+            )
+            NotificationMessageKind.PING -> LocalNotificationMessage.Knock(message.id, sender, message.date)
+            NotificationMessageKind.PICTURE ->
+                LocalNotificationMessage.Comment(message.id, sender, message.date, LocalNotificationCommentType.PICTURE)
+            NotificationMessageKind.FILE ->
+                LocalNotificationMessage.Comment(message.id, sender, message.date, LocalNotificationCommentType.FILE)
+            NotificationMessageKind.LOCATION ->
+                LocalNotificationMessage.Comment(message.id, sender, message.date, LocalNotificationCommentType.LOCATION)
+            NotificationMessageKind.MISSED_CALL ->
+                LocalNotificationMessage.Comment(message.id, sender, message.date, LocalNotificationCommentType.MISSED_CALL)
+            null -> null
+        }
+    }
+
+    override fun toMessageEntityContent(regularMessage: MessageContent.Regular): MessageEntityContent.Regular =
+        regularMessageMapper.toMessageEntityContent(regularMessage)
+}
+
+@Suppress("ComplexMethod")
+internal fun MessageEntityContent.System.toMessageContent(): MessageContent.System = when (this) {
+    is MessageEntityContent.MemberChange -> {
+        val memberList = this.memberUserIdList.map { it.toModel() }
+        when (this.memberChangeType) {
+            MessageEntity.MemberChangeType.ADDED -> MessageContent.MemberChange.Added(memberList)
+            MessageEntity.MemberChangeType.REMOVED -> MessageContent.MemberChange.Removed(memberList)
+            MessageEntity.MemberChangeType.CREATION_ADDED -> MessageContent.MemberChange.CreationAdded(memberList)
+            MessageEntity.MemberChangeType.FAILED_TO_ADD_FEDERATION ->
+                MessageContent.MemberChange.FailedToAdd(memberList, MessageContent.MemberChange.FailedToAdd.Type.Federation)
+
+            MessageEntity.MemberChangeType.FAILED_TO_ADD_LEGAL_HOLD ->
+                MessageContent.MemberChange.FailedToAdd(memberList, MessageContent.MemberChange.FailedToAdd.Type.LegalHold)
+
+            MessageEntity.MemberChangeType.FAILED_TO_ADD_UNKNOWN ->
+                MessageContent.MemberChange.FailedToAdd(memberList, MessageContent.MemberChange.FailedToAdd.Type.Unknown)
+
+            MessageEntity.MemberChangeType.FAILED_TO_ADD_MISSING_KEY_PACKAGES ->
+                MessageContent.MemberChange.FailedToAdd(memberList, MessageContent.MemberChange.FailedToAdd.Type.MissingKeyPackages)
+
+            MessageEntity.MemberChangeType.FEDERATION_REMOVED -> MessageContent.MemberChange.FederationRemoved(memberList)
+            MessageEntity.MemberChangeType.REMOVED_FROM_TEAM -> MessageContent.MemberChange.RemovedFromTeam(memberList)
+            MessageEntity.MemberChangeType.USER_PROMOTED_TO_ADMIN -> MessageContent.MemberChange.UserPromotedToAdmin(memberList)
+        }
+    }
+
+    is MessageEntityContent.MissedCall -> MessageContent.MissedCall
+    is MessageEntityContent.ConversationRenamed -> MessageContent.ConversationRenamed(conversationName)
+    is MessageEntityContent.TeamMemberRemoved -> MessageContent.TeamMemberRemoved(userName)
+    is MessageEntityContent.CryptoSessionReset -> MessageContent.CryptoSessionReset
+    is MessageEntityContent.NewConversationReceiptMode -> MessageContent.NewConversationReceiptMode(receiptMode)
+    is MessageEntityContent.ConversationReceiptModeChanged -> MessageContent.ConversationReceiptModeChanged(receiptMode)
+    is MessageEntityContent.HistoryLost -> MessageContent.HistoryLost
+    is MessageEntityContent.HistoryLostProtocolChanged -> MessageContent.HistoryLostProtocolChanged
+    is MessageEntityContent.ConversationMessageTimerChanged -> MessageContent.ConversationMessageTimerChanged(messageTimer)
+    is MessageEntityContent.ConversationCreated -> MessageContent.ConversationCreated
+    is MessageEntityContent.MLSWrongEpochWarning -> MessageContent.MLSWrongEpochWarning
+    is MessageEntityContent.ConversationDegradedMLS -> MessageContent.ConversationDegradedMLS
+    is MessageEntityContent.ConversationVerifiedMLS -> MessageContent.ConversationVerifiedMLS
+    is MessageEntityContent.ConversationDegradedProteus -> MessageContent.ConversationDegradedProteus
+    is MessageEntityContent.ConversationVerifiedProteus -> MessageContent.ConversationVerifiedProteus
+    is MessageEntityContent.Federation -> when (type) {
+        MessageEntity.FederationType.DELETE -> MessageContent.FederationStopped.Removed(domainList.first())
+        MessageEntity.FederationType.CONNECTION_REMOVED -> MessageContent.FederationStopped.ConnectionRemoved(domainList)
+    }
+
+    is MessageEntityContent.ConversationProtocolChanged -> MessageContent.ConversationProtocolChanged(protocol.toModel())
+    is MessageEntityContent.ConversationProtocolChangedDuringACall -> MessageContent.ConversationProtocolChangedDuringACall
+    is MessageEntityContent.LegalHold -> {
+        when (this.type) {
+            MessageEntity.LegalHoldType.DISABLED_FOR_CONVERSATION -> MessageContent.LegalHold.ForConversation.Disabled
+            MessageEntity.LegalHoldType.ENABLED_FOR_CONVERSATION -> MessageContent.LegalHold.ForConversation.Enabled
+            MessageEntity.LegalHoldType.DISABLED_FOR_MEMBERS ->
+                MessageContent.LegalHold.ForMembers.Disabled(this.memberUserIdList.map { it.toModel() })
+
+            MessageEntity.LegalHoldType.ENABLED_FOR_MEMBERS ->
+                MessageContent.LegalHold.ForMembers.Enabled(this.memberUserIdList.map { it.toModel() })
+        }
+    }
+
+    is MessageEntityContent.NewConversationWithCellMessage -> MessageContent.NewConversationWithCellMessage
+    is MessageEntityContent.NewConversationWithCellSelfDeleteDisabledMessage ->
+        MessageContent.NewConversationWithCellSelfDeleteDisabledMessage
+
+    is MessageEntityContent.CellEditorAccessMessage -> MessageContent.CellEditorAccessMessage
+    is MessageEntityContent.CellViewerAccessMessage -> MessageContent.CellViewerAccessMessage
+
+    is MessageEntityContent.ConversationAppsAccessChanged -> MessageContent.ConversationAppsEnabledChanged(isEnabled)
+}
+
+@Suppress("ComplexMethod")
+private fun MessagePreviewEntityContent.toMessageContent(): MessagePreviewContent = when (this) {
+    is MessagePreviewEntityContent.Asset -> MessagePreviewContent.WithUser.Asset(username = senderName, type = type.toModel())
+    is MessagePreviewEntityContent.ConversationNameChange -> MessagePreviewContent.WithUser.ConversationNameChange(adminName)
+    is MessagePreviewEntityContent.Knock -> MessagePreviewContent.WithUser.Knock(senderName)
+    is MessagePreviewEntityContent.MemberJoined -> MessagePreviewContent.WithUser.MemberJoined(senderName)
+    is MessagePreviewEntityContent.MemberLeft -> MessagePreviewContent.WithUser.MemberLeft(senderName)
+    is MessagePreviewEntityContent.MembersAdded -> MessagePreviewContent.WithUser.MembersAdded(
+        username = senderName,
+        isSelfUserAdded = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.ConversationMembersRemoved -> MessagePreviewContent.WithUser.ConversationMembersRemoved(
+        username = senderName,
+        isSelfUserRemoved = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.FederatedMembersRemoved -> MessagePreviewContent.FederatedMembersRemoved(
+        isSelfUserRemoved = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.MembersCreationAdded -> MessagePreviewContent.WithUser.MembersCreationAdded(
+        username = senderName,
+        isSelfUserRemoved = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.MembersFailedToAdded -> MessagePreviewContent.WithUser.MembersFailedToAdd(
+        username = senderName,
+        isSelfUserRemoved = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.TeamMembersRemoved -> MessagePreviewContent.WithUser.TeamMembersRemoved(
+        username = senderName,
+        isSelfUserRemoved = isContainSelfUserId,
+        otherUserIdList = otherUserIdList.map { it.toModel() }
+    )
+
+    is MessagePreviewEntityContent.Ephemeral -> MessagePreviewContent.Ephemeral(isGroupConversation)
+    is MessagePreviewEntityContent.MentionedSelf -> MessagePreviewContent.WithUser.MentionedSelf(senderName)
+    is MessagePreviewEntityContent.MissedCall -> MessagePreviewContent.WithUser.MissedCall(senderName)
+    is MessagePreviewEntityContent.QuotedSelf -> MessagePreviewContent.WithUser.QuotedSelf(senderName)
+    is MessagePreviewEntityContent.TeamMemberRemoved_Legacy -> MessagePreviewContent.WithUser.TeamMemberRemoved(userName)
+    is MessagePreviewEntityContent.Text -> MessagePreviewContent.WithUser.Text(username = senderName, messageBody = messageBody)
+    is MessagePreviewEntityContent.CryptoSessionReset -> MessagePreviewContent.CryptoSessionReset
+    MessagePreviewEntityContent.Unknown -> MessagePreviewContent.Unknown
+    is MessagePreviewEntityContent.Composite -> MessagePreviewContent.WithUser.Composite(username = senderName, messageBody = messageBody)
+    is MessagePreviewEntityContent.Poll -> MessagePreviewContent.WithUser.Poll(username = senderName, question = question)
+    is MessagePreviewEntityContent.ConversationVerifiedMls -> MessagePreviewContent.VerificationChanged.VerifiedMls
+    is MessagePreviewEntityContent.ConversationVerifiedProteus -> MessagePreviewContent.VerificationChanged.VerifiedProteus
+    is MessagePreviewEntityContent.ConversationVerificationDegradedMls -> MessagePreviewContent.VerificationChanged.DegradedMls
+    is MessagePreviewEntityContent.ConversationVerificationDegradedProteus -> MessagePreviewContent.VerificationChanged.DegradedProteus
+    is MessagePreviewEntityContent.Location -> MessagePreviewContent.WithUser.Location(username = senderName)
+    is MessagePreviewEntityContent.Deleted -> MessagePreviewContent.WithUser.Deleted(username = senderName)
+}
+
+internal fun AssetTypeEntity.toModel(): AssetType = when (this) {
+    AssetTypeEntity.IMAGE -> AssetType.IMAGE
+    AssetTypeEntity.VIDEO -> AssetType.VIDEO
+    AssetTypeEntity.AUDIO -> AssetType.AUDIO
+    AssetTypeEntity.GENERIC_ASSET -> AssetType.GENERIC_ASSET
+}
+
+internal fun MessageAssetStatus.toDao(): MessageAssetStatusEntity {
+    return MessageAssetStatusEntity(
+        id = id,
+        conversationId = conversationId.toDao(),
+        transferStatus = transferStatus.toDao()
+    )
+}
+
+internal fun MessageAssetStatusEntity.toModel(): MessageAssetStatus {
+    return MessageAssetStatus(
+        id = id,
+        conversationId = conversationId.toModel(),
+        transferStatus = transferStatus.toModel()
+    )
+}

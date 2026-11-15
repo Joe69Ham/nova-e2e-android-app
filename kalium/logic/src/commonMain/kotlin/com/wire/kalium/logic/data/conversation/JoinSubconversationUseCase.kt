@@ -1,0 +1,155 @@
+/*
+ * Wire
+ * Copyright (C) 2024 Wire Swiss GmbH
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+package com.wire.kalium.logic.data.conversation
+
+import com.wire.kalium.common.error.CoreFailure
+import com.wire.kalium.common.error.MLSFailure
+import com.wire.kalium.common.error.NetworkFailure
+import com.wire.kalium.common.error.wrapApiRequest
+import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.flatMap
+import com.wire.kalium.common.functional.flatMapLeft
+import com.wire.kalium.common.functional.onSuccess
+import com.wire.kalium.common.logger.kaliumLogger
+import com.wire.kalium.cryptography.MlsCoreCryptoContext
+import com.wire.kalium.logic.data.client.CryptoTransactionProvider
+import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.id.SubconversationId
+import com.wire.kalium.logic.data.id.toApi
+import com.wire.kalium.logic.sync.receiver.conversation.message.MLSMessageFailureHandler
+import com.wire.kalium.logic.sync.receiver.conversation.message.MLSMessageFailureResolution
+import com.wire.kalium.network.api.authenticated.conversation.SubconversationDeleteRequest
+import com.wire.kalium.network.api.base.authenticated.conversation.ConversationApi
+import kotlin.time.Clock
+import kotlin.time.Instant
+import kotlin.time.Duration
+
+/**
+ * Join a sub-conversation of a MLS conversation
+ */
+internal interface JoinSubconversationUseCase {
+    suspend operator fun invoke(conversationId: ConversationId, subconversationId: SubconversationId): Either<CoreFailure, Unit>
+}
+
+// TODO(refactor): usecase should not access API class directly, use SubconversationRepository instead
+internal class JoinSubconversationUseCaseImpl(
+    private val conversationApi: ConversationApi,
+    private val mlsConversationRepository: MLSConversationRepository,
+    private val subconversationRepository: SubconversationRepository,
+    private val transactionProvider: CryptoTransactionProvider
+) : JoinSubconversationUseCase {
+    override suspend operator fun invoke(
+        conversationId: ConversationId,
+        subconversationId: SubconversationId
+    ): Either<CoreFailure, Unit> = joinOrEstablishSubconversationAndRetry(conversationId, subconversationId)
+
+    private suspend fun joinOrEstablishSubconversation(
+        conversationId: ConversationId,
+        subconversationId: SubconversationId
+    ): Either<CoreFailure, Unit> = transactionProvider.mlsTransaction("JoinSubconversation") { mlsContext ->
+        wrapApiRequest {
+            conversationApi.fetchSubconversationDetails(conversationId.toApi(), subconversationId.toApi())
+        }.flatMap { response ->
+            val subconversationDetails = response.toModel()
+            joinOrEstablishWithSubconversationDetails(mlsContext, subconversationDetails).onSuccess {
+                subconversationRepository.insertSubconversation(
+                    conversationId,
+                    subconversationId,
+                    subconversationDetails.groupId
+                )
+            }
+        }
+    }
+
+    private suspend fun joinOrEstablishWithSubconversationDetails(
+        mlsContext: MlsCoreCryptoContext,
+        subconversationDetails: SubConversation
+    ): Either<CoreFailure, Unit> =
+        if (subconversationDetails.epoch > INITIAL_EPOCH) {
+            if (subconversationDetails.timeElapsedSinceLastEpochChange().inWholeHours > STALE_EPOCH_DURATION_IN_HOURS) {
+                wrapApiRequest {
+                    conversationApi.deleteSubconversation(
+                        subconversationDetails.parentId.toApi(),
+                        subconversationDetails.id.toApi(),
+                        SubconversationDeleteRequest(
+                            subconversationDetails.epoch,
+                            subconversationDetails.groupId.value
+                        )
+                    )
+                }.flatMap {
+                    mlsConversationRepository.establishMLSSubConversationGroup(
+                        mlsContext,
+                        subconversationDetails.groupId,
+                        subconversationDetails.parentId
+                    )
+                }
+            } else {
+                wrapApiRequest {
+                    conversationApi.fetchSubconversationGroupInfo(
+                        subconversationDetails.parentId.toApi(),
+                        subconversationDetails.id.toApi()
+                    )
+                }.flatMap { groupInfo ->
+                    mlsConversationRepository.joinGroupByExternalCommit(
+                        mlsContext,
+                        subconversationDetails.groupId,
+                        groupInfo
+
+                    ).flatMapLeft {
+                        if (MLSMessageFailureHandler.handleFailure(it) is MLSMessageFailureResolution.Ignore) {
+                            Either.Right(Unit)
+                        } else {
+                            Either.Left(it)
+                        }
+                    }
+                }
+            }
+        } else {
+            mlsConversationRepository.establishMLSSubConversationGroup(
+                mlsContext,
+                subconversationDetails.groupId,
+                subconversationDetails.parentId
+            )
+        }
+
+    private suspend fun joinOrEstablishSubconversationAndRetry(
+        conversationId: ConversationId,
+        subconversationId: SubconversationId
+    ): Either<CoreFailure, Unit> =
+        joinOrEstablishSubconversation(conversationId, subconversationId)
+            .flatMapLeft { failure ->
+                if (failure is MLSFailure.MessageRejected && failure.cause is NetworkFailure.MlsMessageRejectedFailure.StaleMessage) {
+                    kaliumLogger.w("Epoch out of date for conversation $conversationId, re-fetching and re-trying")
+                    joinOrEstablishSubconversation(conversationId, subconversationId)
+                } else {
+                    Either.Left(failure)
+                }
+            }
+
+    companion object {
+        const val INITIAL_EPOCH = 0UL
+        const val STALE_EPOCH_DURATION_IN_HOURS = 24
+    }
+
+}
+
+private fun Instant.timeElapsedUntilNow(): Duration =
+    Clock.System.now().minus(this)
+
+private fun SubConversation.timeElapsedSinceLastEpochChange(): Duration =
+    epochTimestamp?.timeElapsedUntilNow() ?: Duration.ZERO

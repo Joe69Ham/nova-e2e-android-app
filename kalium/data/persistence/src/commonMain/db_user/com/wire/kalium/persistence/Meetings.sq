@@ -1,0 +1,270 @@
+import com.wire.kalium.persistence.dao.meeting.MeetingEntity;
+import com.wire.kalium.persistence.dao.QualifiedIDEntity;
+import kotlin.time.Instant;
+import kotlin.Boolean;
+
+CREATE TABLE Meeting (
+    meeting_id TEXT AS QualifiedIDEntity NOT NULL PRIMARY KEY,
+    conversation_id TEXT AS QualifiedIDEntity NOT NULL,
+    creator_id TEXT AS QualifiedIDEntity NOT NULL,
+    creation_date INTEGER AS Instant NOT NULL,
+    last_edit_date INTEGER AS Instant,
+    title TEXT NOT NULL,
+    start_date INTEGER AS Instant NOT NULL,
+    end_date INTEGER AS Instant NOT NULL,
+    tzid TEXT NOT NULL,
+    recurrence_frequency TEXT AS MeetingEntity.RecurrenceEntity.Frequency,
+    recurrence_interval INTEGER,
+    recurrence_end_date INTEGER AS Instant,
+    type TEXT AS MeetingEntity.Type NOT NULL DEFAULT 'SCHEDULED',
+    link TEXT,
+    has_password INTEGER AS Boolean NOT NULL DEFAULT 0,
+
+    FOREIGN KEY (conversation_id) REFERENCES Conversation(qualified_id) ON DELETE CASCADE,
+    FOREIGN KEY (creator_id) REFERENCES User(qualified_id)
+);
+
+CREATE INDEX IF NOT EXISTS meeting_conv_id_index ON Meeting(conversation_id);
+CREATE INDEX IF NOT EXISTS meeting_start_date_index ON Meeting(start_date);
+
+CREATE TABLE MeetingOccurrence (
+    occurrence_id TEXT NOT NULL PRIMARY KEY,
+    meeting_id TEXT AS QualifiedIDEntity NOT NULL,
+    occurrence_start INTEGER AS Instant NOT NULL,
+    occurrence_end INTEGER AS Instant NOT NULL,
+
+    FOREIGN KEY (meeting_id) REFERENCES Meeting(meeting_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_occurrences_meeting ON MeetingOccurrence(meeting_id);
+CREATE INDEX IF NOT EXISTS idx_occurrences_start ON MeetingOccurrence(occurrence_start);
+
+upsertMeeting:
+INSERT INTO Meeting(meeting_id, conversation_id, creator_id, creation_date, last_edit_date, title, start_date, end_date, tzid, recurrence_frequency, recurrence_interval, recurrence_end_date, type, link, has_password)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(meeting_id) DO UPDATE SET
+    conversation_id = excluded.conversation_id,
+    creator_id = excluded.creator_id,
+    creation_date = excluded.creation_date,
+    last_edit_date = excluded.last_edit_date,
+    title = excluded.title,
+    start_date = excluded.start_date,
+    end_date = excluded.end_date,
+    tzid = excluded.tzid,
+    recurrence_frequency = excluded.recurrence_frequency,
+    recurrence_interval = excluded.recurrence_interval,
+    recurrence_end_date = excluded.recurrence_end_date,
+    type = excluded.type,
+    link = excluded.link,
+    has_password = excluded.has_password;
+
+insertMeetingOccurrence:
+INSERT INTO MeetingOccurrence(occurrence_id, meeting_id, occurrence_start, occurrence_end) VALUES (?, ?, ?, ?);
+
+selectMeetingByIds:
+SELECT *
+FROM Meeting
+WHERE meeting_id IN ?;
+
+selectMeetingOccurrenceIdByStart:
+SELECT occurrence_id
+FROM MeetingOccurrence
+WHERE meeting_id = :meetingId AND occurrence_start = :occurrenceStart
+LIMIT 1;
+
+deleteMeeting:
+DELETE FROM Meeting
+WHERE meeting_id = ?;
+
+deleteAllMeetings:
+DELETE FROM Meeting;
+
+deleteMeetingsNotIn:
+DELETE FROM Meeting
+WHERE meeting_id NOT IN :meetingIds;
+
+selectMeetingsByConversationId:
+SELECT * FROM Meeting WHERE conversation_id = ?;
+
+deleteMeetingsByConversationId:
+DELETE FROM Meeting WHERE conversation_id = ?;
+
+deleteMeetingOccurrences:
+DELETE FROM MeetingOccurrence
+WHERE meeting_id = ?;
+
+removeOutdatedMeetings:
+DELETE FROM Meeting
+WHERE (
+    recurrence_frequency IS NULL
+    AND end_date IS NOT NULL
+    AND end_date <= :outdatedThreshold
+) OR (
+    recurrence_frequency IS NOT NULL
+    AND recurrence_end_date IS NOT NULL
+    -- UNTIL bounds the last start, not its end. Retain even a long final occurrence until it ends.
+    AND recurrence_end_date + (end_date - start_date) <= :outdatedThreshold
+);
+
+removeOutdatedMeetingOccurrences:
+DELETE FROM MeetingOccurrence
+WHERE occurrence_end <= :outdatedThreshold;
+
+selectRecurringMeetings:
+SELECT *
+FROM Meeting
+WHERE recurrence_frequency IS NOT NULL;
+
+selectMeetingOccurrencesByMeetingId:
+SELECT *
+FROM MeetingOccurrence
+WHERE meeting_id = ?
+ORDER BY occurrence_start ASC;
+
+countUpcomingMeetingOccurrences:
+SELECT COUNT(*)
+FROM MeetingOccurrence
+WHERE MeetingOccurrence.occurrence_start >= :fromDate;
+
+selectMeetingOccurrenceDetailsById:
+-- @CustomKey MeetingOccurrence
+-- @CustomKey Meeting
+-- @CustomKey conversation_list_membership
+SELECT
+    MeetingOccurrence.occurrence_id AS occurrenceId,
+    MeetingOccurrence.meeting_id AS occurrenceMeetingId,
+    MeetingOccurrence.occurrence_start AS occurrenceStart,
+    MeetingOccurrence.occurrence_end AS occurrenceEnd,
+    Meeting.meeting_id AS meetingId,
+    Meeting.conversation_id AS conversationId,
+    Meeting.creator_id AS creatorId,
+    Meeting.creation_date AS creationDate,
+    Meeting.last_edit_date AS lastEditDate,
+    Meeting.title AS meetingTitle,
+    Meeting.start_date AS startDate,
+    Meeting.end_date AS endDate,
+    Meeting.tzid AS tzid,
+    Meeting.recurrence_frequency AS recurrenceFrequency,
+    Meeting.recurrence_interval AS recurrenceInterval,
+    Meeting.recurrence_end_date AS recurrenceEndDate,
+    Meeting.type AS meetingType,
+    Meeting.link AS meetingLink,
+    Meeting.has_password AS meetingHasPassword,
+    CASE Conversation.type
+        WHEN 'ONE_ON_ONE' THEN otherUser.name
+        ELSE Conversation.name
+    END AS conversationName,
+    Conversation.type AS conversationType,
+    Conversation.channel_access AS channelAccess,
+    SelfUser.id AS selfUserId
+FROM MeetingOccurrence
+JOIN Meeting ON Meeting.meeting_id = MeetingOccurrence.meeting_id
+JOIN Conversation ON Conversation.qualified_id = Meeting.conversation_id
+JOIN SelfUser
+LEFT JOIN Member ON Member.conversation = Conversation.qualified_id
+    AND Conversation.type IS 'ONE_ON_ONE'
+    AND Member.user IS NOT SelfUser.id
+LEFT JOIN User AS otherUser ON otherUser.qualified_id = Member.user
+WHERE occurrenceId = :occurrenceId;
+
+selectPagedMeetingOccurrenceDetails:
+-- @CustomKey MeetingOccurrence
+-- @CustomKey Meeting
+-- @CustomKey conversation_list_membership
+SELECT
+    MeetingOccurrence.occurrence_id AS occurrenceId,
+    MeetingOccurrence.meeting_id AS occurrenceMeetingId,
+    MeetingOccurrence.occurrence_start AS occurrenceStart,
+    MeetingOccurrence.occurrence_end AS occurrenceEnd,
+    Meeting.meeting_id AS meetingId,
+    Meeting.conversation_id AS conversationId,
+    Meeting.creator_id AS creatorId,
+    Meeting.creation_date AS creationDate,
+    Meeting.last_edit_date AS lastEditDate,
+    Meeting.title AS meetingTitle,
+    Meeting.start_date AS startDate,
+    Meeting.end_date AS endDate,
+    Meeting.tzid AS tzid,
+    Meeting.recurrence_frequency AS recurrenceFrequency,
+    Meeting.recurrence_interval AS recurrenceInterval,
+    Meeting.recurrence_end_date AS recurrenceEndDate,
+    Meeting.type AS meetingType,
+    Meeting.link AS meetingLink,
+    Meeting.has_password AS meetingHasPassword,
+    CASE Conversation.type
+        WHEN 'ONE_ON_ONE' THEN otherUser.name
+        ELSE Conversation.name
+    END AS conversationName,
+    Conversation.type AS conversationType,
+    Conversation.channel_access AS channelAccess,
+    SelfUser.id AS selfUserId
+FROM MeetingOccurrence
+JOIN Meeting ON Meeting.meeting_id = MeetingOccurrence.meeting_id
+JOIN Conversation ON Conversation.qualified_id = Meeting.conversation_id
+JOIN SelfUser
+LEFT JOIN Member ON Member.conversation = Conversation.qualified_id
+    AND Conversation.type IS 'ONE_ON_ONE'
+    AND Member.user IS NOT SelfUser.id
+LEFT JOIN User AS otherUser ON otherUser.qualified_id = Member.user
+WHERE occurrenceStart >= :fromDate
+ORDER BY occurrenceStart ASC,
+    CASE WHEN occurrenceEnd IS NULL THEN 1 ELSE 0 END ASC,
+    occurrenceEnd ASC,
+    meetingTitle ASC
+LIMIT :limit
+OFFSET :offset;
+
+selectMeetingParticipants:
+SELECT
+    Member.conversation AS conversationId,
+    User.qualified_id AS userId,
+    coalesce(User.name, '') AS name,
+    User.accent_id AS accentColor,
+    User.preview_asset_id AS previewAssetId
+FROM Member
+JOIN User ON User.qualified_id = Member.user
+WHERE Member.conversation IN :conversationIds
+    AND User.deleted = 0
+ORDER BY Member.conversation ASC, Member.user ASC;
+
+selectNextUnfinishedMeetingOccurrenceDetailsId:
+SELECT MeetingOccurrence.occurrence_id
+FROM MeetingOccurrence
+JOIN Meeting ON Meeting.meeting_id = MeetingOccurrence.meeting_id
+WHERE MeetingOccurrence.meeting_id = :meetingId
+    AND MeetingOccurrence.occurrence_end > :fromDate
+ORDER BY MeetingOccurrence.occurrence_start ASC,
+    MeetingOccurrence.occurrence_end ASC,
+    Meeting.title ASC
+LIMIT 1;
+
+selectMeetingReminderChanges:
+-- @CustomKey MeetingOccurrence
+-- @CustomKey Meeting
+SELECT COUNT(*) FROM MeetingOccurrence;
+
+selectNextMeetingReminder:
+SELECT
+    MeetingOccurrence.occurrence_id,
+    MeetingOccurrence.meeting_id,
+    Meeting.conversation_id,
+    Meeting.title,
+    MeetingOccurrence.occurrence_start
+FROM MeetingOccurrence
+JOIN Meeting ON Meeting.meeting_id = MeetingOccurrence.meeting_id
+WHERE MeetingOccurrence.occurrence_start > :from
+ORDER BY MeetingOccurrence.occurrence_start ASC, MeetingOccurrence.occurrence_id ASC
+LIMIT 1;
+
+selectMeetingRemindersWithin:
+SELECT
+    MeetingOccurrence.occurrence_id,
+    MeetingOccurrence.meeting_id,
+    Meeting.conversation_id,
+    Meeting.title,
+    MeetingOccurrence.occurrence_start
+FROM MeetingOccurrence
+JOIN Meeting ON Meeting.meeting_id = MeetingOccurrence.meeting_id
+WHERE MeetingOccurrence.occurrence_start >= :startInclusive
+    AND MeetingOccurrence.occurrence_start < :endExclusive
+ORDER BY MeetingOccurrence.occurrence_id ASC;
