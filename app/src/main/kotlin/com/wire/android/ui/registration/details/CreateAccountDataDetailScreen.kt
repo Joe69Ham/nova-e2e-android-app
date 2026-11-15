@@ -58,7 +58,6 @@ import com.wire.android.R
 import com.wire.android.ui.authentication.create.common.CreateAccountDataNavArgs
 import com.wire.android.ui.authentication.create.common.ServerTitle
 import com.wire.android.ui.authentication.login.WireAuthBackgroundLayout
-import com.wire.android.ui.common.WireCheckbox
 import com.wire.android.ui.common.WireDialog
 import com.wire.android.ui.common.button.WireButtonState
 import com.wire.android.ui.common.button.WirePrimaryButton
@@ -81,7 +80,6 @@ import com.wire.android.ui.theme.wireTypography
 import com.wire.android.util.CustomTabsHelper
 import com.wire.android.util.EMPTY
 import com.wire.android.util.SupportPage
-import com.wire.android.util.isHostValidForAnalytics
 import com.wire.android.util.supportUrlResource
 import com.wire.android.util.ui.PreviewMultipleThemes
 import com.wire.kalium.logic.configuration.server.ServerConfig
@@ -118,7 +116,6 @@ internal fun CreateAccountDataDetailRouteScreen(
             confirmPasswordTextState = confirmPasswordTextState,
             teamCreationUrl = teamCreationUrl() + stringResource(R.string.create_account_email_backlink_to_team_suffix_url),
             tosUrl = tosUrl(),
-            onPrivacyPolicyAccepted = ::onPrivacyPolicyAccepted,
             onTermsDialogDismiss = ::onTermsDialogDismiss,
             onTermsAccept = ::onTermsAccept,
             onBackPressed = onNavigateBack,
@@ -138,7 +135,6 @@ private fun AccountDetailsContent(
     confirmPasswordTextState: TextFieldState,
     teamCreationUrl: String,
     tosUrl: String,
-    onPrivacyPolicyAccepted: (Boolean) -> Unit,
     onTermsDialogDismiss: () -> Unit,
     onTermsAccept: () -> Unit,
     onBackPressed: () -> Unit,
@@ -265,15 +261,7 @@ private fun AccountDetailsContent(
                     autoFill = false,
                 )
 
-                if (serverConfig.isHostValidForAnalytics()) {
-                    Row(modifier = Modifier.padding(end = MaterialTheme.wireDimensions.spacing16x)) {
-                        WireCheckbox(
-                            checked = state.privacyPolicyAccepted,
-                            onCheckedChange = onPrivacyPolicyAccepted,
-                        )
-                        WirePrivacyPolicyLink()
-                    }
-                }
+                // Nova E2E: keine Einwilligung zu anonymen Nutzungsdaten, Analytics sind entfernt
             }
 
             LaunchedEffect(Unit) {
@@ -340,36 +328,6 @@ private fun RowScope.BackLinkToTeamCreation(teamCreationUrl: String) {
         text = annotatedString,
         style = MaterialTheme.wireTypography.label04,
         textAlign = TextAlign.Center
-    )
-}
-
-@Composable
-private fun RowScope.WirePrivacyPolicyLink() {
-    val context = LocalContext.current
-    val annotatedString = buildAnnotatedString {
-        append(stringResource(R.string.create_account_email_share_anonymous_data_label))
-        append(" ")
-        val urlPrivacyPolicy = stringResource(R.string.url_privacy_policy)
-        withLink(
-            link = LinkAnnotation.Clickable(
-                tag = "privacyPolicy",
-                styles = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline)),
-                linkInteractionListener = {
-                    CustomTabsHelper.launchUrl(context, urlPrivacyPolicy)
-                },
-            ),
-        ) {
-            append(stringResource(R.string.create_account_email_share_anonymous_data_link_label))
-        }
-        append(" ")
-        append(stringResource(R.string.create_account_email_share_anonymous_data_optional_label))
-    }
-
-    Text(
-        modifier = Modifier.align(Alignment.CenterVertically),
-        text = annotatedString,
-        style = MaterialTheme.wireTypography.label04,
-        textAlign = TextAlign.Start
     )
 }
 
@@ -480,7 +438,6 @@ fun PreviewCreateAccountDetailsScreen() = WireTheme {
                 confirmPasswordTextState = TextFieldState(),
                 teamCreationUrl = "",
                 tosUrl = "",
-                onPrivacyPolicyAccepted = {},
                 onTermsDialogDismiss = {},
                 onTermsAccept = {},
                 onBackPressed = {},
