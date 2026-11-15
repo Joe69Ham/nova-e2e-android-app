@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Nova E2E: Zeichen-Quallen der Web-App, lokal eingebettet (keine Netzwerkaufrufe). Herkunft siehe QUELLE.md. GPL-3.0. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+canvas { display: block; pointer-events: none; }
+.novae2e-grid { display: none; }
+
+/* #auth – novaAuthStyles.ts: Bühne, Raster, Quallen (Telefon: @media max-width 1023px) */
+body.auth { background: radial-gradient(52% 44% at 28% 52%, rgba(212, 216, 220,.05), transparent 72%), #05070A; }
+body.auth .novae2e-grid { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: linear-gradient(rgba(205, 209, 213,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(205, 209, 213,.05) 1px, transparent 1px); background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(110% 90% at 30% 55%, #000 0%, rgba(0,0,0,.55) 50%, transparent 92%); mask-image: radial-gradient(110% 90% at 30% 55%, #000 0%, rgba(0,0,0,.55) 50%, transparent 92%); }
+body.auth canvas { position: fixed; inset: 0; z-index: 0; width: 100vw; height: 100vh; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 52%, rgba(0,0,0,.5) 68%, rgba(0,0,0,.16) 86%, transparent 100%); mask-image: linear-gradient(90deg, #000 0%, #000 52%, rgba(0,0,0,.5) 68%, rgba(0,0,0,.16) 86%, transparent 100%); }
+@media (max-width: 1023px) {
+  body.auth canvas { opacity: .6; -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 26%, #000 78%, transparent 100%); mask-image: linear-gradient(180deg, transparent 0%, #000 26%, #000 78%, transparent 100%); }
+  body.auth .novae2e-grid { opacity: .7; }
+}
+
+/* #loader – novae2e.less .nova-loader-canvas, body background #05070a */
+body.loader { background-color: #05070a; }
+body.loader canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* #chat – novae2e.less .nova-chat-jellies > canvas: hinter den Nachrichten, Hintergrund bleibt der der App */
+body.chat { background-color: #05070a; } /* novae2e.less: body #05070a, .messages-wrap transparent */
+body.chat canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div class="novae2e-grid"></div>
+<canvas aria-hidden="true"></canvas>
+<script src="novaAsciiJellies.js"></script>
+<script>
+(function () {
+  var mode = (location.hash || '#auth').slice(1);
+  document.body.className = mode;
+  var canvas = document.querySelector('canvas');
+  var narrow = window.innerWidth < 700;
+  var options;
+  if (mode === 'chat') {
+    // NovaChatJellies.tsx
+    options = {fontSize: narrow ? 10 : 11, fps: 12, opacity: 0.26, density: 1.6, maxCount: 3, size: [0.13, 0.21], dots: false};
+  } else {
+    // NovaBackdrop.tsx (#auth) und AppLoader.tsx (#loader) – identische Optionen
+    options = {fontSize: narrow ? 10 : 11, fps: narrow ? 16 : 18, opacity: 1, density: narrow ? 9 : 4.4, maxCount: narrow ? 3 : 6,
+      size: [0.13, 0.21], dots: true, swim: 38};
+  }
+  startAsciiJellies(canvas, options);
+})();
+</script>
+</body>
+</html>
