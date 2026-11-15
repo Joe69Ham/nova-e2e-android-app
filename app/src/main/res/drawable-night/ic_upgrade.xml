@@ -21,10 +21,10 @@
         android:viewportWidth="76"
         android:viewportHeight="23">
     <path
-            android:fillColor="#54A6FF"
+            android:fillColor="#DFE4E9"
             android:pathData="M4,1L72,1A3.5,3.5 0,0 1,75.5 4.5L75.5,18.5A3.5,3.5 0,0 1,72 22L4,22A3.5,3.5 0,0 1,0.5 18.5L0.5,4.5A3.5,3.5 0,0 1,4 1z" />
     <path
-            android:fillColor="#54A6FF"
+            android:fillColor="#DFE4E9"
             android:pathData="M4,1L72,1A3.5,3.5 0,0 1,75.5 4.5L75.5,18.5A3.5,3.5 0,0 1,72 22L4,22A3.5,3.5 0,0 1,0.5 18.5L0.5,4.5A3.5,3.5 0,0 1,4 1z"
             android:strokeWidth="1"
             android:strokeColor="#000000" />
