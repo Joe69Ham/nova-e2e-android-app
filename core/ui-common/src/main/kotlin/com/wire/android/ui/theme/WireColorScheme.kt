@@ -257,9 +257,9 @@ private val DarkWireColorScheme = WireColorScheme(
     connectivityBarShouldUseDarkIcons = true,
 
     // basic colors
-    primary = WireColorPalette.DarkBlue500, onPrimary = Color.Black,
-    primaryVariant = WireColorPalette.DarkBlue800, onPrimaryVariant = WireColorPalette.DarkBlue300,
-    inversePrimary = WireColorPalette.LightBlue500,
+    primary = WireColorPalette.NovaSilver, onPrimary = Color.Black,
+    primaryVariant = WireColorPalette.NovaGraphite, onPrimaryVariant = WireColorPalette.NovaSilverLight,
+    inversePrimary = WireColorPalette.NovaSilverDim,
     error = WireColorPalette.DarkRed500, onError = Color.Black,
     errorVariant = WireColorPalette.LightRed900, onErrorVariant = WireColorPalette.DarkRed500,
     warning = WireColorPalette.DarkAmber500, onWarning = Color.Black,
@@ -281,24 +281,24 @@ private val DarkWireColorScheme = WireColorScheme(
     surfaceContainerHighest = WireColorPalette.Gray70,
 
     // buttons
-    primaryButtonEnabled = WireColorPalette.DarkBlue500, onPrimaryButtonEnabled = Color.Black,
+    primaryButtonEnabled = WireColorPalette.NovaSilver, onPrimaryButtonEnabled = Color.Black,
     primaryButtonDisabled = Gray80, onPrimaryButtonDisabled = WireColorPalette.Gray50,
-    primaryButtonSelected = WireColorPalette.DarkBlue400, onPrimaryButtonSelected = Color.Black,
-    primaryButtonFocused = WireColorPalette.DarkBlue300,
+    primaryButtonSelected = WireColorPalette.NovaSilverLight, onPrimaryButtonSelected = Color.Black,
+    primaryButtonFocused = WireColorPalette.NovaSilverLight,
     primaryButtonRipple = Color.White,
     secondaryButtonEnabled = WireColorPalette.Gray90, onSecondaryButtonEnabled = Color.White,
     secondaryButtonEnabledOutline = WireColorPalette.Gray100,
     secondaryButtonDisabled = WireColorPalette.Gray95, onSecondaryButtonDisabled = WireColorPalette.Gray50,
     secondaryButtonDisabledOutline = WireColorPalette.Gray90,
-    secondaryButtonSelected = WireColorPalette.DarkBlue800, onSecondaryButtonSelected = Color.White,
-    secondaryButtonSelectedOutline = WireColorPalette.DarkBlue600,
-    secondaryButtonFocused = WireColorPalette.DarkBlue800,
+    secondaryButtonSelected = WireColorPalette.NovaGraphite, onSecondaryButtonSelected = Color.White,
+    secondaryButtonSelectedOutline = WireColorPalette.NovaSilverDim,
+    secondaryButtonFocused = WireColorPalette.NovaGraphite,
     secondaryButtonRipple = Color.White,
     tertiaryButtonEnabled = Color.Transparent, onTertiaryButtonEnabled = Color.White,
     tertiaryButtonDisabled = Color.Transparent, onTertiaryButtonDisabled = WireColorPalette.Gray60,
-    tertiaryButtonSelected = WireColorPalette.DarkBlue800, onTertiaryButtonSelected = WireColorPalette.DarkBlue500,
-    tertiaryButtonSelectedOutline = WireColorPalette.DarkBlue800,
-    tertiaryButtonFocused = WireColorPalette.DarkBlue800,
+    tertiaryButtonSelected = WireColorPalette.NovaGraphite, onTertiaryButtonSelected = WireColorPalette.NovaSilver,
+    tertiaryButtonSelectedOutline = WireColorPalette.NovaGraphite,
+    tertiaryButtonFocused = WireColorPalette.NovaGraphite,
     tertiaryButtonRipple = Color.White,
 
     // strokes and shadows
@@ -309,23 +309,23 @@ private val DarkWireColorScheme = WireColorScheme(
     // accents
     groupAvatarColors = listOf(
         GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkPurple500, WireColorPalette.DarkRed500),
-        GroupAvatarColors(WireColorPalette.DarkBlue500, WireColorPalette.DarkGreen500, WireColorPalette.DarkAmber500),
-        GroupAvatarColors(WireColorPalette.DarkBlue500, WireColorPalette.DarkRed500, WireColorPalette.DarkPurple500),
+        GroupAvatarColors(WireColorPalette.NovaSilver, WireColorPalette.DarkGreen500, WireColorPalette.DarkAmber500),
+        GroupAvatarColors(WireColorPalette.NovaSilver, WireColorPalette.DarkRed500, WireColorPalette.DarkPurple500),
         GroupAvatarColors(WireColorPalette.DarkAmber500, WireColorPalette.DarkGreen500, WireColorPalette.DarkPurple500),
-        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkBlue500, WireColorPalette.DarkPurple500),
-        GroupAvatarColors(WireColorPalette.DarkBlue500, WireColorPalette.DarkAmber500, WireColorPalette.DarkGreen500),
+        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.NovaSilver, WireColorPalette.DarkPurple500),
+        GroupAvatarColors(WireColorPalette.NovaSilver, WireColorPalette.DarkAmber500, WireColorPalette.DarkGreen500),
         GroupAvatarColors(WireColorPalette.DarkRed500, WireColorPalette.DarkPetrol500, WireColorPalette.DarkPurple500), //
-        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkRed500, WireColorPalette.DarkBlue500),
-        GroupAvatarColors(WireColorPalette.DarkAmber500, WireColorPalette.DarkBlue500, WireColorPalette.DarkPurple500),
+        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkRed500, WireColorPalette.NovaSilver),
+        GroupAvatarColors(WireColorPalette.DarkAmber500, WireColorPalette.NovaSilver, WireColorPalette.DarkPurple500),
         GroupAvatarColors(WireColorPalette.DarkPurple500, WireColorPalette.DarkPetrol500, WireColorPalette.DarkGreen500), //
         GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkPurple500, WireColorPalette.DarkRed500),
-        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkBlue500, WireColorPalette.DarkRed500),
-        GroupAvatarColors(WireColorPalette.DarkPurple500, WireColorPalette.DarkBlue500, WireColorPalette.DarkGreen500),
-        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkBlue500, WireColorPalette.DarkAmber500),
+        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.NovaSilver, WireColorPalette.DarkRed500),
+        GroupAvatarColors(WireColorPalette.DarkPurple500, WireColorPalette.NovaSilver, WireColorPalette.DarkGreen500),
+        GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.NovaSilver, WireColorPalette.DarkAmber500),
         GroupAvatarColors(WireColorPalette.DarkGreen500, WireColorPalette.DarkAmber500, WireColorPalette.DarkPurple500)
     ),
     channelAvatarColors = listOf(
-        ChannelAvatarColors(WireColorPalette.DarkBlue900, WireColorPalette.DarkBlue800, WireColorPalette.DarkBlue500),
+        ChannelAvatarColors(WireColorPalette.NovaGraphiteDeep, WireColorPalette.NovaGraphite, WireColorPalette.NovaSilver),
         ChannelAvatarColors(WireColorPalette.DarkPurple900, WireColorPalette.DarkPurple800, WireColorPalette.DarkPurple500),
         ChannelAvatarColors(WireColorPalette.DarkRed900, WireColorPalette.DarkRed800, WireColorPalette.DarkRed500),
         ChannelAvatarColors(WireColorPalette.DarkGreen900, WireColorPalette.DarkGreen800, WireColorPalette.DarkGreen500),
@@ -335,41 +335,42 @@ private val DarkWireColorScheme = WireColorScheme(
     ),
     wireAccentColors = WireAccentColors {
         when (it) {
-            Accent.Amber -> WireColorPalette.DarkAmber500
-            Accent.Blue -> WireColorPalette.DarkBlue500
-            Accent.Green -> WireColorPalette.DarkGreen500
-            Accent.Purple -> WireColorPalette.DarkPurple500
-            Accent.Red -> WireColorPalette.DarkRed500
-            Accent.Petrol -> WireColorPalette.DarkPetrol500
-            Accent.Unknown -> WireColorPalette.DarkBlue500
+            Accent.Amber -> WireColorPalette.NovaSilver
+            Accent.Blue -> WireColorPalette.NovaSilver
+            Accent.Green -> WireColorPalette.NovaSilver
+            Accent.Purple -> WireColorPalette.NovaSilver
+            Accent.Red -> WireColorPalette.NovaSilver
+            Accent.Petrol -> WireColorPalette.NovaSilver
+            Accent.Unknown -> WireColorPalette.NovaSilver
         }
     },
     emojiBackgroundColor = Color.Black,
-    defaultSelectedItemInLoadingState = WireColorPalette.DarkBlue800,
+    defaultSelectedItemInLoadingState = WireColorPalette.NovaGraphite,
     onScrim = Color.White,
     bubblesBackground = WireColorPalette.Gray100,
     selfBubble = BubbleColors(
-        primary = WireColorPalette.LightBlue800,
-        secondary = WireColorPalette.LightBlue900,
+        primary = WireColorPalette.NovaGraphite,
+        secondary = WireColorPalette.NovaGraphiteDeep,
         onPrimary = Color.White,
         onSecondary = Color.White,
-        primaryOnSecondary = WireColorPalette.DarkBlue400,
-        replyHighlight = WireColorPalette.DarkBlue400.copy(alpha = 0.28f)
+        primaryOnSecondary = WireColorPalette.NovaSilverLight,
+        replyHighlight = WireColorPalette.NovaSilverLight.copy(alpha = 0.28f)
     ),
     otherBubble = BubbleColors(
         primary = WireColorPalette.Gray90,
         secondary = WireColorPalette.Gray95,
         onPrimary = Color.White,
         onSecondary = Color.White,
-        primaryOnSecondary = WireColorPalette.DarkBlue500,
-        replyHighlight = WireColorPalette.DarkBlue500.copy(alpha = 0.24f)
+        primaryOnSecondary = WireColorPalette.NovaSilver,
+        replyHighlight = WireColorPalette.NovaSilver.copy(alpha = 0.24f)
     ),
-    replyHighlight = WireColorPalette.DarkBlue500.copy(alpha = 0.24f),
+    replyHighlight = WireColorPalette.NovaSilver.copy(alpha = 0.24f),
 )
 
 @PackagePrivate
 val WireColorSchemeTypes: ThemeDependent<WireColorScheme> = ThemeDependent(
-    light = LightWireColorScheme,
+    // Nova E2E: immer Silber auf Schwarz, auch wenn das System hell ist
+    light = DarkWireColorScheme,
     dark = DarkWireColorScheme
 )
 

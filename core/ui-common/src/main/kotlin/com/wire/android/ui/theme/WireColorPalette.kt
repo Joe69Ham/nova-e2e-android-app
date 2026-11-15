@@ -25,6 +25,13 @@ import io.github.esentsov.PackagePrivate
 @PackagePrivate
 @Suppress("MagicNumber")
 object WireColorPalette {
+    // Nova E2E: Silber auf Schwarz, Werte wie in der Nova-E2E-Web-App (novae2e.less)
+    val NovaSilver = Color(0xFFDFE4E9)
+    val NovaSilverLight = Color(0xFFF2F4F6)
+    val NovaSilverDim = Color(0xFFB8C0C8)
+    val NovaGraphite = Color(0xFF2A2F36)
+    val NovaGraphiteDeep = Color(0xFF1A1D22)
+    val NovaBlack = Color(0xFF05070A)
 
     @Stable
     val LightBlue50 = Color(0xFFE7F0FA)
@@ -396,28 +403,28 @@ object WireColorPalette {
     val Gray30 = Color(0xFFE5E8EA)
 
     @Stable
-    val Gray40 = Color(0xFFDCE0E3)
+    val Gray40 = Color(0xFFD6DDE3) // Nova E2E (Web-App: --gray-40)
 
     @Stable
     val Gray50 = Color(0xFFCBCED1)
 
     @Stable
-    val Gray60 = Color(0xFF9FA1A7)
+    val Gray60 = Color(0xFF9AA5AF) // Nova E2E (Web-App: --gray-60)
 
     @Stable
-    val Gray70 = Color(0xFF676B71)
+    val Gray70 = Color(0xFF5B6672) // Nova E2E (Web-App: --gray-70)
 
     @Stable
-    val Gray80 = Color(0xFF54585F)
+    val Gray80 = Color(0xFF3A4048) // Nova E2E (Web-App: --gray-80)
 
     @Stable
-    val Gray90 = Color(0xFF34373D)
+    val Gray90 = Color(0xFF1A1D22) // Nova E2E (Web-App: --gray-90)
 
     @Stable
-    val Gray95 = Color(0xFF26272C)
+    val Gray95 = Color(0xFF0E1013) // Nova E2E (Web-App: --gray-95)
 
     @Stable
-    val Gray100 = Color(0xFF17181A)
+    val Gray100 = Color(0xFF08090B) // Nova E2E (Web-App: --gray-100)
 
     @Stable
     val BlackAlpha55 = Color(0x8C000000)
