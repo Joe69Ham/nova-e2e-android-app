@@ -221,17 +221,11 @@ dependencies {
     implementationWithCoverage(projects.features.sync)
 
     // Anonymous Analytics
+    // Nova E2E: Countly immer deaktiviert, unabhängig von analytics_enabled (keine Analytics an Dritte)
     val flavors = getFlavorsSettings()
-    val isCustomBuild = isCustomizationEnabled()
-    flavors.flavorMap.entries.forEach { (key, configs) ->
-        if (configs["analytics_enabled"] as? Boolean == true && !isCustomBuild) {
-            println(">> Dependency Anonymous Analytics is enabled for [$key] flavor")
-            add("${key}Implementation", project(":core:analytics-enabled"))
-            add("test${key.replaceFirstChar(Char::titlecase)}Implementation", project(":core:analytics-disabled"))
-        } else {
-            println(">> Dependency Anonymous Analytics is disabled for [$key] flavor")
-            add("${key}Implementation", project(":core:analytics-disabled"))
-        }
+    flavors.flavorMap.keys.forEach { key ->
+        println(">> Dependency Anonymous Analytics is disabled for [$key] flavor")
+        add("${key}Implementation", project(":core:analytics-disabled"))
     }
 
     // Application dependencies

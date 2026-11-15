@@ -41,6 +41,8 @@ rootDir
             rootDirFile.walk()
                 .maxDepth(1)
                 .filter { it.name != "template" && file("${it.absolutePath}/build.gradle.kts").exists() }
+                // Nova E2E: Countly-Modul wird nie gebaut (keine Analytics an Dritte)
+                .filter { it.name != "analytics-enabled" }
                 .map { "${rootDirFile.name}:${it.name}" }.toList()
         } else {
             listOf(rootDirFile.name)
