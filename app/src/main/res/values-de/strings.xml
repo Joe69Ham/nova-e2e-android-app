@@ -258,7 +258,7 @@
     <string name="app_settings_screen_title">App-Einstellungen</string>
     <string name="give_feedback_screen_title">Feedback geben</string>
     <string name="report_bug_screen_title">Fehler melden</string>
-    <string name="about_app_screen_title">Über diese App</string>
+    <string name="about_app_screen_title">Über Nova E²E</string>
     <string name="settings_privacy_policy_label">Datenschutzerklärung</string>
     <string name="settings_terms_of_use_label">Datenschutz und AGB</string>
     <string name="settings_wire_website_label">Nova E²E-Webseite</string>
