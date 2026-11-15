@@ -296,6 +296,8 @@ dependencies {
             println("Adding nonfree libraries to '$flavor' flavor")
             add("${flavor}Implementation", platform(libs.firebase.bom))
             add("${flavor}Implementation", libs.firebase.fcm)
+            // Nova E2E: GoogleApiAvailability (GoogleServices.kt); kam bisher über play-services-location (entfernt, 0eb59fe)
+            add("${flavor}Implementation", libs.googleGms.base)
         } else {
             println("Skipping nonfree libraries for '$flavor' flavor")
         }

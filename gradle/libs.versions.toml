@@ -19,6 +19,8 @@ libsodiumBindings = "0.9.5"
 detekt = "1.23.8"
 google-gms = "4.5.0"
 gms-location = "21.4.0"
+# Nova E2E: nur die Prüfung „Google-Play-Dienste vorhanden?“ für FCM (lokal, ohne Netz)
+gms-base = "18.9.0"
 android-gradlePlugin = "9.2.0"
 desugaring = "2.1.5"
 firebaseBOM = "34.19.0"
@@ -159,6 +161,7 @@ android-gradleApi = { group = "com.android.tools.build", name = "gradle-api", ve
 compose-compiler-gradlePlugin = { group = "org.jetbrains.kotlin", name = "compose-compiler-gradle-plugin", version.ref = "kotlin" }
 googleGms-gradlePlugin = { module = "com.google.gms:google-services", version.ref = "google-gms" }
 googleGms-location = { module = "com.google.android.gms:play-services-location", version.ref = "gms-location" }
+googleGms-base = { module = "com.google.android.gms:play-services-base", version.ref = "gms-base" }
 aboutLibraries-gradlePlugin = { module = "com.mikepenz.aboutlibraries.plugin:aboutlibraries-plugin", version.ref = "aboutLibraries" }
 kover-gradlePlugin = { module = "org.jetbrains.kotlinx:kover-gradle-plugin", version.ref = "kover" }
 metro-gradlePlugin = { module = "dev.zacsweers.metro:dev.zacsweers.metro.gradle.plugin", version.ref = "metro" }
