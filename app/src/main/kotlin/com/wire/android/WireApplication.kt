@@ -148,6 +148,7 @@ class WireApplication : BaseApp() {
             return
         }
         val startupAt = SystemClock.elapsedRealtime()
+        com.wire.android.calling.telecom.NovaTelecom.register(this) // Nova E2E: Anrufe über Android-Telecom melden
         traceStartup("application.onCreate.begin")
         appGraph.inject(this)
         super.onCreate()

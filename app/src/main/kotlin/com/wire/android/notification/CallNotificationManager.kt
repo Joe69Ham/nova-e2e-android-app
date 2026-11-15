@@ -24,6 +24,7 @@ import android.app.Notification
 import android.content.Context
 import android.os.Build
 import android.service.notification.StatusBarNotification
+import com.wire.android.calling.telecom.NovaTelecom
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationCompat.CallStyle
@@ -63,7 +64,7 @@ import dev.zacsweers.metro.SingleIn
 @SingleIn(AppScope::class)
 @Suppress("TooManyFunctions")
 class CallNotificationManager @Inject constructor(
-    context: Context,
+    private val context: Context,
     dispatcherProvider: DispatcherProvider,
     val builder: CallNotificationBuilder,
     @KaliumCoreLogic private val coreLogic: CoreLogic,
@@ -74,6 +75,7 @@ class CallNotificationManager @Inject constructor(
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     private val scope = CoroutineScope(SupervisorJob() + dispatcherProvider.default())
     private val incomingCallsForUsers = MutableStateFlow<Map<UserId, IncomingCallsForUser>>(mapOf())
+    private val ringingCallKeys = java.util.concurrent.ConcurrentHashMap<Int, String>()
 
     init {
         scope.launch {
@@ -107,6 +109,10 @@ class CallNotificationManager @Inject constructor(
             NotificationConstants.getIncomingCallId(it.userId.toString(), it.conversationId.toString())
         }
         hideIncomingCallNotifications { _, id -> !currentIncomingCallNotificationIds.contains(id) }
+        // Nova E2E: auch Anrufe beenden, deren Benachrichtigung noch nicht angezeigt wurde
+        ringingCallKeys.keys.filterNot(currentIncomingCallNotificationIds::contains).forEach { id ->
+            ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging)
+        }
     }
 
     fun handleIncomingCalls(calls: List<Call>, userId: UserId, userName: String) {
@@ -137,6 +143,7 @@ class CallNotificationManager @Inject constructor(
 
     fun hideAllCallNotifications() {
         hideIncomingCallNotifications { _, _ -> true }
+        ringingCallKeys.keys.toList().forEach { id -> ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging) }
         notificationManager.cancel(NotificationIds.CALL_OUTGOING_ONGOING_NOTIFICATION_ID.ordinal)
     }
 
@@ -154,6 +161,7 @@ class CallNotificationManager @Inject constructor(
 
     private fun StatusBarNotification.hideIncomingCallNotification() {
         appLogger.i("$TAG: hiding incoming call")
+        ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging)
         notificationManager.cancel(tag, id)
     }
 
@@ -180,7 +188,22 @@ class CallNotificationManager @Inject constructor(
             val tag = NotificationConstants.getIncomingCallTag(data.userId.toString())
             val id = NotificationConstants.getIncomingCallId(data.userId.toString(), data.conversationId.toString())
             val notification = builder.getIncomingCallNotification(data, asFullScreenIntent)
-            notificationManager.notify(tag, id, notification)
+            // Nova E2E: über Android-Telecom (ConnectionService) melden; das System ruft dann die Klingel-UI auf
+            val userIdString = data.userId.toString()
+            val conversationIdString = data.conversationId.toString()
+            val key = NovaTelecom.key(userIdString, conversationIdString)
+            ringingCallKeys[id] = key
+            NovaTelecom.reportIncomingCall(
+                context,
+                key,
+                NovaTelecom.IncomingCall(
+                    displayName = data.conversationName ?: data.callerName ?: data.userName,
+                    showIncomingCallUi = { notificationManager.notify(tag, id, notification) },
+                    answer = answerCallPendingIntent(context, conversationIdString, userIdString),
+                    decline = declineCallPendingIntent(context, conversationIdString, userIdString),
+                    hangUp = endOngoingCallPendingIntent(context, conversationIdString, userIdString),
+                )
+            )
         }
     }
 
