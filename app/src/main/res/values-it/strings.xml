@@ -245,7 +245,7 @@ URL backend:
     <string name="remove_device_invalid_password">Password invalida</string>
     <string name="remove_device_details_description">Rimuovi questo dispositivo se non lo usi pi&#249;. Sarai immediatamente disconnesso su questo dispositivo.</string>
     <string name="remove_device_details_description_with_wipe">Rimuovi il tuo dispositivo se non lo usi pi&#249;. Secondo le impostazioni di sicurezza del tuo team, anche la cronologia delle conversazioni verr&#224; eliminata.</string>
-    <string name="item_title_e2ei_certificate">Certificato di identità end-to-end</string>
+    <string name="item_title_e2ei_certificate">Certificato di identità end‑to‑end</string>
     <string name="item_subtitle_status_e2ei_certificate">Stato</string>
     <string name="item_subtitle_serial_number_e2ei_certificate">Numero di serie</string>
     <string name="show_e2ei_certificate_details_button">Mostra i dettagli del certificato</string>
@@ -506,10 +506,10 @@ Un messaggio eliminato non pu&#242; essere ripristinato.</string>
     <string name="label_system_message_conversation_started_with_members">Con %1$s</string>
     <string name="label_system_message_conversation_degraded_mls">Questa conversazione non è più verificata, poiché almeno un partecipante ha iniziato a utilizzare un nuovo dispositivo, o dispone di un certificato non valido.</string>
     <string name="label_system_message_conversation_degraded_proteus">Questa conversazione non è più verificata, poiché almeno un partecipante ha iniziato a utilizzare un nuovo dispositivo, o dispone di un certificato non valido.</string>
-    <string name="label_system_message_conversation_verified_mls">Tutti i dispositivi sono verificati (identità end-to-end)</string>
+    <string name="label_system_message_conversation_verified_mls">Tutti i dispositivi sono verificati (identità end‑to‑end)</string>
     <string name="label_system_message_conversation_verified_proteus">Tutte le impronte digitali sono verificate (Proteus)</string>
     <string name="label_conversations_details_verified_proteus">Verificata (Proteus)</string>
-    <string name="label_conversations_details_verified_mls">Verificata (Identità end-to-end)</string>
+    <string name="label_conversations_details_verified_mls">Verificata (Identità end‑to‑end)</string>
     <!-- Last messages -->
     <plurals name="last_message_self_added_users">
         <item quantity="one">Hai aggiunto un partecipante alla conversazione</item>
@@ -560,7 +560,7 @@ Un messaggio eliminato non pu&#242; essere ripristinato.</string>
     <string name="last_message_other_user_joined_conversation">si &#232; unito alla conversazione.</string>
     <string name="last_message_other_user_left_conversation">ha lasciato la conversazione.</string>
     <string name="last_message_verified_conversation_proteus">Tutte le impronte digitali del dispositivo sono verificate (Proteus)</string>
-    <string name="last_message_verified_conversation_mls">Tutti i dispositivi sono verificati (Identità end-to-end)</string>
+    <string name="last_message_verified_conversation_mls">Tutti i dispositivi sono verificati (Identità end‑to‑end)</string>
     <string name="last_message_conversations_verification_degraded_mls">Conversazione non più verificata</string>
     <string name="last_message_conversations_verification_degraded_proteus">Conversazione non più verificata</string>
     <!-- Unread Events -->
@@ -1041,7 +1041,7 @@ registrato. Sei pregato di riprovare.</string>
     <string name="settings_myaccount_logout">Elimina il profilo</string>
     <string name="delete_acount_dialog_title">Elimina il profilo</string>
     <string name="delete_acount_dialog_text">Se continui, invieremo un messaggio via email. Segui il link per eliminare permanentemente il tuo profilo.</string>
-    <string name="end_to_end_identity_required_dialog_title">Certificato d\'identità end-to-end</string>
+    <string name="end_to_end_identity_required_dialog_title">Certificato d\'identità end‑to‑end</string>
     <string name="end_to_end_identity_required_dialog_positive_button">Ottieni il certificato</string>
     <string name="end_to_end_identity_required_dialog_snooze_button">Ricordamelo più tardi</string>
     <string name="end_to_end_identity_snooze_dialog_text">Puoi ottenere il certificato nelle tue Impostazioni di Nova E²E durante il prossimo %1$s.\nApri Dispositivi e seleziona Ottieni Certificato per il tuo dispositivo corrente. </string>
@@ -1054,7 +1054,7 @@ registrato. Sei pregato di riprovare.</string>
     <string name="end_to_end_identity_renew_success_dialog_text">Il certificato è aggiornato e il tuo dispositivo è verificato.</string>
     <string name="end_to_end_identity_renew_success_dialog_second_button">Dettagli del certificato</string>
     <string name="end_to_end_identity_ceritifcate">Dettagli del certificato</string>
-    <string name="end_to_end_identity_certificate_revoked_dialog_title">Certificato end-to-end revocato</string>
+    <string name="end_to_end_identity_certificate_revoked_dialog_title">Certificato end‑to‑end revocato</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_description">Disconnettiti per ridurre i rischi di sicurezza. Poi, accedi nuovamente, ottieni un nuovo certificato e ripristina la tua password.\n\nSe continuerai a utilizzare questo dispositivo, le tue conversazioni non saranno più verificate.</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_button_logout">Disconnettiti</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_button_continue">Continua a utilizzare questo dispositivo</string>

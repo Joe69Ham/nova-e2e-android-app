@@ -177,7 +177,7 @@
     <string name="content_description_record_audio_button_start">Audio aufnehmen</string>
     <string name="content_description_record_audio_button_stop">Aufnahme stoppen</string>
     <string name="content_description_record_audio_button_send">Audionachricht senden</string>
-    <string name="content_description_mls_certificate_valid">Alle Geräte sind überprüft (Ende-zu-Ende-Identität)</string>
+    <string name="content_description_mls_certificate_valid">Alle Geräte sind überprüft (Ende‑zu‑Ende‑Identität)</string>
     <string name="content_description_proteus_certificate_valid">Alle Teilnehmer sind verifiziert (Proteus)</string>
     <string name="content_description_jump_to_last_message">Zum Ende der Unterhaltung scrollen</string>
     <string name="content_description_conversation_details_more_btn">Unterhaltungsoptionen öffnen</string>
@@ -399,7 +399,7 @@
     <string name="remove_device_invalid_password">Ungültiges Passwort</string>
     <string name="remove_device_details_description">Entfernen Sie dieses Gerät, wenn Sie es nicht mehr nutzen. Sie werden sofort auf diesem Gerät abgemeldet.</string>
     <string name="remove_device_details_description_with_wipe">Entfernen Sie Ihr Gerät, wenn Sie es nicht mehr nutzen. Den Sicherheitseinstellungen Ihres Teams entsprechend wird auch Ihr Gesprächsverlauf gelöscht.</string>
-    <string name="item_title_e2ei_certificate">Ende-zu-Ende-Identitätszertifikat</string>
+    <string name="item_title_e2ei_certificate">Ende‑zu‑Ende‑Identitätszertifikat</string>
     <string name="item_subtitle_status_e2ei_certificate">Status</string>
     <string name="item_subtitle_serial_number_e2ei_certificate">Seriennummer</string>
     <string name="show_e2ei_certificate_details_button">Zertifikatsdetails anzeigen</string>
@@ -848,15 +848,15 @@
     </plurals>
     <string name="label_system_message_conversation_degraded_mls">Diese Unterhaltung ist nicht mehr überprüft, da mindestens ein Teilnehmer ein neues Gerät verwendet oder ein ungültiges Zertifikat hat.</string>
     <string name="label_system_message_conversation_degraded_proteus">Diese Unterhaltung ist nicht mehr überprüft, da mindestens ein Teilnehmer ein neues Gerät verwendet oder ein ungültiges Zertifikat hat.</string>
-    <string name="label_system_message_conversation_verified_mls">Alle Geräte sind überprüft (Ende-zu-Ende-Identität)</string>
+    <string name="label_system_message_conversation_verified_mls">Alle Geräte sind überprüft (Ende‑zu‑Ende‑Identität)</string>
     <string name="label_system_message_conversation_verified_proteus">Alle Fingerabdrücke sind überprüft (Proteus)</string>
-    <string name="label_system_message_conversation_started_sensitive_information_header">**Kommunikation in Nova E²E ist immer Ende-zu-Ende-verschlüsselt.**</string>
+    <string name="label_system_message_conversation_started_sensitive_information_header">**Kommunikation in Nova E²E ist immer Ende‑zu‑Ende‑verschlüsselt.**</string>
     <string name="label_system_message_conversation_started_sensitive_information_header_with_shared_drive_on">**Kommunikation in Nova E²E ist immer sicher.**</string>
     <string name="label_system_message_conversation_started_sensitive_information_message">Alles, was Sie in dieser Unterhaltung senden und empfangen, ist nur für Sie und andere Teilnehmer zugänglich.</string>
-    <string name="label_system_message_conversation_started_sensitive_information_message_with_shared_drive_on">Nachrichten und Anrufe sind immer Ende-zu-Ende verschlüsselt, während Dateien und Ordner bei der Übertragung gesichert und im Ruhezustand verschlüsselt werden. </string>
+    <string name="label_system_message_conversation_started_sensitive_information_message_with_shared_drive_on">Nachrichten und Anrufe sind immer Ende‑zu‑Ende verschlüsselt, während Dateien und Ordner bei der Übertragung gesichert und im Ruhezustand verschlüsselt werden. </string>
     <string name="label_system_message_conversation_started_sensitive_information_footer">Bitte seien Sie dennoch vorsichtig, mit wem Sie vertrauliche Informationen teilen.</string>
     <string name="label_conversations_details_verified_proteus">Überprüft (Proteus)</string>
-    <string name="label_conversations_details_verified_mls">Überprüft (Ende-zu-Ende-Identität)</string>
+    <string name="label_conversations_details_verified_mls">Überprüft (Ende‑zu‑Ende‑Identität)</string>
     <string name="label_system_message_cell_enabled_for_conversation">Geteiltes Drive ist **an**</string>
     <string name="label_system_message_cell_self_delete_disabled_for_conversation">Selbstlöschende Nachrichten sind deaktiviert.</string>
     <string name="label_system_message_cell_viewer_access">Geteiltes Drive ist aktiv. Sie können Dateien lesen, aber nicht hochladen, bearbeiten oder verwalten.</string>
@@ -915,7 +915,7 @@
     <string name="last_message_other_user_joined_conversation">ist der Unterhaltung beigetreten.</string>
     <string name="last_message_other_user_left_conversation">hat die Unterhaltung verlassen.</string>
     <string name="last_message_verified_conversation_proteus">Alle Fingerabdrücke sind überprüft (Proteus)</string>
-    <string name="last_message_verified_conversation_mls">Alle Geräte sind überprüft (Ende-zu-Ende-Identität)</string>
+    <string name="last_message_verified_conversation_mls">Alle Geräte sind überprüft (Ende‑zu‑Ende‑Identität)</string>
     <string name="last_message_conversations_verification_degraded_mls">Unterhaltung nicht mehr überprüft</string>
     <string name="last_message_conversations_verification_degraded_proteus">Unterhaltung nicht mehr überprüft</string>
     <!-- Unread Events -->
@@ -1112,7 +1112,7 @@
     <string name="calling_confirm_start_call_title_dialog">Anruf starten</string>
     <string name="calling_confirm_start_call_description_dialog">Sind Sie sicher, dass Sie %1$s Personen anrufen möchten?</string>
     <string name="calling_confirm_start_call_action_dialog">Anrufen</string>
-    <string name="calling_details_security_banner_label">Anrufe sind immer Ende-zu-Ende verschlüsselt</string>
+    <string name="calling_details_security_banner_label">Anrufe sind immer Ende‑zu‑Ende verschlüsselt</string>
     <string name="calling_details_network_quality_title">Netzwerkqualität</string>
     <string name="calling_details_network_quality_good">Gut</string>
     <string name="calling_details_network_quality_fair">Befriedigend</string>
@@ -1605,15 +1605,15 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="settings_myaccount_logout">Benutzerkonto löschen</string>
     <string name="delete_acount_dialog_title">Benutzerkonto löschen</string>
     <string name="delete_acount_dialog_text">Wenn Sie fortfahren, erhalten Sie eine E-Mail von Nova E²E. Folgen Sie dem Link, um Ihr Konto dauerhaft zu löschen.</string>
-    <string name="end_to_end_identity_required_dialog_title">Ende-zu-Ende-Identitätszertifikat</string>
-    <string name="end_to_end_identity_required_dialog_text">Ihr Team verwendet von heute an Ende-zu-Ende-Identität, um die Nutzung von Nova E²E sicherer und praktikabler zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
-    <string name="end_to_end_identity_required_dialog_text_no_snooze">Ihr Team verwendet jetzt Ende-zu-Ende-Identität, um die Nutzung von Nova E²E sicherer zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
+    <string name="end_to_end_identity_required_dialog_title">Ende‑zu‑Ende‑Identitätszertifikat</string>
+    <string name="end_to_end_identity_required_dialog_text">Ihr Team verwendet von heute an Ende‑zu‑Ende‑Identität, um die Nutzung von Nova E²E sicherer und praktikabler zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
+    <string name="end_to_end_identity_required_dialog_text_no_snooze">Ihr Team verwendet jetzt Ende‑zu‑Ende‑Identität, um die Nutzung von Nova E²E sicherer zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
     <string name="end_to_end_identity_required_dialog_positive_button">Zertifikat erhalten</string>
     <string name="end_to_end_identity_required_dialog_snooze_button">Später erinnern</string>
     <string name="end_to_end_identity_snooze_dialog_text">Sie können das Zertifikat in Ihren Nova E²E Einstellungen in der/den nächsten %1$s erhalten.\nÖffnen Sie Geräte und wählen Sie Zertifikat erhalten für Ihr aktuelles Gerät. </string>
     <string name="end_to_end_identity_renew_dialog_title">Zertifikat aktualisieren</string>
-    <string name="end_to_end_identity_renew_dialog_text">Das Ende-zu-Ende-Identitätszertifikat für dieses Gerät läuft bald ab. Um Ihre Kommunikation auf dem höchsten Sicherheitsniveau zu halten, aktualisieren Sie Ihr Zertifikat jetzt.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
-    <string name="end_to_end_identity_renew_dialog_text_no_snooze">Das Ende-zu-Ende-Identitätszertifikat für dieses Gerät ist abgelaufen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
+    <string name="end_to_end_identity_renew_dialog_text">Das Ende‑zu‑Ende‑Identitätszertifikat für dieses Gerät läuft bald ab. Um Ihre Kommunikation auf dem höchsten Sicherheitsniveau zu halten, aktualisieren Sie Ihr Zertifikat jetzt.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
+    <string name="end_to_end_identity_renew_dialog_text_no_snooze">Das Ende‑zu‑Ende‑Identitätszertifikat für dieses Gerät ist abgelaufen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
     <string name="end_to_end_identity_renew_dialog_positive_button">Zertifikat aktualisieren</string>
     <string name="end_to_end_identity_renew_error_dialog_title">Zertifikat konnte nicht aktualisiert werden.</string>
     <string name="end_to_end_identity_renew_error_dialog_text">Sie können jetzt erneut versuchen, das Zertifikat zu aktualisieren, oder Sie erhalten später eine Erinnerung.</string>
@@ -1624,7 +1624,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="end_to_end_identity_enrollment_error_dialog_title">Zertifikat konnte nicht ausgestellt werden</string>
     <string name="end_to_end_identity_enrollment_error_dialog_text">Bitte versuchen Sie es erneut oder wenden Sie sich an Ihren Team-Admin.</string>
     <string name="end_to_end_identity_ceritifcate">Zertifikatsdetails</string>
-    <string name="end_to_end_identity_certificate_revoked_dialog_title">Ende-zu-Ende-Identitätszertifikat widerrufen</string>
+    <string name="end_to_end_identity_certificate_revoked_dialog_title">Ende‑zu‑Ende‑Identitätszertifikat widerrufen</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_description">Melden Sie sich ab, um Sicherheitsrisiken zu verringern. Melden Sie sich dann erneut an, laden Sie ein neues Zertifikat herunter und setzen Sie Ihr Passwort zurück.\n\nWenn Sie dieses Gerät weiter verwenden, sind Ihre Unterhaltungen nicht mehr überprüft.</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_button_logout">Abmelden</string>
     <string name="end_to_end_identity_certificate_revoked_dialog_button_continue">Mit diesem Gerät fortfahren</string>

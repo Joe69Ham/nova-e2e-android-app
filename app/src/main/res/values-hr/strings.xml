@@ -239,7 +239,7 @@
     <string name="remove_device_invalid_password">Neispravna lozinka</string>
     <string name="remove_device_details_description">Uklonite ovaj uređaj ako ste ga prestali koristiti. Odmah ćete biti automatski odjavljeni.</string>
     <string name="remove_device_details_description_with_wipe">Uklonite svoj uređaj ako ste ga prestali koristiti. Prema sigurnosnim postavkama vašeg tima, vaša povijest razgovora također će biti izbrisana.</string>
-    <string name="item_title_e2ei_certificate">End-to-end Certifikat identiteta</string>
+    <string name="item_title_e2ei_certificate">End‑to‑end Certifikat identiteta</string>
     <string name="item_subtitle_status_e2ei_certificate">Status</string>
     <string name="item_subtitle_serial_number_e2ei_certificate">Serijski Broj</string>
     <string name="show_e2ei_certificate_details_button">Prikaži pojedinosti certifikata</string>
