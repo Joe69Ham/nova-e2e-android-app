@@ -82,7 +82,7 @@
     <string name="content_description_block_the_user">Blokiraj</string>
     <string name="content_description_unblock_the_user">Odblokiraj</string>
     <string name="content_description_conversation_phone_icon">Pokreni audio poziv</string>
-    <string name="content_description_welcome_wire_logo">Nova E2E</string>
+    <string name="content_description_welcome_wire_logo">Nova E²E</string>
     <string name="content_description_conversation_mention_someone">Obavijesti nekoga</string>
     <string name="content_description_send_button">Pošalji</string>
     <string name="content_description_menu_button">Glavna navigacija</string>
@@ -163,34 +163,34 @@
     <string name="welcome_footer_text">Želite razgovarati s obitelji i prijateljima?</string>
     <string name="welcome_footer_link">Stvorite privatni račun besplatno</string>
     <string name="welcome_button_create_personal_account">Stvorite privatni račun</string>
-    <string name="welcome_screen_carousel_item_message_1">Dobrodošli u Nova E2E, najsigurniju platformu za suradnju!</string>
+    <string name="welcome_screen_carousel_item_message_1">Dobrodošli u Nova E²E, najsigurniju platformu za suradnju!</string>
     <string name="welcome_screen_carousel_item_message_2">Apsolutno povjerenje da su vaši podaci\u00A0sigurni</string>
     <string name="welcome_screen_carousel_item_message_3">Šifrirani zvuk &amp; videokonferencije od\u00A0do 50\u00A0sudionika</string>
     <string name="welcome_screen_carousel_item_message_4">Sigurno dijeljenje datoteka s timovima i\u00A0klijentima</string>
-    <string name="welcome_screen_carousel_item_message_5">Nova E2E je neovisno revidiran i usklađen je s ISO, CCPA, GDPR i SOX standardima</string>
+    <string name="welcome_screen_carousel_item_message_5">Nova E²E je neovisno revidiran i usklađen je s ISO, CCPA, GDPR i SOX standardima</string>
     <string name="welcome_button_create_team">Stvorite tim</string>
     <string name="server_details_dialog_body">Backend ime:\n%1$s\n\nBackend URL:\n%2$s</string>
     <string name="server_details_dialog_title">Lokalni Backend</string>
     <string name="welcome_migration_dialog_title">Dobro došli u našu novu Android aplikaciju 👋</string>
-    <string name="welcome_migration_dialog_continue">Počnite koristiti Nova E2E</string>
+    <string name="welcome_migration_dialog_continue">Počnite koristiti Nova E²E</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">Potrebno ažuriranje</string>
-    <string name="api_versioning_client_update_required_message">Propuštate nove značajke. Ažurirajte Nova E2E na najnoviju verziju da biste nastavili koristiti aplikaciju s ovim računom.</string>
+    <string name="api_versioning_client_update_required_message">Propuštate nove značajke. Ažurirajte Nova E²E na najnoviju verziju da biste nastavili koristiti aplikaciju s ovim računom.</string>
     <string name="api_versioning_server_version_not_supported_title">Nepodržana verzija server-a</string>
-    <string name="api_versioning_server_version_not_supported_message">Vaš Nova E2E serve se treba ažurirati. Obavijestite svog administratora sustava.</string>
+    <string name="api_versioning_server_version_not_supported_message">Vaš Nova E²E serve se treba ažurirati. Obavijestite svog administratora sustava.</string>
     <!-- Migration -->
-    <string name="migration_title">Podešavanje Nova E2E-a</string>
+    <string name="migration_title">Podešavanje Nova E²E-a</string>
     <string name="migration_message">Molimo pričekajte dok ne postavimo aplikaciju za vas</string>
     <string name="migration_message_unknown">Molimo pričekajte dok migriramo podatke za vas</string>
     <string name="migration_accounts_message">Migracija vaših računa...</string>
     <string name="migration_messages_message">Migracija vaših poruka...</string>
     <string name="migration_title_step">Korak %1$d/%2$d</string>
     <string name="migration_title_almost_done">Još samo malo!</string>
-    <string name="migration_title_updated">Podešavanje Nova E2E-a</string>
-    <string name="migration_login_required">Kako biste premjestili svoje poruke sa stare verzije Nova E2E-a, morate se prijaviti na svoj račun.</string>
-    <string name="migration_login_required_specific_account">Kako biste premjestili svoje poruke sa stare verzije Nova E2E-a, morate se prijaviti na svoj račun %s.</string>
+    <string name="migration_title_updated">Podešavanje Nova E²E-a</string>
+    <string name="migration_login_required">Kako biste premjestili svoje poruke sa stare verzije Nova E²E-a, morate se prijaviti na svoj račun.</string>
+    <string name="migration_login_required_specific_account">Kako biste premjestili svoje poruke sa stare verzije Nova E²E-a, morate se prijaviti na svoj račun %s.</string>
     <string name="migration_login_required_specific_account_name">“%1$s (@%2$s)“</string>
-    <string name="migration_messages_failure">Nažalost, poruke i razgovori nisu mogli biti migrirani zbog nekompatibilnosti sa starijom verzijom Nova E2E-a (error code: %s)</string>
+    <string name="migration_messages_failure">Nažalost, poruke i razgovori nisu mogli biti migrirani zbog nekompatibilnosti sa starijom verzijom Nova E²E-a (error code: %s)</string>
     <string name="migration_cancel_title">Otkaži migraciju</string>
     <string name="migration_cancel_message">Jeste li sigurni da želite zatvoriti aplikaciju i otkazati migraciju koja je u tijeku?</string>
     <!-- Enterprise Login -->
@@ -230,7 +230,7 @@
     <string name="second_factor_code_error">Nevažeći kôd ili je premašen maksimalan broj pokušaja. Pokušajte ponovno ili zatražite drugi kôd</string>
     <!-- Remove Device -->
     <string name="remove_device_title">Ukloni uređaj</string>
-    <string name="remove_device_message">Uklonite jedan od Vaših ostalih uređaja kako bi ste počeli koristiti Nova E2E na ovom.    </string>
+    <string name="remove_device_message">Uklonite jedan od Vaših ostalih uređaja kako bi ste počeli koristiti Nova E²E na ovom.    </string>
     <string name="remove_device_label">POVEZANI UREĐAJI</string>
     <string name="remove_device_id_and_time_label">Proteus ID: %1$s\nDodan: %2$s</string>
     <string name="remove_device_id_and_time_label_active_label">Proteus ID: %1$s\nDodan: %2$s\nAktivan: %3$s</string>
@@ -251,7 +251,7 @@
     <string name="e2ei_certificat_status_not_activated">Nije aktiviran</string>
     <!-- Register Device -->
     <string name="register_device_title">Dodaj ovaj uređaj</string>
-    <string name="register_device_text">Unesite vašu lozinku da biste koristili Nova E2E na ovom uređaju.</string>
+    <string name="register_device_text">Unesite vašu lozinku da biste koristili Nova E²E na ovom uređaju.</string>
     <!-- Delete Message -->
     <string name="delete_message_dialog_title">Obriši Poruku?</string>
     <string name="delete_message_dialog_message">Ako izbrišete poruku za sebe, ona će biti vidljiva samo drugim sudionicima.\n\nAko je izbrišete za sve, poruka će biti uklonjena za sve sudionike.\n\nIzbrisana poruka se ne može vratiti.</string>
@@ -477,7 +477,7 @@
     <!--create and restore backup-->
     <string name="backup_dialog_create_backup_set_password_title">Postavi lozinku</string>
     <string name="backup_dialog_create_backup_now">Izradi sigurnosnu kopiju sada</string>
-    <string name="backup_dialog_create_error_subtitle">Sigurnosna kopija nije uspješno kreirana. Molimo pokušajte ponovno ili kontaktirajte Nova E2E podršku.</string>
+    <string name="backup_dialog_create_error_subtitle">Sigurnosna kopija nije uspješno kreirana. Molimo pokušajte ponovno ili kontaktirajte Nova E²E podršku.</string>
     <!--    report bug-->
     <string name="backup_dialog_restore_incompatible_version_error_message">Ova sigurnosna kopija je izrađena od novije ili starije verzije Wirea i kao takva nemože se obnovit ovdje.</string>
     <string name="group_label">grupa</string>

@@ -111,15 +111,15 @@
     <!-- Welcome -->
     <string name="welcome_footer_link">Loo tasuta privaatne konto</string>
     <string name="welcome_button_create_personal_account">Loo isiklik konto</string>
-    <string name="welcome_screen_carousel_item_message_1">Tere tulemast Nova E2E\'i - kõige turvalisemasse koostööplatvormi!</string>
+    <string name="welcome_screen_carousel_item_message_1">Tere tulemast Nova E²E\'i - kõige turvalisemasse koostööplatvormi!</string>
     <string name="welcome_button_create_team">Loo meeskond</string>
     <string name="welcome_migration_dialog_title">Tere tulemast meie uude Androidi rakendusse 👋</string>
-    <string name="welcome_migration_dialog_continue">Alusta Nova E2E\'i kasutamist</string>
+    <string name="welcome_migration_dialog_continue">Alusta Nova E²E\'i kasutamist</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">Uuendamine nõutud</string>
     <!-- Migration -->
     <string name="migration_title_almost_done">Peaaegu valmis!</string>
-    <string name="migration_title_updated">Nova E2E\'i seadistamine</string>
+    <string name="migration_title_updated">Nova E²E\'i seadistamine</string>
     <!-- Enterprise Login -->
     <!-- Login -->
     <string name="login_title">Logi sisse</string>
@@ -148,7 +148,7 @@
     <string name="label_quote_original_message_date">Originaalsõnum kasutajalt %s</string>
     <!-- Create Account -->
     <string name="create_team_summary_title">Meeskond loodud</string>
-    <string name="create_team_content_title">Tasuta Nova E2E</string>
+    <string name="create_team_content_title">Tasuta Nova E²E</string>
     <string name="create_account_email_placeholder">jaan@näide.ee</string>
     <string name="create_account_email_label">E-POST</string>
     <string name="create_account_email_footer_text">Konto juba olemas? </string>
@@ -304,7 +304,7 @@
     <!--prohibited asset messages -->
     <!--block user dialog -->
     <string name="block_user_dialog_confirm_button">Blokeeri</string>
-    <string name="other_user_devices_description">Nova E2E annab igale seadmele unikaalse sõrmejälje. Võrdle neid kasutaja %1$s-ga ja kinnita oma vestluse turvalisus.</string>
+    <string name="other_user_devices_description">Nova E²E annab igale seadmele unikaalse sõrmejälje. Võrdle neid kasutaja %1$s-ga ja kinnita oma vestluse turvalisus.</string>
     <!--Settings -->
     <string name="settings_general_label">Üldine</string>
     <string name="settings_account_settings_label">Konto seaded</string>
@@ -348,7 +348,7 @@
     <!-- Restart App dialog -->
     <!-- Analytics Usage dialog -->
     <!-- session reset -->
-    <string name="file_sharing_restricted_button_text_no_users">Ava Nova E2E</string>
+    <string name="file_sharing_restricted_button_text_no_users">Ava Nova E²E</string>
     <!-- join conversation dialog -->
     <string name="join_conversation_dialog_button">Liitu</string>
     <!-- edit self-deleting messages -->

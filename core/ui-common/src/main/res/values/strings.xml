@@ -141,7 +141,7 @@
     <string name="connection_label_connect">Connect</string>
     <!-- Missing keyPackages dialog -->
     <string name="missing_keypackage_dialog_title">Unable to start conversation</string>
-    <string name="missing_keypackage_dialog_body">You can\'t start the conversation with %1$s right now. %1$s needs to open Nova E2E or log in again first. Please try again later.</string>
+    <string name="missing_keypackage_dialog_body">You can\'t start the conversation with %1$s right now. %1$s needs to open Nova E²E or log in again first. Please try again later.</string>
     <string name="connection_pending_label">pending</string>
     <string name="label_search_people_instruction">Search for people by their profile name or @username</string>
     <string name="label_learn_more_searching_user">Learn more</string>
@@ -149,7 +149,7 @@
     <!-- Search Contact-->
     <string name="label_selected">Selected (%1$d)</string>
     <string name="label_contacts">Contacts</string>
-    <string name="label_public_wire">Public Nova E2E</string>
+    <string name="label_public_wire">Public Nova E²E</string>
     <string name="content_description_select_label">select</string>
     <string name="content_description_unselect_label">unselect</string>
     <string name="label_show_more">Show More</string>

@@ -223,7 +223,7 @@
     <string name="public_link_set_password_text_field_label">Пароль</string>
     <string name="public_link_set_password_text_field_placeholder">Введите пароль</string>
     <string name="public_link_missing_password_dialog_title">Нет доступа к существующему паролю</string>
-    <string name="public_link_missing_password_dialog_message">После переустановки Nova E2E вы не сможете скопировать установленный пароль.\nТем не менее, он по-прежнему действителен. Если вы не сохранили пароль, измените его и повторно поделитесь обновленной ссылкой.</string>
+    <string name="public_link_missing_password_dialog_message">После переустановки Nova E²E вы не сможете скопировать установленный пароль.\nТем не менее, он по-прежнему действителен. Если вы не сохранили пароль, измените его и повторно поделитесь обновленной ссылкой.</string>
     <string name="public_link_missing_password_dialog_message_action">Изменить пароль</string>
     <string name="public_link_password_remove_dialog_title">Удалить пароль?</string>
     <string name="public_link_password_remove_dialog_message">Любой, у кого есть ссылка, может открыть файл и просмотреть его содержимое.</string>

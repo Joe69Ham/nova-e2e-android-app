@@ -115,7 +115,7 @@ public data class ServerConfig(
             teams = """https://teams.e2e.novaos.cloud""",
             blackList = """https://webapp.e2e.novaos.cloud/client-blacklist""",
             website = """https://novaos.cloud/e2e""",
-            title = "Nova E2E",
+            title = "Nova E²E",
             isOnPremises = false,
             apiProxy = null
         )

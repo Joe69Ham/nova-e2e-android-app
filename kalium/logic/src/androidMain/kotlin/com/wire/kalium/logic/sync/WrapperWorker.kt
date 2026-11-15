@@ -72,7 +72,7 @@ public class WrapperWorker internal constructor(
     private fun createNotificationChannel(): NotificationChannel {
         // TODO(ui-polishing): Internationalis(z)ation. Should come as a
         //                    side-effect of enabling customization of notifications by consumer apps
-        val name = "Nova E2E Sync"
+        val name = "Nova E²E Sync"
         val descriptionText = "Updating conversations and contact information"
         val importance = NotificationManager.IMPORTANCE_NONE
         val channel = NotificationChannel(CHANNEL_ID, name, importance)
@@ -83,7 +83,7 @@ public class WrapperWorker internal constructor(
     }
 
     private companion object {
-        const val NOTIFICATION_TITLE = "Nova E2E is updating"
+        const val NOTIFICATION_TITLE = "Nova E²E is updating"
         const val NOTIFICATION_ID = -778899
         const val CHANNEL_ID = "kaliumWorker"
     }

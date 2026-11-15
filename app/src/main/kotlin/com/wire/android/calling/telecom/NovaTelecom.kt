@@ -70,7 +70,7 @@ object NovaTelecom {
     /** Einmal beim App-Start: Nova E2E als selbstverwaltetes Anrufkonto anmelden. */
     fun register(context: Context) {
         runCatching {
-            val account = PhoneAccount.builder(handle(context), "Nova E2E")
+            val account = PhoneAccount.builder(handle(context), "Nova E²E")
                 .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
                 .build()
             telecom(context)?.registerPhoneAccount(account)

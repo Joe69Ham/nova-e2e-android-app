@@ -43,7 +43,7 @@ fun NovaBrand(modifier: Modifier = Modifier) {
         NovaShield(modifier = Modifier.size(52.dp))
         Image(
             painter = painterResource(id = R.drawable.nova_wortmarke),
-            contentDescription = "Nova E2E",
+            contentDescription = "Nova E²E",
             modifier = Modifier.size(width = 190.dp, height = 48.dp)
         )
     }

@@ -71,7 +71,7 @@
     <string name="new_meeting_allow_guests_label">Разрешить гостей</string>
     <string name="content_description_join_meeting_label">присоединиться к встрече</string>
     <string name="content_description_attending_meeting_label">вернуться к встрече</string>
-    <string name="meeting_audio_permission_dialog_description">Чтобы присоединиться к встрече, разрешите приложению Nova E2E доступ к микрофону в настройках вашего устройства.</string>
+    <string name="meeting_audio_permission_dialog_description">Чтобы присоединиться к встрече, разрешите приложению Nova E²E доступ к микрофону в настройках вашего устройства.</string>
     <string name="delete_meeting_for_everyone_title">Удалить встречу для всех</string>
     <string name="delete_meeting_for_everyone_description">Встреча будет удалена для вас и всех остальных. Все участники будут уведомлены.</string>
     <string name="delete_meeting_for_everyone_recurring_description">Это повторяющаяся встреча. Ее удаление удалит все события для вас и всех остальных. Все участники будут уведомлены.</string>

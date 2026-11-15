@@ -167,7 +167,7 @@ private sealed interface BackendConfig {
 
 private val backendConfigs = listOf(
     // Nova E2E: nur das eigene Backend, keine Wire-Backends
-    BackendConfig.Predefined("Nova E2E", "https://nginz-https.e2e.novaos.cloud/deeplink.json"),
+    BackendConfig.Predefined("Nova E²E", "https://nginz-https.e2e.novaos.cloud/deeplink.json"),
     BackendConfig.NoBackend,
     BackendConfig.Custom,
 )

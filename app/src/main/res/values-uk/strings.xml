@@ -71,7 +71,7 @@
     <string name="content_description_unarchive">Розархівувати</string>
     <string name="content_description_block_the_user">Заблокувати</string>
     <string name="content_description_unblock_the_user">Розблокувати</string>
-    <string name="content_description_welcome_wire_logo">Nova E2E</string>
+    <string name="content_description_welcome_wire_logo">Nova E²E</string>
     <string name="content_description_conversation_mention_someone">Згадати когось</string>
     <string name="content_description_send_button">Надіслати</string>
     <string name="content_description_remove_devices_screen_remove_icon">Видалити пристрій</string>

@@ -70,7 +70,7 @@
     <string name="new_meeting_allow_guests_label">Gäste zulassen</string>
     <string name="content_description_join_meeting_label">einem Meeting beitreten</string>
     <string name="content_description_attending_meeting_label">zu einem Meeting zurückkehren</string>
-    <string name="meeting_audio_permission_dialog_description">Um an einem Meeting teilzunehmen, erlauben Sie Nova E2E in den Geräteeinstellungen den Zugriff auf Ihr Mikrofon.</string>
+    <string name="meeting_audio_permission_dialog_description">Um an einem Meeting teilzunehmen, erlauben Sie Nova E²E in den Geräteeinstellungen den Zugriff auf Ihr Mikrofon.</string>
     <string name="delete_meeting_for_everyone_title">Meeting für alle löschen</string>
     <string name="delete_meeting_for_everyone_description">Das Meeting wird für Sie und alle anderen gelöscht. Alle Teilnehmer werden darüber informiert.</string>
     <string name="delete_meeting_for_everyone_recurring_description">Dies ist ein wiederkehrendes Meeting. Wenn Sie es löschen, werden alle Termine für Sie und alle anderen Teilnehmer entfernt. Alle Teilnehmer werden darüber benachrichtigt.</string>

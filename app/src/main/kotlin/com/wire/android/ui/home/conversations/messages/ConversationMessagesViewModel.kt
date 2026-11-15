@@ -515,7 +515,7 @@ class ConversationMessagesViewModel @AssistedInject constructor(
     }
 
     private companion object {
-        const val DEFAULT_ASSET_NAME = "Nova E2E File"
+        const val DEFAULT_ASSET_NAME = "Nova E²E File"
         const val CURRENT_TIME_REFRESH_WINDOW_IN_MILLIS: Long = 60_000
         const val REMOTE_PAGE_SIZE = 20
     }

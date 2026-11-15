@@ -95,7 +95,7 @@
     <string name="content_description_leave_the_conversation">Unterhaltung verlassen</string>
     <string name="content_description_delete_the_conversation">Unterhaltung löschen</string>
     <string name="content_description_conversation_phone_icon">Audioanruf starten</string>
-    <string name="content_description_welcome_wire_logo">Nova E2E</string>
+    <string name="content_description_welcome_wire_logo">Nova E²E</string>
     <string name="content_description_conversation_enable_rich_text_mode">Formatierungsoptionen öffnen</string>
     <string name="content_description_conversation_enable_drawing_mode">Skizze zum Zeichnen oder Schreiben öffnen</string>
     <string name="content_description_conversation_rich_text_header">Überschrift benutzen</string>
@@ -240,7 +240,7 @@
     <string name="content_description_enterprise_login_email_field">Geben Sie Ihre E-Mail-Adresse oder Ihren SSO-Code ein</string>
     <string name="content_description_backend_config_camera_button">QR Code scannen</string>
     <string name="content_description_login_password_field">Geben Sie Ihr Passwort ein</string>
-    <string name="content_description_login_sso_code_field">Geben Sie Ihren SSO-Code oder Nova E2E E-Mail-Adresse ein</string>
+    <string name="content_description_login_sso_code_field">Geben Sie Ihren SSO-Code oder Nova E²E E-Mail-Adresse ein</string>
     <string name="content_description_whats_new_welcome_item">Willkommen bei der Android-App, Link zur Support-Seite</string>
     <string name="content_description_whats_new_all_releases_item">Alle Android Release Notizen, Link zur Release-Übersicht</string>
     <string name="content_description_whats_new_release_item">%1$s, %2$s, verlinken zu dem Release-Details</string>
@@ -261,7 +261,7 @@
     <string name="about_app_screen_title">Über diese App</string>
     <string name="settings_privacy_policy_label">Datenschutzerklärung</string>
     <string name="settings_terms_of_use_label">Datenschutz und AGB</string>
-    <string name="settings_wire_website_label">Nova E2E-Webseite</string>
+    <string name="settings_wire_website_label">Nova E²E-Webseite</string>
     <string name="label_copyright">Urheberrecht</string>
     <string name="item_dependencies_title">Abhängigkeiten:</string>
     <string name="support_screen_title">Hilfe</string>
@@ -289,11 +289,11 @@
     <string name="welcome_footer_text">Möchten Sie mit Freunden und Ihrer Familie chatten?</string>
     <string name="welcome_footer_link">Erstellen Sie kostenlos ein privates Benutzerkonto</string>
     <string name="welcome_button_create_personal_account">Privates Benutzerkonto erstellen</string>
-    <string name="welcome_screen_carousel_item_message_1">Willkommen bei Nova E2E, der sichersten Kommunikationsplattform!</string>
+    <string name="welcome_screen_carousel_item_message_1">Willkommen bei Nova E²E, der sichersten Kommunikationsplattform!</string>
     <string name="welcome_screen_carousel_item_message_2">Absolutes Vertrauen, dass Ihre Informationen \u00A0sicher sind</string>
     <string name="welcome_screen_carousel_item_message_3">Verschlüsselte Telefon- &amp; Videokonferenzen mit bis\u00A0zu 50\u00A0Teilnehmern</string>
     <string name="welcome_screen_carousel_item_message_4">Sicherer Dateiaustausch mit Teams und\u00A0Kunden</string>
-    <string name="welcome_screen_carousel_item_message_5">Nova E2E wird unabhängig geprüft und ist ISO-, CCPA-, DSGVO- und SOX-konform</string>
+    <string name="welcome_screen_carousel_item_message_5">Nova E²E wird unabhängig geprüft und ist ISO-, CCPA-, DSGVO- und SOX-konform</string>
     <string name="welcome_button_create_team">Team erstellen</string>
     <string name="server_details_dialog_body">Backend-Name:\n%1$s\n\nBackend-URL:\n%2$s</string>
     <string name="server_details_dialog_body_with_proxy">Backend-Name:\n%1$s\n\nBackend-URL:\n%2$s\n\nProxy-URL:\n%3$s\n\nProxy-Authentifizierung:\n%4$s</string>
@@ -303,22 +303,22 @@
     <string name="welcome_migration_dialog_continue">Loslegen</string>
     <!-- API Versioning Dialogs -->
     <string name="api_versioning_client_update_required_title">Aktualisierung erforderlich</string>
-    <string name="api_versioning_client_update_required_message">Sie verpassen neue Funktionen. Laden Sie die neueste Version von Nova E2E herunter, um die App weiterhin mit diesem Benutzerkonto zu verwenden.</string>
+    <string name="api_versioning_client_update_required_message">Sie verpassen neue Funktionen. Laden Sie die neueste Version von Nova E²E herunter, um die App weiterhin mit diesem Benutzerkonto zu verwenden.</string>
     <string name="api_versioning_server_version_not_supported_title">Serverversion wird nicht unterstützt</string>
-    <string name="api_versioning_server_version_not_supported_message">Ihr Nova E2E-Server muss aktualisiert werden. Bitte informieren Sie Ihren Systemadministrator.</string>
+    <string name="api_versioning_server_version_not_supported_message">Ihr Nova E²E-Server muss aktualisiert werden. Bitte informieren Sie Ihren Systemadministrator.</string>
     <!-- Migration -->
-    <string name="migration_title">Einrichten von Nova E2E</string>
+    <string name="migration_title">Einrichten von Nova E²E</string>
     <string name="migration_message">Bitte warten Sie, während wir die App für Sie einrichten</string>
     <string name="migration_message_unknown">Bitte warten Sie, während wir die Daten für Sie migrieren</string>
     <string name="migration_accounts_message">Ihre Benutzerkonten werden migriert...</string>
     <string name="migration_messages_message">Ihre Nachrichten werden migriert...</string>
     <string name="migration_title_step">Schritt %1$d/%2$d</string>
     <string name="migration_title_almost_done">Fast fertig!</string>
-    <string name="migration_title_updated">Einrichten von Nova E2E</string>
-    <string name="migration_login_required">Bitte melden Sie sich an, um Ihre Nachrichten aus der alten Version von Nova E2E zu migrieren.</string>
-    <string name="migration_login_required_specific_account">Bitte melden Sie sich in Ihrem Benutzerkonto %s an, um Ihre Nachrichten aus der alten Version von Nova E2E zu migrieren.</string>
+    <string name="migration_title_updated">Einrichten von Nova E²E</string>
+    <string name="migration_login_required">Bitte melden Sie sich an, um Ihre Nachrichten aus der alten Version von Nova E²E zu migrieren.</string>
+    <string name="migration_login_required_specific_account">Bitte melden Sie sich in Ihrem Benutzerkonto %s an, um Ihre Nachrichten aus der alten Version von Nova E²E zu migrieren.</string>
     <string name="migration_login_required_specific_account_name">“%1$s (@%2$s)“</string>
-    <string name="migration_messages_failure">Aufgrund der Inkompatibilität mit der älteren Version von Nova E2E konnten nicht alle Nachrichten und Unterhaltungen migriert werden (Fehlercode: %s)</string>
+    <string name="migration_messages_failure">Aufgrund der Inkompatibilität mit der älteren Version von Nova E²E konnten nicht alle Nachrichten und Unterhaltungen migriert werden (Fehlercode: %s)</string>
     <string name="migration_cancel_title">Migration abbrechen</string>
     <string name="migration_cancel_message">Sind Sie sicher, dass Sie die App schließen und die laufende Migration abbrechen möchten?</string>
     <!-- Enterprise Login -->
@@ -331,7 +331,7 @@
     <string name="enterprise_login_error_invalid_user_identifier">Bitte eine gültige E-Mail-Adresse oder den SSO-Code eingeben</string>
     <string name="enterprise_login_create_account_label">Sie haben kein Benutzerkonto?</string>
     <string name="enterprise_login_create_account_text_button">Konto oder Team erstellen</string>
-    <string name="enterprise_login_on_prem_welcome_title">Willkommen bei Nova E2E Enterprise für %s!</string>
+    <string name="enterprise_login_on_prem_welcome_title">Willkommen bei Nova E²E Enterprise für %s!</string>
     <string name="enterprise_login_verification_code_title">Posteingang prüfen</string>
     <!-- Login -->
     <string name="login_title">Anmelden</string>
@@ -387,7 +387,7 @@
     <string name="second_factor_code_error">Ungültiger Code oder maximale Versuche überschritten. Bitte versuchen Sie es erneut oder fordern Sie einen anderen Code an</string>
     <!-- Remove Device -->
     <string name="remove_device_title">Bitte ein Gerät entfernen</string>
-    <string name="remove_device_message">Entfernen Sie eines Ihrer anderen Geräte, um Nova E2E
+    <string name="remove_device_message">Entfernen Sie eines Ihrer anderen Geräte, um Nova E²E
         hier zu nutzen.
     </string>
     <string name="remove_device_label">IHRE GERÄTE</string>
@@ -411,7 +411,7 @@
     <string name="e2ei_certificat_status_not_activated">Nicht aktiviert</string>
     <!-- Register Device -->
     <string name="register_device_title">Dieses Gerät hinzufügen</string>
-    <string name="register_device_text">Geben Sie Ihr Passwort ein, um Nova E2E auf diesem Gerät zu verwenden.</string>
+    <string name="register_device_text">Geben Sie Ihr Passwort ein, um Nova E²E auf diesem Gerät zu verwenden.</string>
     <!-- Delete Message -->
     <string name="delete_message_dialog_title">Nachricht löschen?</string>
     <string name="delete_message_dialog_message">Wenn Sie die Nachricht für sich selbst löschen, ist sie noch für andere Teilnehmer sichtbar.\n\nWenn Sie sie für alle löschen, wird die Nachricht für alle Teilnehmer entfernt.\n\nEine gelöschte Nachricht kann nicht wiederhergestellt werden.</string>
@@ -428,7 +428,7 @@
     <string name="label_quote_original_message_is_a_picture">Bild</string>
     <string name="label_quote_original_message_date">Ursprüngliche Nachricht vom %s</string>
     <!-- Create Account -->
-    <string name="create_account_selector_title">Wie werden Sie Nova E2E verwenden?</string>
+    <string name="create_account_selector_title">Wie werden Sie Nova E²E verwenden?</string>
     <string name="create_account_selector_team_title">Für die Zusammenarbeit</string>
     <string name="create_account_selector_team_subtitle">Arbeiten Sie sicher mit Ihrem Team.</string>
     <string name="create_account_selector_team_highlight_one">Kommunizieren Sie mit Ihren Kollegen und teilen Sie Dokumente über eine einzige App</string>
@@ -445,7 +445,7 @@
     <string name="create_personal_account_summary_text">Sie haben Ihr persönliches Benutzerkonto erstellt. Kommunizieren Sie sicher – wo immer Sie sind!</string>
     <string name="create_team_title">Team erstellen</string>
     <string name="create_team_summary_title">Team erstellt</string>
-    <string name="create_team_content_title">Nova E2E for Free</string>
+    <string name="create_team_content_title">Nova E²E for Free</string>
     <string name="create_team_text">Messaging für kleine Organisationen oder Einzelunternehmen.\n</string>
     <string name="create_team_learn_more">Erfahren Sie mehr über Abos und Preise</string>
     <string name="create_team_email_text">Geben Sie Ihre E-Mail-Adresse ein, um Ihr Team zu erstellen:</string>
@@ -490,7 +490,7 @@
     <string name="create_account_username_placeholder">max.müller</string>
     <string name="create_account_username_label">BENUTZERNAME</string>
     <string name="create_account_set_username_title">Benutzernamen festlegen</string>
-    <string name="create_account_username_text">Geben Sie Ihren Benutzernamen ein. Andere können Sie so leichter in Nova E2E finden und sich mit Ihnen verbinden.</string>
+    <string name="create_account_username_text">Geben Sie Ihren Benutzernamen ein. Andere können Sie so leichter in Nova E²E finden und sich mit Ihnen verbinden.</string>
     <string name="create_account_username_taken_error">Dieser Benutzername ist bereits vergeben. Bitte wählen Sie einen anderen.</string>
     <string name="create_account_username_description">Mindestens 2 Zeichen, a-z, 0-9, “_”, “-” und “.”</string>
     <!-- Conversations -->
@@ -600,7 +600,7 @@
     <string name="conversation_options_self_deleting_messages_shared_drive_description">Die Funktion ist für Unterhaltungen mit Geteiltes Drive nicht verfügbar.</string>
     <string name="conversation_options_guests_label">Gäste</string>
     <string name="conversation_details_guest_description">Wenn diese Option aktiviert ist, können Personen außerhalb des Teams an dieser Unterhaltung teilnehmen</string>
-    <string name="conversation_options_guest_description">Aktivieren Sie diese Option, um die Unterhaltung für Personen außerhalb Ihres Teams zu öffnen – auch wenn diese Nova E2E nicht nutzen.</string>
+    <string name="conversation_options_guest_description">Aktivieren Sie diese Option, um die Unterhaltung für Personen außerhalb Ihres Teams zu öffnen – auch wenn diese Nova E²E nicht nutzen.</string>
     <string name="conversation_options_guest_not_editable_description">Sie können die Gast-Option in dieser Unterhaltung nicht deaktivieren, da sie von jemandem aus einem anderen Team erstellt wurde.</string>
     <string name="conversation_options_services_label">Apps</string>
     <string name="conversation_details_apps_description">Wenn diese Option aktiviert ist, öffnen Sie die Unterhaltung für Apps.</string>
@@ -632,10 +632,10 @@
     <string name="delete_conversation_locally_conversation_dialog_description">Sie können dann nicht mehr auf die Unterhaltung und ihren Inhalt zugreifen. Es gibt keine Möglichkeit, sie wiederherzustellen.</string>
     <string name="delete_conversation_locally_delete_for_me_label">Für mich löschen</string>
     <!-- Import/Export External Media -->
-    <string name="import_media_content_title">Mit Nova E2E teilen</string>
+    <string name="import_media_content_title">Mit Nova E²E teilen</string>
     <string name="import_media_searchbar_title">Nach Unterhaltung suchen</string>
     <string name="import_media_send_button_title">Senden</string>
-    <string name="export_media_subject_title">Teilen von Medien aus Nova E2E</string>
+    <string name="export_media_subject_title">Teilen von Medien aus Nova E²E</string>
     <!--Read receipts -->
     <string name="conversation_options_read_receipt_label">Lesebestätigungen</string>
     <string name="conversation_options_read_receipt_description">Wenn diese Option aktiviert ist, können Sender sehen, wenn ihre Nachrichten gelesen werden.</string>
@@ -820,7 +820,7 @@
     <string name="label_system_message_conversation_protocol_changed_proteus">Migration des Verschlüsselungsprotokolls wurde abgebrochen.</string>
     <string name="label_system_message_conversation_protocol_changed_during_a_call">Aufgrund der Umstellung auf MLS haben Sie möglicherweise Probleme mit Ihrem aktuellen Anruf. Wenn das der Fall ist, legen Sie auf und rufen Sie erneut an.</string>
     <string name="label_system_message_conversation_protocol_changed_mixed">Die Migration des Verschlüsselungsprotokolls wurde gestartet. Stellen Sie sicher, dass alle Ihre Geräte aktualisiert werden.</string>
-    <string name="label_system_message_conversation_protocol_changed_mls">Diese Unterhaltung verwendet jetzt das neue Protokoll namens Messaging-Layer-Security (MLS). Um eine reibungslose Kommunikation zu gewährleisten, verwenden Sie immer die neueste Nova E2E-Version auf Ihren Geräten.</string>
+    <string name="label_system_message_conversation_protocol_changed_mls">Diese Unterhaltung verwendet jetzt das neue Protokoll namens Messaging-Layer-Security (MLS). Um eine reibungslose Kommunikation zu gewährleisten, verwenden Sie immer die neueste Nova E²E-Version auf Ihren Geräten.</string>
     <string name="label_system_message_receipt_mode_on">ein</string>
     <string name="label_system_message_receipt_mode_off">aus</string>
     <string name="label_system_message_conversation_started_by_self">**Sie** haben die Unterhaltung begonnen</string>
@@ -850,8 +850,8 @@
     <string name="label_system_message_conversation_degraded_proteus">Diese Unterhaltung ist nicht mehr überprüft, da mindestens ein Teilnehmer ein neues Gerät verwendet oder ein ungültiges Zertifikat hat.</string>
     <string name="label_system_message_conversation_verified_mls">Alle Geräte sind überprüft (Ende-zu-Ende-Identität)</string>
     <string name="label_system_message_conversation_verified_proteus">Alle Fingerabdrücke sind überprüft (Proteus)</string>
-    <string name="label_system_message_conversation_started_sensitive_information_header">**Kommunikation in Nova E2E ist immer Ende-zu-Ende-verschlüsselt.**</string>
-    <string name="label_system_message_conversation_started_sensitive_information_header_with_shared_drive_on">**Kommunikation in Nova E2E ist immer sicher.**</string>
+    <string name="label_system_message_conversation_started_sensitive_information_header">**Kommunikation in Nova E²E ist immer Ende-zu-Ende-verschlüsselt.**</string>
+    <string name="label_system_message_conversation_started_sensitive_information_header_with_shared_drive_on">**Kommunikation in Nova E²E ist immer sicher.**</string>
     <string name="label_system_message_conversation_started_sensitive_information_message">Alles, was Sie in dieser Unterhaltung senden und empfangen, ist nur für Sie und andere Teilnehmer zugänglich.</string>
     <string name="label_system_message_conversation_started_sensitive_information_message_with_shared_drive_on">Nachrichten und Anrufe sind immer Ende-zu-Ende verschlüsselt, während Dateien und Ordner bei der Übertragung gesichert und im Ruhezustand verschlüsselt werden. </string>
     <string name="label_system_message_conversation_started_sensitive_information_footer">Bitte seien Sie dennoch vorsichtig, mit wem Sie vertrauliche Informationen teilen.</string>
@@ -1105,8 +1105,8 @@
     <string name="calling_feature_unavailable_team_admin_message_alert">Ihr Team nutzt derzeit das kostenlose Basis-Abo. Upgraden Sie auf Enterprise für den Zugriff auf weitere Funktionen wie das Starten von Telefonkonferenzen.</string>
     <string name="calling_feature_unavailable_team_admin_message_link_alert">Erfahren Sie mehr über Wires Preise</string>
     <string name="calling_feature_unavailable_team_admin_upgrade_action_alert">Jetzt upgraden</string>
-    <string name="calling_feature_enabled_title_alert">Nova E2E Enterprise</string>
-    <string name="calling_feature_enabled_message_alert">Ihr Team nutzt jetzt Nova E2E Enterprise. Dadurch haben Sie Zugriff auf Funktionen wie beispielsweise Telefonkonferenzen. </string>
+    <string name="calling_feature_enabled_title_alert">Nova E²E Enterprise</string>
+    <string name="calling_feature_enabled_message_alert">Ihr Team nutzt jetzt Nova E²E Enterprise. Dadurch haben Sie Zugriff auf Funktionen wie beispielsweise Telefonkonferenzen. </string>
     <string name="calling_feature_enabled_message_link_alert">Erfahren Sie mehr über das Enterprise-Abo</string>
     <string name="calling_screen_connecting_until_call_established">Verbinden…</string>
     <string name="calling_confirm_start_call_title_dialog">Anruf starten</string>
@@ -1144,9 +1144,9 @@
     <string name="connection_label_accepting_request_description">Wenn Sie die Anfrage annehmen, wird die Person als Kontakt hinzugefügt und Sie können direkt miteinander kommunizieren.</string>
     <string name="connection_label_send_unverified_warning">Verschaffen Sie sich Gewissheit über die Identität von %s, bevor Sie den Kontakt hinzufügen.</string>
     <string name="connection_label_received_unverified_warning">Bitte überprüfen Sie die Identität der Person, bevor Sie die Kontaktanfrage annehmen.</string>
-    <string name="connection_label_unverified_support_disclaimer">Das Support-Team von Nova E2E wird Sie niemals über die App kontaktieren.</string>
-    <string name="connection_label_user_not_found_warning_title">Nova E2E kann diese Person nicht finden</string>
-    <string name="connection_label_user_not_found_warning_description">Entweder fehlt die Berechtigung für dieses Benutzerkonto oder die Person nutzt Nova E2E nicht.</string>
+    <string name="connection_label_unverified_support_disclaimer">Das Support-Team von Nova E²E wird Sie niemals über die App kontaktieren.</string>
+    <string name="connection_label_user_not_found_warning_title">Nova E²E kann diese Person nicht finden</string>
+    <string name="connection_label_user_not_found_warning_description">Entweder fehlt die Berechtigung für dieses Benutzerkonto oder die Person nutzt Nova E²E nicht.</string>
     <!-- Gallery -->
     <string name="media_gallery_default_title_name">Mediengalerie</string>
     <string name="media_gallery_on_image_downloaded">Im Download-Ordner gespeichert</string>
@@ -1197,7 +1197,7 @@
     <string name="block_user_dialog_title">Benutzer blockieren?</string>
     <string name="block_user_dialog_body">%1$s wird Sie nicht kontaktieren oder zu Gruppenunterhaltungen hinzufügen können und wird darüber nicht informiert.</string>
     <string name="block_user_dialog_confirm_button">Blockieren</string>
-    <string name="other_user_devices_description">Nova E2E gibt jedem Gerät einen einzigartigen Fingerabdruck. Vergleichen Sie diese mit %1$s und überprüfen Sie Ihre Unterhaltung.</string>
+    <string name="other_user_devices_description">Nova E²E gibt jedem Gerät einen einzigartigen Fingerabdruck. Vergleichen Sie diese mit %1$s und überprüfen Sie Ihre Unterhaltung.</string>
     <!--Settings -->
     <string name="settings_general_label">Allgemein</string>
     <string name="settings_account_settings_label">Kontoeinstellungen</string>
@@ -1230,7 +1230,7 @@
     <string name="settings_myaccount_reset_password">Passwort zurücksetzen</string>
     <!--Settings, My Account > Display name -->
     <string name="settings_myaccount_display_name_title">Ihr Profilname</string>
-    <string name="settings_myaccount_display_name_description">Ihr Profilname wird in Unterhaltungen, Anrufen und bei der Benutzersuche angezeigt. Er ist in Nova E2E nicht eindeutig.</string>
+    <string name="settings_myaccount_display_name_description">Ihr Profilname wird in Unterhaltungen, Anrufen und bei der Benutzersuche angezeigt. Er ist in Nova E²E nicht eindeutig.</string>
     <string name="settings_myaccount_display_name_error">Bitte geben Sie Ihren Profilnamen ein</string>
     <string name="settings_myaccount_display_name_exceeded_limit_error">Mindestens ein und höchstens 128 Zeichen</string>
     <string name="settings_myaccount_display_name_updated">Ihr Profilname wurde geändert</string>
@@ -1247,13 +1247,13 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="settings_link_previews">Link-Vorschau</string>
     <string name="settings_link_previews_description">Wenn diese Option aktiviert ist, erstellen Sie eine Link-Vorschau, wenn Sie eine URL in einer Unterhaltung teilen. Sie erhalten auch Vorschauen, die von anderen gesendet werden, wenn sie diese Funktion aktiviert haben.</string>
     <string name="settings_censor_screenshots">Aufnahme von Screenshots verhindern</string>
-    <string name="settings_censor_screenshots_description">Wenn diese Option aktiviert ist, werden Ihre Screenshots oder Bildschirmaufnahmen in Nova E2E ohne Inhalt schwarz dargestellt.</string>
+    <string name="settings_censor_screenshots_description">Wenn diese Option aktiviert ist, werden Ihre Screenshots oder Bildschirmaufnahmen in Nova E²E ohne Inhalt schwarz dargestellt.</string>
     <string name="settings_censor_screenshots_enforced_by_team_description">Dies wird durch die Team-Einstellung für selbstlöschende Nachrichten erzwungen und kann nicht geändert werden.\nDer Nachrichteninhalt ist auf Bildschirmfoto oder -aufzeichnung nicht sichtbar.</string>
     <string name="settings_show_typing_indicator_title">Eingabeanzeige</string>
     <string name="settings_show_typing_indicator_description">Wenn diese Option aktiviert ist, sehen Sie, wenn andere Personen eine Nachricht schreiben, und andere sehen, wenn Sie tippen. Gilt für alle Unterhaltungen auf diesem Gerät.</string>
     <string name="settings_app_lock_title">Mit Kennwort sperren</string>
     <string name="settings_send_anonymous_usage_data_title">Anonyme Nutzungsdaten senden</string>
-    <string name="settings_send_anonymous_usage_data_description">Helfen Sie mit, die App zu verbessern, indem Sie Nutzungsdaten mit Nova E2E teilen. Die Daten sind anonym und enthalten keine Inhalte Ihrer Kommunikation (wie Nachrichten, Dateien, Standort oder Anrufe).</string>
+    <string name="settings_send_anonymous_usage_data_description">Helfen Sie mit, die App zu verbessern, indem Sie Nutzungsdaten mit Nova E²E teilen. Die Daten sind anonym und enthalten keine Inhalte Ihrer Kommunikation (wie Nachrichten, Dateien, Standort oder Anrufe).</string>
     <!--Privacy Settings, App lock -->
     <string name="settings_set_lock_screen_title">Kennwort der App-Sperre festlegen</string>
     <string name="settings_set_lock_screen_description">Die App wird nach %1$s der Inaktivität gesperrt. Um die App zu entsperren, müssen Sie dieses Kennwort eingeben oder die biometrische Authentifizierung verwenden.\n\n Bitte merken Sie sich unbedingt das Kennwort, da es keine Möglichkeit gibt, es wiederherzustellen.</string>
@@ -1269,10 +1269,10 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="password_validation_digit">Eine Ziffer</string>
     <string name="password_validation_special_character">Ein Sonderzeichen</string>
     <string name="turn_app_lock_off_dialog_title">App-Sperre ausschalten?</string>
-    <string name="turn_app_lock_off_dialog_description">Sie müssen Nova E2E nicht mehr mit Ihrem Kennwort oder der biometrischen Authentifizierung entsperren.</string>
+    <string name="turn_app_lock_off_dialog_description">Sie müssen Nova E²E nicht mehr mit Ihrem Kennwort oder der biometrischen Authentifizierung entsperren.</string>
     <string name="label_turn_off">Ausschalten</string>
-    <string name="team_app_lock_enabled">Die App-Sperre ist jetzt verbindlich. Nova E2E wird nach einer bestimmten Zeit der Inaktivität gesperrt. Um die App zu entsperren, müssen Sie ein Kennwort eingeben oder eine biometrische Authentifizierung verwenden.</string>
-    <string name="team_app_lock_disabled">Die App-Sperre ist nicht mehr verbindlich. Nova E2E wird nicht mehr nach einer bestimmten Zeit der Inaktivität gesperrt.</string>
+    <string name="team_app_lock_enabled">Die App-Sperre ist jetzt verbindlich. Nova E²E wird nach einer bestimmten Zeit der Inaktivität gesperrt. Um die App zu entsperren, müssen Sie ein Kennwort eingeben oder eine biometrische Authentifizierung verwenden.</string>
+    <string name="team_app_lock_disabled">Die App-Sperre ist nicht mehr verbindlich. Nova E²E wird nicht mehr nach einer bestimmten Zeit der Inaktivität gesperrt.</string>
     <string name="settings_forgot_lock_screen_title">Kennwort der App-Sperre vergessen?</string>
     <string name="settings_forgot_lock_screen_description">Sie können auf die auf diesem Gerät gespeicherten Daten kann nur mit Ihrem Kennwort zugreifen.</string>
     <string name="settings_forgot_lock_screen_warning">Wenn Sie Ihr Kennwort vergessen haben, können Sie sich abmelden und beim nächsten Anmelden ein neues festlegen. Ihre Daten bleiben auf diesem Gerät gespeichert, sofern Sie sie nicht löschen.</string>
@@ -1359,7 +1359,7 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="backup_dialog_create_backup_title">Backup erstellen</string>
     <string name="backup_dialog_create_backup_subtitle">Unterhaltungen werden gespeichert...</string>
     <string name="backup_dialog_create_error_title">Ein Fehler ist aufgetreten</string>
-    <string name="backup_dialog_create_error_subtitle">Sicherung konnte nicht erstellt werden. Bitte versuchen Sie es erneut oder kontaktieren Sie den Nova E2E Support.</string>
+    <string name="backup_dialog_create_error_subtitle">Sicherung konnte nicht erstellt werden. Bitte versuchen Sie es erneut oder kontaktieren Sie den Nova E²E Support.</string>
     <string name="backup_label_conversation_successfully_saved">Unterhaltungen erfolgreich gespeichert</string>
     <string name="backup_label_saving_conversations">Unterhaltungen sichern</string>
     <string name="backup_label_wrong_password">Falsches Passwort</string>
@@ -1379,11 +1379,11 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="backup_dialog_create_backup_save">Datei speichern</string>
     <string name="backup_dialog_create_backup_share">Datei teilen</string>
     <string name="backup_dialog_restore_incompatible_version_error_title">Inkompatibles Backup</string>
-    <string name="backup_dialog_restore_incompatible_version_error_message">Diese Backup-Datei wurde von einer anderen Version von Nova E2E erstellt und kann deshalb nicht wiederhergestellt werden.</string>
+    <string name="backup_dialog_restore_incompatible_version_error_message">Diese Backup-Datei wurde von einer anderen Version von Nova E²E erstellt und kann deshalb nicht wiederhergestellt werden.</string>
     <string name="backup_dialog_restore_wrong_user_error_title">Falsche Backup-Datei</string>
     <string name="backup_dialog_restore_wrong_user_error_message">Der Gesprächsverlauf eines anderen Kontos kann nicht wiederhergestellt werden.</string>
     <string name="backup_dialog_restore_general_error_title">Es ist ein Fehler aufgetreten</string>
-    <string name="backup_dialog_restore_general_error_message">Ihr Gesprächsverlauf konnte nicht wiederhergestellt werden. Bitte versuchen Sie es erneut oder kontaktieren Sie Nova E2E Support.</string>
+    <string name="backup_dialog_restore_general_error_message">Ihr Gesprächsverlauf konnte nicht wiederhergestellt werden. Bitte versuchen Sie es erneut oder kontaktieren Sie Nova E²E Support.</string>
     <string name="conversation_content_deleted">Gesprächsverlauf gelöscht</string>
     <string name="conversation_content_delete_failure">Gesprächsverlauf konnte nicht gelöscht werden</string>
     <string name="group_label">Gruppe</string>
@@ -1391,7 +1391,7 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="proxy_credential_description">Dieses Backend ist für die Verwendung des folgenden Proxy-Servers konfiguriert: %1$s</string>
     <string name="label_proxy_credentials">PROXY-ZUGANGSDATEN</string>
     <string name="label_proxy_password">PROXY-PASSWORT</string>
-    <string name="label_wire_credentials">NOVA E2E-ZUGANGSDATEN</string>
+    <string name="label_wire_credentials">NOVA E²E-ZUGANGSDATEN</string>
     <string name="dialog_clear_content_title">Verlauf löschen?</string>
     <string name="dialog_clear_content_option">Verlauf löschen</string>
     <string name="dialog_clear_content_text">Der Gesprächsverlauf wird auf all Ihren Geräten gelöscht. Sie bleiben in der %1$s und haben Zugriff auf alle neuen Aktivitäten</string>
@@ -1408,7 +1408,7 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="bullet_finger_point">👉</string>
     <!-- Update App dialog -->
     <string name="update_app_dialog_title">Aktualisierung erforderlich</string>
-    <string name="update_app_dialog_body">Sie verpassen neue Funktionen. Laden Sie die neueste Version von Nova E2E herunter, um die App weiterhin mit diesem Benutzerkonto zu verwenden.</string>
+    <string name="update_app_dialog_body">Sie verpassen neue Funktionen. Laden Sie die neueste Version von Nova E²E herunter, um die App weiterhin mit diesem Benutzerkonto zu verwenden.</string>
     <string name="update_app_dialog_button">Aktualisieren</string>
     <string name="cancel_login_button_label">Abbrechen</string>
     <string name="cancel_login_dialog_description">Wenn Sie jetzt abbrechen, werden Sie abgemeldet.</string>
@@ -1416,7 +1416,7 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <!-- Restart App dialog -->
     <!-- Analytics Usage dialog -->
     <string name="analytics_usage_dialog_title">Einwilligung zum Teilen von Nutzungsdaten</string>
-    <string name="analytics_usage_dialog_text">Helfen Sie mit, Nova E2E zu verbessern, indem Sie Ihre Nutzungsdaten über eine pseudonyme ID mit uns teilen. Die Daten werden weder mit Ihren persönlichen Informationen verknüpft noch an Dritte außer der Nova E2E Gruppe weitergegeben. Sie beinhalten zum Beispiel, wann Sie eine Funktion nutzen, Ihre App-Version, den Gerätetyp oder Ihr Betriebssystem. Diese Daten werden spätestens nach 365 Tagen gelöscht.\n\nWeitere Einzelheiten finden Sie in unserer Datenschutzerklärung. Sie können Ihre Zustimmung jederzeit widerrufen.</string>
+    <string name="analytics_usage_dialog_text">Helfen Sie mit, Nova E²E zu verbessern, indem Sie Ihre Nutzungsdaten über eine pseudonyme ID mit uns teilen. Die Daten werden weder mit Ihren persönlichen Informationen verknüpft noch an Dritte außer der Nova E²E Gruppe weitergegeben. Sie beinhalten zum Beispiel, wann Sie eine Funktion nutzen, Ihre App-Version, den Gerätetyp oder Ihr Betriebssystem. Diese Daten werden spätestens nach 365 Tagen gelöscht.\n\nWeitere Einzelheiten finden Sie in unserer Datenschutzerklärung. Sie können Ihre Zustimmung jederzeit widerrufen.</string>
     <string name="analytics_usage_dialog_button_agree">Zustimmen</string>
     <string name="analytics_usage_dialog_button_decline">Ablehnen</string>
     <string name="analytics_usage_dialog_button_privacy_policy">Datenschutzerklärung</string>
@@ -1425,8 +1425,8 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="label_manual_migration_title">Migration von Version 3.82.38</string>
     <string name="start_manual_migration">Starten</string>
     <string name="file_sharing_restricted_description_by_team">Sie können diese Datei nicht teilen, da diese Funktion deaktiviert ist.</string>
-    <string name="file_sharing_restricted_description_no_users">Sie müssen sich bei Nova E2E anmelden, bevor Sie etwas freigeben können</string>
-    <string name="file_sharing_restricted_button_text_no_users">Nova E2E öffnen</string>
+    <string name="file_sharing_restricted_description_no_users">Sie müssen sich bei Nova E²E anmelden, bevor Sie etwas freigeben können</string>
+    <string name="file_sharing_restricted_button_text_no_users">Nova E²E öffnen</string>
     <!-- join conversation dialog -->
     <string name="join_conversation_dialog_title">Unterhaltung beitreten?</string>
     <string name="join_conversation_dialog_message">Sie wurden zu dieser Unterhaltung eingeladen.\n\n%1$s</string>
@@ -1448,7 +1448,7 @@ Bei Gruppenunterhaltungen kann der Gruppen-Admin diese Einstellung überschreibe
     <string name="invalid_link_dialog_body">Link konnte nicht geöffnet werden</string>
     <!-- guest room link -->
     <string name="folder_label_guest_link">Gäste-Link</string>
-    <string name="guest_link_description">Laden Sie andere mit einem Link zu dieser Unterhaltung ein. Jeder kann mit dem Link an der Unterhaltung teilnehmen – auch ohne Nova E2E.</string>
+    <string name="guest_link_description">Laden Sie andere mit einem Link zu dieser Unterhaltung ein. Jeder kann mit dem Link an der Unterhaltung teilnehmen – auch ohne Nova E²E.</string>
     <string name="guest_link_button_create_link">Link erstellen</string>
     <string name="guest_link_button_copy_link">Link kopieren</string>
     <string name="guest_link_button_share_link">Link teilen</string>
@@ -1493,7 +1493,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="settings_myaccount_email_verification_email_sent">Wir haben Ihnen eine Bestätigungsmail an Ihre E-Mail-Adresse %1$s geschickt.\n\nIhre aktuelle E-Mail-Adresse wird erst geändert, wenn Ihre neue Adresse verifiziert ist. Überprüfen Sie Ihren Posteingang und folgen Sie den Anweisungen.</string>
     <string name="label_resend_verification_email">Bestätigungsmail erneut senden</string>
     <string name="settings_myaccount_email_generic_error">Ein Fehler ist aufgetreten, bitte erneut versuchen.</string>
-    <string name="settings_myaccount_handle_description">Ihr Benutzername hilft anderen, Sie in Nova E2E zu finden und sich mit Ihnen zu verbinden. Er ist einzigartig in Nova E2E.</string>
+    <string name="settings_myaccount_handle_description">Ihr Benutzername hilft anderen, Sie in Nova E²E zu finden und sich mit Ihnen zu verbinden. Er ist einzigartig in Nova E²E.</string>
     <string name="create_account_handle_title">Ihr Benutzername</string>
     <!-- Asset limits error messages -->
     <string name="title_video_could_not_be_sent">Video konnte nicht gesendet werden</string>
@@ -1604,13 +1604,13 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="settings_dependencies_label">Abhängigkeiten</string>
     <string name="settings_myaccount_logout">Benutzerkonto löschen</string>
     <string name="delete_acount_dialog_title">Benutzerkonto löschen</string>
-    <string name="delete_acount_dialog_text">Wenn Sie fortfahren, erhalten Sie eine E-Mail von Nova E2E. Folgen Sie dem Link, um Ihr Konto dauerhaft zu löschen.</string>
+    <string name="delete_acount_dialog_text">Wenn Sie fortfahren, erhalten Sie eine E-Mail von Nova E²E. Folgen Sie dem Link, um Ihr Konto dauerhaft zu löschen.</string>
     <string name="end_to_end_identity_required_dialog_title">Ende-zu-Ende-Identitätszertifikat</string>
-    <string name="end_to_end_identity_required_dialog_text">Ihr Team verwendet von heute an Ende-zu-Ende-Identität, um die Nutzung von Nova E2E sicherer und praktikabler zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
-    <string name="end_to_end_identity_required_dialog_text_no_snooze">Ihr Team verwendet jetzt Ende-zu-Ende-Identität, um die Nutzung von Nova E2E sicherer zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
+    <string name="end_to_end_identity_required_dialog_text">Ihr Team verwendet von heute an Ende-zu-Ende-Identität, um die Nutzung von Nova E²E sicherer und praktikabler zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
+    <string name="end_to_end_identity_required_dialog_text_no_snooze">Ihr Team verwendet jetzt Ende-zu-Ende-Identität, um die Nutzung von Nova E²E sicherer zu machen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um automatisch ein Zertifikat für dieses Gerät zu erhalten.</string>
     <string name="end_to_end_identity_required_dialog_positive_button">Zertifikat erhalten</string>
     <string name="end_to_end_identity_required_dialog_snooze_button">Später erinnern</string>
-    <string name="end_to_end_identity_snooze_dialog_text">Sie können das Zertifikat in Ihren Nova E2E Einstellungen in der/den nächsten %1$s erhalten.\nÖffnen Sie Geräte und wählen Sie Zertifikat erhalten für Ihr aktuelles Gerät. </string>
+    <string name="end_to_end_identity_snooze_dialog_text">Sie können das Zertifikat in Ihren Nova E²E Einstellungen in der/den nächsten %1$s erhalten.\nÖffnen Sie Geräte und wählen Sie Zertifikat erhalten für Ihr aktuelles Gerät. </string>
     <string name="end_to_end_identity_renew_dialog_title">Zertifikat aktualisieren</string>
     <string name="end_to_end_identity_renew_dialog_text">Das Ende-zu-Ende-Identitätszertifikat für dieses Gerät läuft bald ab. Um Ihre Kommunikation auf dem höchsten Sicherheitsniveau zu halten, aktualisieren Sie Ihr Zertifikat jetzt.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
     <string name="end_to_end_identity_renew_dialog_text_no_snooze">Das Ende-zu-Ende-Identitätszertifikat für dieses Gerät ist abgelaufen.\n\nGeben Sie im nächsten Schritt die Anmeldedaten Ihres Identity-Providers ein, um das Zertifikat automatisch zu aktualisieren.</string>
@@ -1637,7 +1637,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="record_audio_discard_dialog_text">Die Audionachricht wird gelöscht und Sie können sie nicht versenden.</string>
     <string name="record_audio_discard_dialog_discard_button">Verwerfen</string>
     <string name="record_audio_permission_denied_dialog_title">Mikrofon-Zugriff</string>
-    <string name="record_audio_permission_denied_dialog_text">Nova E2E benötigt die Berechtigung, Ihr Mikrofon zum Aufnehmen von Audionachrichten zu verwenden. Erlauben Sie den Zugriff in Ihren Geräteeinstellungen.</string>
+    <string name="record_audio_permission_denied_dialog_text">Nova E²E benötigt die Berechtigung, Ihr Mikrofon zum Aufnehmen von Audionachrichten zu verwenden. Erlauben Sie den Zugriff in Ihren Geräteeinstellungen.</string>
     <string name="record_audio_permission_denied_dialog_settings_button">Einstellungen</string>
     <string name="record_audio_max_file_size_reached_title">Aufnahme wurde beendet</string>
     <string name="record_audio_max_file_size_reached_text">Die Dateigröße für Audionachrichten ist auf %1$d MB begrenzt.</string>
@@ -1665,7 +1665,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="conversation_options_create_password_protected_guest_link_password_generated">Neues Passwort generiert</string>
     <!--    biometrics-->
     <string name="biometrics_prompt_dialog_title">Mit biometrischen Daten authentifizieren</string>
-    <string name="biometrics_prompt_dialog_subtitle">Um Nova E2E zu entsperren</string>
+    <string name="biometrics_prompt_dialog_subtitle">Um Nova E²E zu entsperren</string>
     <string name="biometrics_use_passcode_button">Kennwort verwenden</string>
     <string name="biometrics_app_unlock_too_many_attempts">Zu viele Versuche mit biometrischen Daten. Entsperren Sie stattdessen mit Kennwort.</string>
     <!--    e2ei-->
@@ -1712,19 +1712,19 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="sure_about_calling_in_degraded_dialog_title">Unterhaltung nicht mehr überprüft</string>
     <string name="sure_about_calling_in_degraded_dialog_body">Mindestens ein Teilnehmer hat begonnen, ein neues Gerät zu verwenden oder hat ein ungültiges Zertifikat.\n\nMöchten Sie trotzdem anrufen?</string>
     <string name="sure_about_calling_in_degraded_dialog_positiv_button">Trotzdem anrufen</string>
-    <string name="notifications_permission_dialog_description">Um die App in vollem Umfang nutzen, Nachrichten empfangen und Anrufe entgegennehmen zu können, erlauben Sie Nova E2E, Benachrichtigungen anzuzeigen.</string>
-    <string name="call_permission_dialog_description">Um einen Anruf zu tätigen, erlauben Sie Nova E2E den Zugriff auf Ihr Mikrofon in Ihren Geräteeinstellungen.</string>
-    <string name="record_video_permission_dialog_description">Um ein Video aufzunehmen, erlauben Sie Nova E2E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
-    <string name="take_picture_permission_dialog_description">Um ein Bild aufzunehmen, erlauben Sie Nova E2E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
-    <string name="open_gallery_permission_dialog_description">Um ein Bild zu senden, erlauben Sie Nova E2E den Zugriff auf Fotos in Ihren Geräteeinstellungen.</string>
-    <string name="attach_file_permission_dialog_description">Um eine Datei zu senden, erlauben Sie Nova E2E den Zugriff auf Ihre Dateien in den Geräteeinstellungen.</string>
-    <string name="save_permission_dialog_description">Um diese Datei zu speichern, erlauben Sie Nova E2E den Zugriff auf Ihren Download-Ordner in Ihren Geräteeinstellungen.</string>
-    <string name="save_backup_file_permission_dialog_description">Um diese Backup-Datei zu speichern, erlauben Sie Nova E2E den Zugriff auf Ihren Download-Ordner in Ihren Geräteeinstellungen.</string>
-    <string name="restore_backup_permission_dialog_description">Um Unterhaltungen wiederherzustellen, erlauben Sie Nova E2E Zugriff auf Ihre Dateien in Ihren Geräteeinstellungen.</string>
-    <string name="camera_permission_dialog_description">Um die Kamera einzuschalten, erlauben Sie Nova E2E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
+    <string name="notifications_permission_dialog_description">Um die App in vollem Umfang nutzen, Nachrichten empfangen und Anrufe entgegennehmen zu können, erlauben Sie Nova E²E, Benachrichtigungen anzuzeigen.</string>
+    <string name="call_permission_dialog_description">Um einen Anruf zu tätigen, erlauben Sie Nova E²E den Zugriff auf Ihr Mikrofon in Ihren Geräteeinstellungen.</string>
+    <string name="record_video_permission_dialog_description">Um ein Video aufzunehmen, erlauben Sie Nova E²E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
+    <string name="take_picture_permission_dialog_description">Um ein Bild aufzunehmen, erlauben Sie Nova E²E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
+    <string name="open_gallery_permission_dialog_description">Um ein Bild zu senden, erlauben Sie Nova E²E den Zugriff auf Fotos in Ihren Geräteeinstellungen.</string>
+    <string name="attach_file_permission_dialog_description">Um eine Datei zu senden, erlauben Sie Nova E²E den Zugriff auf Ihre Dateien in den Geräteeinstellungen.</string>
+    <string name="save_permission_dialog_description">Um diese Datei zu speichern, erlauben Sie Nova E²E den Zugriff auf Ihren Download-Ordner in Ihren Geräteeinstellungen.</string>
+    <string name="save_backup_file_permission_dialog_description">Um diese Backup-Datei zu speichern, erlauben Sie Nova E²E den Zugriff auf Ihren Download-Ordner in Ihren Geräteeinstellungen.</string>
+    <string name="restore_backup_permission_dialog_description">Um Unterhaltungen wiederherzustellen, erlauben Sie Nova E²E Zugriff auf Ihre Dateien in Ihren Geräteeinstellungen.</string>
+    <string name="camera_permission_dialog_description">Um die Kamera einzuschalten, erlauben Sie Nova E²E den Zugriff auf Ihre Kamera in Ihren Geräteeinstellungen.</string>
     <!-- Share Location -->
     <string name="location_attachment_share_title">Standort teilen</string>
-    <string name="location_app_permission_dialog_body">Erlauben Sie Nova E2E den Zugriff auf Ihren Gerätestandort, um Ihren Standort zu senden.</string>
+    <string name="location_app_permission_dialog_body">Erlauben Sie Nova E²E den Zugriff auf Ihren Gerätestandort, um Ihren Standort zu senden.</string>
     <string name="location_loading_label">Bitte warten…</string>
     <string name="location_could_not_be_shared">Standort konnte nicht geteilt werden</string>
     <string name="label_no_application_found_open_location">Keine App zum Öffnen des Standortes gefunden</string>
@@ -1746,7 +1746,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="debug_settings_screen_title">Einstellungen zur Fehlerbehebung</string>
     <!--    Personal to team migration screen-->
     <string name="personal_to_team_migration_step_label">Schritt %1$d von 4</string>
-    <string name="personal_to_team_migration_back_to_wire_button">Zurück zu Nova E2E</string>
+    <string name="personal_to_team_migration_back_to_wire_button">Zurück zu Nova E²E</string>
     <string name="personal_to_team_migration_back_button_label">Zurück</string>
     <string name="personal_to_team_migration_back_button_team_name_content_description">Zurück zur Team-Konto-Übersicht</string>
     <string name="personal_to_team_migration_back_button_confirmation_content_description">Zurück zur Ansicht Team-Name</string>
@@ -1790,8 +1790,8 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="personal_to_team_migration_error_title">Team nicht erstellt</string>
     <string name="personal_to_team_migration_error_title_already_in_team">Bereits Teil eines Teams</string>
     <string name="personal_to_team_migration_error_message_already_in_team">Sie haben ein Team mit dieser E-Mail-Adresse auf einem anderen Gerät erstellt oder sind einem Team beigetreten.</string>
-    <string name="personal_to_team_migration_error_message_slow_network">Nova E2E konnte die Erstellung Ihres Teams aufgrund einer langsamen Internetverbindung nicht abschließen.</string>
-    <string name="personal_to_team_migration_error_message_unknown_error">Nova E2E konnte die Erstellung Ihres Teams aufgrund eines unbekannten Fehlers nicht abschließen.</string>
+    <string name="personal_to_team_migration_error_message_slow_network">Nova E²E konnte die Erstellung Ihres Teams aufgrund einer langsamen Internetverbindung nicht abschließen.</string>
+    <string name="personal_to_team_migration_error_message_unknown_error">Nova E²E konnte die Erstellung Ihres Teams aufgrund eines unbekannten Fehlers nicht abschließen.</string>
     <string name="reaction_sender_self">Sie</string>
     <string name="emoji_picker_select_reaction">Reaktion auswählen</string>
     <string name="content_description_add_this_reaction">Reaktion hinzufügen</string>
@@ -1827,7 +1827,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <!--    channel not available dialog-->
     <string name="channel_not_available_dialog_title">Channels sind für Team-Mitglieder verfügbar.</string>
     <string name="channel_not_available_dialog_description">Erstellen Sie ein Team und arbeiten Sie kostenlos zusammen!</string>
-    <string name="channel_not_available_dialog_create_team_button">Nova E2E Team erstellen</string>
+    <string name="channel_not_available_dialog_create_team_button">Nova E²E Team erstellen</string>
     <string name="custimization_options_header_title">Optionen</string>
     <string name="drive_screen_search_hint">Dateien suchen</string>
     <string name="enable_wire_cell">Geteiltes Drive</string>

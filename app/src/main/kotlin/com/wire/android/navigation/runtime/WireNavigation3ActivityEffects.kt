@@ -134,7 +134,7 @@ internal fun buildWireNavigation3FeedbackIntent(context: Context): Intent {
             Intent.EXTRA_EMAIL,
             arrayOf("e2e@novaos.cloud") // Nova E2E: Feedback an eigene Adresse
         )
-        putExtra(Intent.EXTRA_SUBJECT, "Feedback - Nova E2E")
+        putExtra(Intent.EXTRA_SUBJECT, "Feedback - Nova E²E")
         putExtra(
             Intent.EXTRA_TEXT,
             EmailComposer.giveFeedbackEmailTemplate(
