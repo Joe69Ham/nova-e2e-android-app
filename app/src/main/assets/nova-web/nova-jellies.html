@@ -503,7 +503,8 @@ function startAsciiJellies(canvas                   , options                   
   } else {
     // NovaBackdrop.tsx (#auth) und AppLoader.tsx (#loader) – identische Optionen
     options = {fontSize: narrow ? 10 : 11, fps: narrow ? 16 : 18, opacity: 1, density: narrow ? 9 : 4.4, maxCount: narrow ? 3 : 6,
-      size: [0.13, 0.21], dots: true, swim: 38};
+      // Nova E2E (Joe, 15.11.2026): kein Gitter/Raster – Punktraster (dots) abgeschaltet, Web: dots: true
+      size: [0.13, 0.21], dots: false, swim: 38};
   }
   startAsciiJellies(canvas, options);
 })();
