@@ -19,7 +19,7 @@
 
 <resources>
 
-    <color name="background">#17181A</color>
+    <color name="background">#05070A</color>
     <color name="default_icon_color">#EDEFF0</color>
     <color name="emoji_picker_icon_color">#9FA1A7</color>
     <color name="emoji_picker_icon_color_selected">#EDEFF0</color>
