@@ -54,6 +54,18 @@ data class Shades(
 @Stable
 data class AccentSwatch(val light: Shades, val dark: Shades)
 object AccentSwatches {
+    // Nova E2E: Silber statt der Wire-Akzentfarben (wie die Web-App: Akzent #DFE4E9 auf Schwarz)
+    val Silver = AccentSwatch(
+        light = Shades(
+            Color(0xFFFFFFFF), Color(0xFFFAFBFC), Color(0xFFF5F7F9), Color(0xFFF0F3F5), Color(0xFFE8ECF0),
+            Color(0xFFDFE4E9), Color(0xFFB8C0C8), Color(0xFF8C959F), Color(0xFF2A2F36), Color(0xFF1A1D22)
+        ),
+        dark = Shades(
+            Color(0xFFFFFFFF), Color(0xFFFAFBFC), Color(0xFFF5F7F9), Color(0xFFF0F3F5), Color(0xFFE8ECF0),
+            Color(0xFFDFE4E9), Color(0xFFB8C0C8), Color(0xFF8C959F), Color(0xFF2A2F36), Color(0xFF1A1D22)
+        )
+    )
+
     val Blue = AccentSwatch(
         light = Shades(
             WireColorPalette.LightBlue50, WireColorPalette.LightBlue100, WireColorPalette.LightBlue200,
@@ -140,15 +152,9 @@ object AccentSwatches {
     )
 }
 
-private fun Accent.asSwatch(): AccentSwatch = when (this) {
-    Accent.Blue -> AccentSwatches.Blue
-    Accent.Green -> AccentSwatches.Green
-    Accent.Petrol -> AccentSwatches.Petrol
-    Accent.Purple -> AccentSwatches.Purple
-    Accent.Red -> AccentSwatches.Red
-    Accent.Amber -> AccentSwatches.Amber
-    Accent.Unknown -> AccentSwatches.Blue
-}
+// Nova E2E: alle Benutzer-Akzente werden silbern dargestellt
+@Suppress("UnusedReceiverParameter")
+private fun Accent.asSwatch(): AccentSwatch = AccentSwatches.Silver
 
 data class AccentRoleMap(
     // Base
