@@ -148,6 +148,34 @@ data class AboutThisAppRoute(
     }
 }
 
+/** Nova E²E: Unterseite „Open-Source-Lizenzen“ von „Über Nova E²E“ (Joe-Freigabe 15.11.2026). */
+@Serializable
+data class NovaOpenSourceLicensesRoute(
+    override val sessionId: WireSessionId,
+    override val entryId: WireNavEntryId = WireNavEntryId.random(),
+) : SessionRoute {
+    override val routeId: String
+        get() = ROUTE_ID
+
+    companion object {
+        const val ROUTE_ID = "app/nova_open_source_licenses_screen"
+    }
+}
+
+/** Nova E²E: vollständiger GPL-3.0-Lizenztext, offline aus res/raw/nova_gpl_3_0.txt. */
+@Serializable
+data class NovaGplLicenseTextRoute(
+    override val sessionId: WireSessionId,
+    override val entryId: WireNavEntryId = WireNavEntryId.random(),
+) : SessionRoute {
+    override val routeId: String
+        get() = ROUTE_ID
+
+    companion object {
+        const val ROUTE_ID = "app/nova_gpl_license_text_screen"
+    }
+}
+
 @Serializable
 data class MyAccountRoute(
     override val sessionId: WireSessionId,

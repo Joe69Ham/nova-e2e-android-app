@@ -2044,4 +2044,22 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_accent_champagne">Champagne</string>
     <string name="nova_accent_titanium">Titanium</string>
     <string name="nova_accent_graphite">Graphite</string>
+    <!-- Nova E²E: „Über Nova E²E“ + „Open-Source-Lizenzen“ (Joe-Freigabe 15.11.2026, Texte wie iOS) -->
+    <string name="nova_about_title">About Nova E²E</string>
+    <string name="nova_about_section_support">Support</string>
+    <string name="nova_about_support_website">Support website</string>
+    <string name="nova_about_contact_support">Contact support</string>
+    <string name="nova_about_section_nova">Nova E²E</string>
+    <string name="nova_about_terms_of_use">Terms of Use</string>
+    <string name="nova_about_privacy_policy">Privacy Policy</string>
+    <string name="nova_about_website">Nova E²E website</string>
+    <string name="nova_about_open_source_licenses">Open-source licenses</string>
+    <string name="nova_about_copyright" translatable="false">© 2026 AVEGANDO AI LABS LLC</string>
+    <string name="nova_about_support_email" translatable="false">e2e@novaos.cloud</string>
+    <string name="nova_licenses_nova_title" translatable="false">Nova E²E</string>
+    <string name="nova_licenses_wire_title" translatable="false">Wire</string>
+    <string name="nova_licenses_wire_text">Nova E²E is based on Wire, © Wire Swiss GmbH.</string>
+    <string name="nova_licenses_license_title">License</string>
+    <string name="nova_licenses_license_text">This program is free software. You can redistribute and modify it under the terms of the GNU General Public License, version 3 (GPL-3.0). It comes without any warranty.</string>
+    <string name="nova_licenses_gpl_text_entry">GPL-3.0 license text</string>
 </resources>

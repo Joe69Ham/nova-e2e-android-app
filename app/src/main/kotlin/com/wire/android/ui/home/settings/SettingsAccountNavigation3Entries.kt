@@ -33,6 +33,8 @@ import com.wire.android.ui.home.settings.account.email.verifyEmail.VerifyEmailRo
 import com.wire.android.ui.home.settings.account.email.verifyEmail.toViewModelArgs
 import com.wire.android.ui.home.settings.account.handle.ChangeHandleRouteScreen
 import com.wire.android.ui.settings.about.AboutThisAppRouteScreen
+import com.wire.android.ui.settings.about.NovaGplLicenseTextScreen
+import com.wire.android.ui.settings.about.NovaOpenSourceLicensesScreen
 import com.wire.navigation.WireBackStackMode
 import com.wire.navigation.WireNavResult
 import com.wire.navigation.WireNavResultRequestId
@@ -49,6 +51,24 @@ internal fun settingsAccountNavigation3Entries(
 ): WireEntryProviderInstaller = {
     wireEntry<AboutThisAppRoute> { route ->
         AboutThisAppNavigation3Entry(runtime, route, actions)
+    }
+    // Nova E²E: Unterseiten „Open-Source-Lizenzen“ und „GPL-3.0-Lizenztext“ von „Über Nova E²E“
+    wireEntry<NovaOpenSourceLicensesRoute> { route ->
+        NovaOpenSourceLicensesScreen(
+            onBackPressed = runtime.backOrExitAccount(actions),
+            onGplLicenseTextClicked = {
+                runtime.navigator.navigate(WireNavigationCommand(NovaGplLicenseTextRoute(route.sessionId)))
+            },
+            onLicensesClicked = {
+                runtime.navigator.navigate(WireNavigationCommand(LicensesSettingsRoute(route.sessionId)))
+            },
+            onDependenciesClicked = {
+                runtime.navigator.navigate(WireNavigationCommand(DependenciesSettingsRoute(route.sessionId)))
+            },
+        )
+    }
+    wireEntry<NovaGplLicenseTextRoute> {
+        NovaGplLicenseTextScreen(onBackPressed = runtime.backOrExitAccount(actions))
     }
     wireEntry<MyAccountRoute> { route ->
         MyAccountNavigation3Entry(runtime, route, actions)
@@ -87,9 +107,13 @@ private fun AboutThisAppNavigation3Entry(
                     SettingsItem.WireWebsite -> SettingsNavigation3Destination.WIRE_WEBSITE
                     SettingsItem.TermsOfUse -> SettingsNavigation3Destination.TERMS_OF_USE
                     SettingsItem.PrivacyPolicy -> SettingsNavigation3Destination.PRIVACY_POLICY
+                    SettingsItem.Support -> SettingsNavigation3Destination.SUPPORT // Nova E²E: Support-Webseite
                     else -> error("Unsupported About app item: $item")
                 }
             )
+        },
+        onOpenSourceLicensesClicked = {
+            runtime.navigator.navigate(WireNavigationCommand(NovaOpenSourceLicensesRoute(route.sessionId)))
         },
     )
 }

@@ -1893,4 +1893,18 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_accent_champagne">Champagner</string>
     <string name="nova_accent_titanium">Titan</string>
     <string name="nova_accent_graphite">Graphit</string>
+    <!-- Nova E²E: „Über Nova E²E“ + „Open-Source-Lizenzen“ (Joe-Freigabe 15.11.2026, Texte wie iOS) -->
+    <string name="nova_about_title">Über Nova E²E</string>
+    <string name="nova_about_section_support">Support</string>
+    <string name="nova_about_support_website">Support-Webseite</string>
+    <string name="nova_about_contact_support">Support kontaktieren</string>
+    <string name="nova_about_section_nova">Nova E²E</string>
+    <string name="nova_about_terms_of_use">Nutzungsbedingungen</string>
+    <string name="nova_about_privacy_policy">Datenschutzrichtlinie</string>
+    <string name="nova_about_website">Nova E²E-Webseite</string>
+    <string name="nova_about_open_source_licenses">Open-Source-Lizenzen</string>
+    <string name="nova_licenses_wire_text">Nova E²E basiert auf Wire, © Wire Swiss GmbH.</string>
+    <string name="nova_licenses_license_title">Lizenz</string>
+    <string name="nova_licenses_license_text">Dieses Programm ist freie Software. Du kannst es unter den Bedingungen der GNU General Public License, Version 3 (GPL-3.0), weitergeben und verändern. Es wird ohne jede Gewährleistung bereitgestellt.</string>
+    <string name="nova_licenses_gpl_text_entry">GPL-3.0-Lizenztext</string>
 </resources>

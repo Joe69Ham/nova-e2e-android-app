@@ -49,12 +49,23 @@ internal fun AboutThisAppRouteScreen(
     viewModel: AboutThisAppViewModel,
     onBackPressed: () -> Unit,
     onItemClicked: (SettingsItem.DirectionItem) -> Unit,
+    onOpenSourceLicensesClicked: () -> Unit = {},
 ) {
-    AboutThisAppContent(
-        state = viewModel.state,
-        onBackPressed = onBackPressed,
-        onItemClicked = onItemClicked,
-    )
+    // Nova E²E: neues Layout „Über Nova E²E“ (Joe, 15.11.2026); false = Wire-Layout unten (abgeschaltet, nicht gelöscht)
+    if (NovaAboutThisApp.USE_NOVA_ABOUT_LAYOUT) {
+        NovaAboutThisAppContent(
+            state = viewModel.state,
+            onBackPressed = onBackPressed,
+            onItemClicked = onItemClicked,
+            onOpenSourceLicensesClicked = onOpenSourceLicensesClicked,
+        )
+    } else {
+        AboutThisAppContent(
+            state = viewModel.state,
+            onBackPressed = onBackPressed,
+            onItemClicked = onItemClicked,
+        )
+    }
 }
 
 @Composable
