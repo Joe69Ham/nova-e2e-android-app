@@ -17,22 +17,13 @@
  */
 package com.wire.android.ui.authentication.login
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import com.wire.android.R
 import com.wire.android.ui.theme.WireTheme
-import com.wire.android.ui.theme.wireDarkColorScheme
 import com.wire.android.util.ui.PreviewMultipleThemes
 
 @Composable
@@ -43,18 +34,9 @@ fun WireAuthBackgroundLayout(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(color = MaterialTheme.wireDarkColorScheme.background), // splash is always dark
+            .background(color = NovaBackdropColor), // splash is always dark
     ) {
-        val image: Painter = painterResource(id = R.drawable.bg_waves)
-        Image(
-            painter = image,
-            contentDescription = null,
-            contentScale = ContentScale.FillWidth,
-            alignment = Alignment.BottomCenter,
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-        )
+        NovaJellyfishBackground()
         content()
     }
 }
