@@ -304,7 +304,7 @@ class DeepLinkProcessor @Inject constructor(
     }
 
     companion object {
-        const val DEEP_LINK_SCHEME = "wire"
+        const val DEEP_LINK_SCHEME = "nova-e2e" // Nova E2E: eigenes Schema statt wire://
         const val E2EI_DEEPLINK_HOST = "e2ei"
         const val E2EI_DEEPLINK_OAUTH_REDIRECT_PATH = "oauth2redirect"
         const val ACCESS_DEEPLINK_HOST = "access"

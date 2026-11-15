@@ -273,7 +273,7 @@ fun PreviewSelfQRCodeContent() {
             SelfQRCodeState(
                 userId = UserId("userId", "wire.com"),
                 handle = "userid",
-                userProfileLink = "wire://user/wire.com/aaaaaaa-222-3333-4444-55555555",
+                userProfileLink = "nova-e2e://user/e2e.novaos.cloud/aaaaaaa-222-3333-4444-55555555",
                 userAccountProfileLink = "https://account.wire.com/user-profile/?id=aaaaaaa-222-3333-4444-55555555@wire.com"
             ),
             { "".toUri() },

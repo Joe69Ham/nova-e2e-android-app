@@ -237,6 +237,6 @@ fun Context.openExternalCamera(): Boolean {
     }
 }
 
-private const val WIRE_ACCESS_DEEPLINK_BASE = "wire://access/"
+private const val WIRE_ACCESS_DEEPLINK_BASE = "nova-e2e://access/"
 private const val BACKEND_CONFIG_QUERY_PARAMETER = "config"
 private const val WIRE_ACCESS_DEEPLINK_PREFIX = "$WIRE_ACCESS_DEEPLINK_BASE?$BACKEND_CONFIG_QUERY_PARAMETER="

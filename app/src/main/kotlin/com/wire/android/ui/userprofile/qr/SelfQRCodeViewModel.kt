@@ -114,7 +114,7 @@ class SelfQRCodeViewModel @AssistedInject constructor(
     companion object {
         const val TEMP_SELF_QR_FILENAME = "temp_self_qr.jpg"
         const val BASE_USER_PROFILE_URL = "%s/user-profile/?id=%s"
-        const val DIRECT_BASE_USER_PROFILE_URL = "wire://user/%s/%s"
+        const val DIRECT_BASE_USER_PROFILE_URL = "nova-e2e://user/%s/%s"
         const val QR_QUALITY_COMPRESSION = 80
     }
 }

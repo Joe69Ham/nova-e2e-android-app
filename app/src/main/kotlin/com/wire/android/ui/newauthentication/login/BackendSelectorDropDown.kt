@@ -142,7 +142,7 @@ private fun InputTransformation.replaceSpaces(): InputTransformation =
 private fun openConfigUrl(context: Context, configUrl: String) {
     context.startActivity(
         Intent(context, WireActivity::class.java).apply {
-            data = Uri.parse("wire://access/?config=$configUrl")
+            data = Uri.parse("nova-e2e://access/?config=$configUrl")
         }
     )
 }

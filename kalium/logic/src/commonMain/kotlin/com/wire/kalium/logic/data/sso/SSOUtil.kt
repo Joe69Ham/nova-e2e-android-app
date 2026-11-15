@@ -20,9 +20,9 @@ package com.wire.kalium.logic.data.sso
 
 internal object SSOUtil {
     internal fun generateSuccessRedirect(serverConfigId: String) =
-        "wire://$SSO_LOGIN_HOST/$SUCCESS_PATH/?$QUERY_COOKIE=\$cookie&$QUERY_USER_ID=\$userid&$QUERY_SERVER_CONFIG=$serverConfigId"
+        "nova-e2e://$SSO_LOGIN_HOST/$SUCCESS_PATH/?$QUERY_COOKIE=\$cookie&$QUERY_USER_ID=\$userid&$QUERY_SERVER_CONFIG=$serverConfigId"
 
-    internal fun generateErrorRedirect() = "wire://$SSO_LOGIN_HOST/$ERROR_PATH/?$QUERY_ERROR=\$label"
+    internal fun generateErrorRedirect() = "nova-e2e://$SSO_LOGIN_HOST/$ERROR_PATH/?$QUERY_ERROR=\$label"
 
     private const val QUERY_USER_ID = "userId"
     private const val QUERY_COOKIE = "cookie"

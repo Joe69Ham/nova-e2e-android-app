@@ -122,39 +122,39 @@
 
                 <data
                     android:host="access"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="sso-login"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="incoming-call"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="conversation-join"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="migration-login"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="conversation"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="user"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="other-user-profile"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
 
                 <data
                     android:host="ongoing-call"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
             </intent-filter>
 
             <intent-filter>
@@ -237,7 +237,7 @@
                 <data
                     android:host="e2ei"
                     android:path="/oauth2redirect"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -248,7 +248,7 @@
                 <data
                     android:host="e2ei"
                     android:path="/logout"
-                    android:scheme="wire" />
+                    android:scheme="nova-e2e" />
             </intent-filter>
         </activity>
 
@@ -331,6 +331,23 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Nova E2E: Firebase nur als Weck-Push, keinerlei Datenerhebung -->
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_performance_collection_deactivated" android:value="true" />
+
+        <!-- Nova E2E: eingehende Anrufe über Android-Telecom (selbstverwalteter ConnectionService) -->
+        <service
+            android:name=".calling.telecom.NovaCallConnectionService"
+            android:exported="true"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
             </intent-filter>
         </service>
 
