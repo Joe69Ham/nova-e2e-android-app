@@ -20,6 +20,7 @@
 
 package com.wire.android.ui.newauthentication.login
 
+import com.wire.android.ui.nova.NovaBrand
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -155,14 +156,8 @@ private fun LoginContent(
                             )
                         }
                     } else {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(id = R.drawable.ic_wire_logo),
-                            tint = MaterialTheme.colorScheme.onBackground,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .padding(horizontal = dimensions().spacing32x)
-                                .size(dimensions().spacing120x)
-                        )
+                        // Nova E2E: Schild + Wortmarke wie in der Web-App
+                        NovaBrand(modifier = Modifier.padding(horizontal = dimensions().spacing32x))
                         NewAuthSubtitle(
                             title = when {
                                 isBackendConfigSetup -> stringResource(R.string.missing_backend_config_title)

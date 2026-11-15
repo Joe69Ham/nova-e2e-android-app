@@ -29,10 +29,9 @@ import com.wire.android.R
 @Composable
 fun Logo(modifier: Modifier = Modifier) {
     Image(
-        painter = painterResource(id = R.drawable.ic_wire_logo),
+        painter = painterResource(id = R.drawable.nova_schild_frei), // Nova E2E: Schild der Web-App, nicht eingefärbt
         contentDescription = null,
         contentScale = ContentScale.Fit,
-        modifier = modifier,
-        colorFilter = ColorFilter.tint(colorsScheme().onSurface)
+        modifier = modifier
     )
 }

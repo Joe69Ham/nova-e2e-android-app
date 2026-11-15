@@ -17,6 +17,8 @@
  */
 package com.wire.android.ui.home.appLock.unlock
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.appcompat.app.AppCompatActivity
@@ -89,8 +91,8 @@ private fun AppUnLockBackground() {
             modifier = Modifier
                 .padding(top = dimensions().spacing80x)
                 .align(Alignment.TopCenter),
-            imageVector = ImageVector.vectorResource(id = R.drawable.ic_wire_logo),
-            tint = MaterialTheme.colorScheme.onBackground,
+            painter = painterResource(id = R.drawable.nova_schild_frei), // Nova E2E: Schild der Web-App
+            tint = Color.Unspecified,
             contentDescription = stringResource(id = R.string.content_description_welcome_wire_logo)
         )
     }

@@ -20,6 +20,7 @@
 
 package com.wire.android.ui.authentication.welcome
 
+import com.wire.android.ui.nova.NovaBrand
 import android.content.res.TypedArray
 import androidx.annotation.ArrayRes
 import androidx.annotation.DrawableRes
@@ -167,11 +168,8 @@ private fun WelcomeContent(
                 return@Column
             }
 
-            Icon(
-                imageVector = ImageVector.vectorResource(id = R.drawable.ic_wire_logo),
-                tint = MaterialTheme.colorScheme.onBackground,
-                contentDescription = null
-            )
+            // Nova E2E: Schild + Wortmarke wie in der Web-App
+            NovaBrand()
 
             if (state.isOnPremises) {
                 ServerTitle(
