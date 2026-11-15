@@ -44,10 +44,10 @@ class WireNavigation3ActivityEffectsAndroidTest {
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         assertEquals(Intent.ACTION_SEND, emailIntent.action)
         assertArrayEquals(
-            arrayOf("wire-newandroid-feedback@wearezeta.zendesk.com"),
+            arrayOf("e2e@novaos.cloud"),
             emailIntent.getStringArrayExtra(Intent.EXTRA_EMAIL),
         )
-        assertEquals("Feedback - Wire Beta", emailIntent.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals("Feedback - Nova E2E", emailIntent.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(Intent.ACTION_SENDTO, emailIntent.selector?.action)
         assertEquals("mailto:", emailIntent.selector?.dataString)
         assertTrue(emailIntent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().isNotBlank())

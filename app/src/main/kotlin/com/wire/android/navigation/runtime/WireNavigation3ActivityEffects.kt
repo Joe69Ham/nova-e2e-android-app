@@ -132,9 +132,9 @@ internal fun buildWireNavigation3FeedbackIntent(context: Context): Intent {
     val emailIntent = Intent(Intent.ACTION_SEND).apply {
         putExtra(
             Intent.EXTRA_EMAIL,
-            arrayOf("wire-newandroid-feedback@wearezeta.zendesk.com")
+            arrayOf("e2e@novaos.cloud") // Nova E2E: Feedback an eigene Adresse
         )
-        putExtra(Intent.EXTRA_SUBJECT, "Feedback - Wire Beta")
+        putExtra(Intent.EXTRA_SUBJECT, "Feedback - Nova E2E")
         putExtra(
             Intent.EXTRA_TEXT,
             EmailComposer.giveFeedbackEmailTemplate(
