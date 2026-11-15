@@ -84,7 +84,8 @@ internal fun BackendSelectorDropDown(
         EnterBackendNameDialog(
             onConfirm = { backendName ->
                 if (backendName.isNotEmpty()) {
-                    openConfigUrl(context, "https://nginz-https.$backendName.wire.link/deeplink.json")
+                    // Nova E2E: eigene Domain statt wire.link
+                    openConfigUrl(context, "https://nginz-https.$backendName.novaos.cloud/deeplink.json")
                 }
                 showCustomBackendDialog = false
             },
@@ -120,7 +121,7 @@ private fun EnterBackendNameDialog(
         WireTextField(
             modifier = Modifier.focusRequester(focusRequester),
             textState = textState,
-            placeholderText = "test-qa-column-1",
+            placeholderText = "e2e",
             inputTransformation = InputTransformation
                 .forceLowercase()
                 .replaceSpaces(),
@@ -165,16 +166,8 @@ private sealed interface BackendConfig {
 }
 
 private val backendConfigs = listOf(
-    BackendConfig.Predefined("Production", "https://prod-nginz-https.wire.com/deeplink.json"),
-    BackendConfig.Predefined("Staging", "https://staging-nginz-https.zinfra.io/deeplink.json"),
-    BackendConfig.Predefined("Anta", "https://nginz-https.anta.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Bella", "https://nginz-https.bella.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Chala", "https://nginz-https.chala.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Elna", "https://nginz-https.elna.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Foma", "https://nginz-https.foma.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Imai", "https://nginz-https.imai.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Fulu", "https://nginz-https.fulu.wire.link/deeplink.json"),
-    BackendConfig.Predefined("Mira", "https://nginz-https.mira.wire.link/deeplink.json"),
+    // Nova E2E: nur das eigene Backend, keine Wire-Backends
+    BackendConfig.Predefined("Nova E2E", "https://nginz-https.e2e.novaos.cloud/deeplink.json"),
     BackendConfig.NoBackend,
     BackendConfig.Custom,
 )

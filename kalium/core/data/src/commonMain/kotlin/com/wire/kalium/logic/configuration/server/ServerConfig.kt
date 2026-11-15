@@ -121,24 +121,26 @@ public data class ServerConfig(
         )
 
         public val STAGING: Links = Links(
-            api = """https://staging-nginz-https.zinfra.io""",
-            accounts = """https://wire-account-staging.zinfra.io""",
-            webSocket = """https://staging-nginz-ssl.zinfra.io""",
-            teams = """https://wire-teams-staging.zinfra.io""",
-            blackList = """https://clientblacklist.wire.com/staging""",
-            website = """https://wire.com""",
+            // Nova E2E: zeigt auf das eigene Backend (keine Wire/zinfra-Hosts)
+            api = """https://nginz-https.e2e.novaos.cloud""",
+            accounts = """https://account.e2e.novaos.cloud""",
+            webSocket = """https://nginz-ssl.e2e.novaos.cloud""",
+            teams = """https://teams.e2e.novaos.cloud""",
+            blackList = """https://webapp.e2e.novaos.cloud/client-blacklist""",
+            website = """https://novaos.cloud/e2e""",
             title = "staging",
             isOnPremises = false,
             apiProxy = null
         )
 
         public val DUMMY: Links = Links(
-            api = """https://dummy-nginz-https.zinfra.io""",
-            accounts = """https://wire-account-dummy.zinfra.io""",
-            webSocket = """https://dummy-nginz-ssl.zinfra.io""",
-            teams = """https://wire-teams-dummy.zinfra.io""",
-            blackList = """https://clientblacklist.wire.com/dummy""",
-            website = """https://dummy.wire.com""",
+            // Nova E2E: zeigt auf das eigene Backend (keine Wire/zinfra-Hosts)
+            api = """https://nginz-https.e2e.novaos.cloud""",
+            accounts = """https://account.e2e.novaos.cloud""",
+            webSocket = """https://nginz-ssl.e2e.novaos.cloud""",
+            teams = """https://teams.e2e.novaos.cloud""",
+            blackList = """https://webapp.e2e.novaos.cloud/client-blacklist""",
+            website = """https://novaos.cloud/e2e""",
             title = "dummy",
             isOnPremises = false,
             apiProxy = null
