@@ -28,7 +28,7 @@ import dev.zacsweers.metro.SingleIn
 class UserAgentProvider @Inject constructor(@ApplicationContext private val context: Context) {
 
     val defaultUserAgent =
-        "Wire/${AppNameUtil.createAppName()}/${context.getGitBuildId()}/${getAndroidVersion()}"
+        "NovaE2E/${AppNameUtil.createAppName()}/${context.getGitBuildId()}/${getAndroidVersion()}"
 
     private fun getAndroidVersion(): String {
         val sdkVersion: Int = Build.VERSION.SDK_INT

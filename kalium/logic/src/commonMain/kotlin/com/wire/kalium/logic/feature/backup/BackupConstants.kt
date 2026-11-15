@@ -19,7 +19,8 @@
 package com.wire.kalium.logic.feature.backup
 
 internal object BackupConstants {
-    internal const val BACKUP_FILE_NAME_PREFIX = "Wire"
+    // Nova E2E: eigenes Präfix; wird nur für den Dateinamen beim Export genutzt, nicht beim Import
+    internal const val BACKUP_FILE_NAME_PREFIX = "NovaE2E"
     internal const val BACKUP_ENCRYPTED_FILE_NAME = "user-backup.cc20"
 
     // BACKUP_METADATA_FILE_NAME and BACKUP_USER_DB_NAME must not be changed

@@ -256,7 +256,8 @@ private fun parseConversationEventType(
     }
 }
 
-private const val WIRE_DOMAIN = "wire.com"
+// Nova E2E: öffentliche Domain des eigenen Backends statt wire.com (Profilbild bei offenen Kontaktanfragen ausblenden)
+private const val WIRE_DOMAIN = "e2e.novaos.cloud"
 
 private fun previewPictureAsset(connection: Connection): UserAvatarAsset? {
     val otherUser = connection.otherUser ?: return null

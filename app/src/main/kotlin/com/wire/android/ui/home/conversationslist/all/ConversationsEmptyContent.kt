@@ -48,7 +48,7 @@ fun ConversationsEmptyContent(
     onBrowseChannels: () -> Unit,
     modifier: Modifier = Modifier,
     filter: ConversationFilter = ConversationFilter.All,
-    domain: String = "wire.com"
+    domain: String = "Nova E2E" // Nova E2E: eigener Name statt wire.com
 ) {
     EmptyListContent(
         title = if (filter == ConversationFilter.All) stringResource(R.string.conversation_empty_list_title) else null,
