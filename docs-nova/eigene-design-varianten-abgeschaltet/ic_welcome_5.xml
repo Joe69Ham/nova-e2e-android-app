@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Nova E2E
+  ~ Copyright (C) 2026 Avegando AI Labs LLC
+  ~ Lizenz: GNU GPL v3 oder neuer (siehe LICENSE)
+  -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="230dp"
+    android:height="230dp"
+    android:viewportWidth="230"
+    android:viewportHeight="230">
+    <path
+        android:pathData="M86,160l-16,48l26,-12l14,22l8,-50"
+        android:strokeWidth="3"
+        android:strokeColor="#9AA3AD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#299AA3AD"/>
+    <path
+        android:pathData="M144,160l16,48l-26,-12l-14,22l-8,-50"
+        android:strokeWidth="3"
+        android:strokeColor="#9AA3AD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#299AA3AD"/>
+    <path
+        android:pathData="M115,38 L128.98,47.84 L146,46.31 L153.18,61.82 L168.69,69 L167.16,86.02 L177,100 L167.16,113.98 L168.69,131 L153.18,138.18 L146,153.69 L128.98,152.16 L115,162 L101.02,152.16 L84,153.69 L76.82,138.18 L61.31,131 L62.84,113.98 L53,100 L62.84,86.02 L61.31,69 L76.82,61.82 L84,46.31 L101.02,47.84z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#9AA3AD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#299AA3AD"/>
+    <path
+        android:pathData="M75,100a40,40 0,1 0,80 0a40,40 0,1 0,-80 0z"
+        android:strokeWidth="2"
+        android:strokeColor="#6B747E"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"/>
+    <path
+        android:pathData="M98.8,100.72l10.8,11.52l22.32,-23.76"
+        android:strokeWidth="5"
+        android:strokeColor="#9AA3AD"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"/>
+</vector>

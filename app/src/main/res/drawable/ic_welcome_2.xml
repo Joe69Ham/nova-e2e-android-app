@@ -1,64 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  ~ Nova E2E
-  ~ Copyright (C) 2026 Avegando AI Labs LLC
-  ~ Lizenz: GNU GPL v3 oder neuer (siehe LICENSE)
-  -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="226dp"
-    android:height="226dp"
-    android:viewportWidth="226"
-    android:viewportHeight="226">
-    <path
-        android:pathData="M40,170A92,92 0,0 1,40,62"
-        android:strokeWidth="2"
-        android:strokeColor="#6B747E"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
-    <path
-        android:pathData="M186,62A92,92 0,0 1,186,170"
-        android:strokeWidth="2"
-        android:strokeColor="#6B747E"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
-    <path
-        android:pathData="M22,150A106,106 0,0 1,22,82"
-        android:strokeWidth="1.5"
-        android:strokeColor="#6B747E"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
-    <path
-        android:pathData="M204,82A106,106 0,0 1,204,150"
-        android:strokeWidth="1.5"
-        android:strokeColor="#6B747E"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
-    <path
-        android:pathData="M85,106h60a10,10 0,0 1,10 10v46a10,10 0,0 1,-10 10h-60a10,10 0,0 1,-10 -10v-46a10,10 0,0 1,10 -10z"
-        android:strokeWidth="3.5"
-        android:strokeColor="#9AA3AD"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#299AA3AD"/>
-    <path
-        android:pathData="M89,106V86a24,24 0,0 1,48 0V106"
-        android:strokeWidth="3.5"
-        android:strokeColor="#9AA3AD"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
-    <path
-        android:pathData="M108,132a7,7 0,1 0,14 0a7,7 0,1 0,-14 0z"
-        android:fillColor="#9AA3AD"/>
-    <path
-        android:pathData="M113,136V152"
-        android:strokeWidth="4"
-        android:strokeColor="#9AA3AD"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:fillColor="#00000000"/>
+<!-- Nova E2E: eigene Illustration abgeschaltet (Joe, 15.11.2026: nichts, was nicht in der Web-App ist).
+     Original aufbewahrt in docs-nova/eigene-design-varianten-abgeschaltet/ic_welcome_2.xml -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="226dp" android:height="226dp" android:viewportWidth="1" android:viewportHeight="1">
+    <path android:fillColor="#00000000" android:pathData="M0,0h1v1h-1z"/>
 </vector>
