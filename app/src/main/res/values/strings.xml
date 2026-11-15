@@ -2038,4 +2038,10 @@ In group conversations, the group admin can overwrite this setting.</string>
     </plurals>
     <string name="startup_account_limit_logout">Log out of this account</string>
     <string name="startup_account_limit_later">Later</string>
+    <!-- Nova E2E: Profilfarben wie Web (preferencesAccountAccentColor*) -->
+    <string name="nova_accent_platinum">Platinum</string>
+    <string name="nova_accent_silver">Silver</string>
+    <string name="nova_accent_champagne">Champagne</string>
+    <string name="nova_accent_titanium">Titanium</string>
+    <string name="nova_accent_graphite">Graphite</string>
 </resources>

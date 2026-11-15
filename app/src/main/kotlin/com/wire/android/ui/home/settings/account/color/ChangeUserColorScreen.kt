@@ -61,6 +61,7 @@ import com.wire.android.ui.home.conversations.model.MessageFooter
 import com.wire.android.ui.home.conversations.model.MessageSource
 import com.wire.android.ui.home.conversations.model.Reaction
 import com.wire.android.ui.home.conversationslist.model.Membership
+import com.wire.android.ui.nova.NovaProfileColors
 import com.wire.android.ui.theme.Accent
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.ui.theme.resourceId
@@ -161,16 +162,22 @@ fun ChangeUserColorContent(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             SectionHeader(stringResource(R.string.settings_myaccount_user_color))
 
-                            val items = Accent.entries.filter { accent -> accent != Accent.Unknown }
+                            // Nova E2E: Profilfarben wie in der Web-App (Platin, Silber, Champagner, Titan, Graphit)
+                            val items = if (NovaProfileColors.USE_WEB_PROFILE_COLORS) {
+                                NovaProfileColors.order
+                            } else {
+                                Accent.entries.filter { accent -> accent != Accent.Unknown }
+                            }
 
                             WireDropDown(
-                                items = items.map { stringResource(it.resourceId()) }.toImmutableList(),
+                                items = items.map { stringResource(NovaProfileColors.nameRes(it)?.takeIf { NovaProfileColors.USE_WEB_PROFILE_COLORS } ?: it.resourceId()) }
+                                    .toImmutableList(),
                                 defaultItemIndex = if (accentColor == Accent.Unknown) -1 else items.indexOf(accentColor),
                                 label = null,
                                 modifier = Modifier.padding(horizontal = MaterialTheme.wireDimensions.spacing16x),
                                 autoUpdateSelection = false,
                                 showDefaultTextIndicator = false,
-                                leadingCompose = { index -> if (index >= 0) AccentCircle(Accent.entries[index]) else null },
+                                leadingCompose = { index -> if (index >= 0) AccentCircle(items[index]) else null },
                                 onChangeClickDescription = stringResource(R.string.content_description_settings_myaccount_user_color)
                             ) { selectedIndex ->
                                 onChangePressed(items[selectedIndex])
@@ -247,10 +254,11 @@ private const val SELF_USER_MESSAGE_TEXT = "Hi team, any news on the pitch deck?
 @Composable
 fun AccentCircle(accent: Accent, modifier: Modifier = Modifier) {
     if (accent == Accent.Unknown) return
-    val color = MaterialTheme.wireColorScheme.wireAccentColors.getOrDefault(
-        accent,
-        MaterialTheme.wireColorScheme.primary
-    )
+    val color = NovaProfileColors.color(accent)?.takeIf { NovaProfileColors.USE_WEB_PROFILE_COLORS }
+        ?: MaterialTheme.wireColorScheme.wireAccentColors.getOrDefault(
+            accent,
+            MaterialTheme.wireColorScheme.primary
+        )
     Canvas(modifier = modifier.size(dimensions().spacing16x)) {
         drawCircle(color = color)
     }

@@ -1887,4 +1887,10 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     </plurals>
     <string name="startup_account_limit_logout">Von diesem Konto abmelden</string>
     <string name="startup_account_limit_later">Später</string>
+    <!-- Nova E2E: Profilfarben wie Web (preferencesAccountAccentColor*) -->
+    <string name="nova_accent_platinum">Platin</string>
+    <string name="nova_accent_silver">Silber</string>
+    <string name="nova_accent_champagne">Champagner</string>
+    <string name="nova_accent_titanium">Titan</string>
+    <string name="nova_accent_graphite">Graphit</string>
 </resources>
