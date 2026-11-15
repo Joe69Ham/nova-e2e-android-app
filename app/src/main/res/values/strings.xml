@@ -292,7 +292,7 @@
     <string name="settings_terms_of_use_label">Legal</string>
     <string name="settings_wire_website_label">Nova E2E Website</string>
     <string name="label_copyright">Copyright</string>
-    <string name="label_copyright_value" translatable="false">© Nova E2E Swiss GmbH</string>
+    <string name="label_copyright_value" translatable="false">© Avegando AI Labs LLC · based on Wire © Wire Swiss GmbH (GPL-3.0)</string>
     <string name="item_dependencies_title">Dependencies:</string>
     <string name="support_screen_title">Support</string>
     <string name="report_misuse_screen_title">Report misuse</string>
