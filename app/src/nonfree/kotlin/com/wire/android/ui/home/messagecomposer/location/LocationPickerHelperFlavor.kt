@@ -17,75 +17,15 @@
  */
 package com.wire.android.ui.home.messagecomposer.location
 
-import android.annotation.SuppressLint
-import android.content.Context
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
-import com.wire.android.AppJsonStyledLogger
-import com.wire.android.util.extension.isGoogleServicesAvailable
-import com.wire.kalium.logger.KaliumLogLevel
-import kotlinx.coroutines.tasks.await
 import dev.zacsweers.metro.Inject
 
 class LocationPickerHelperFlavor @Inject constructor(
-    private val context: Context,
-    private val geocoderHelper: GeocoderHelper,
     private val locationPickerHelper: LocationPickerHelper,
 ) {
     suspend fun getLocation(onSuccess: (GeoLocatedAddress) -> Unit, onError: () -> Unit) {
-        if (context.isGoogleServicesAvailable()) {
-            getLocationWithGms(
-                onSuccess = onSuccess,
-                onError = onError
-            )
-        } else {
-            locationPickerHelper.getLocationWithoutGms(
-                onSuccess = onSuccess,
-                onError = onError
-            )
-        }
-    }
-
-    /**
-     * Choosing the best location estimate by docs.
-     * https://developer.android.com/develop/sensors-and-location/location/retrieve-current#BestEstimate
-     */
-    @SuppressLint("MissingPermission")
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun getLocationWithGms(onSuccess: (GeoLocatedAddress) -> Unit, onError: () -> Unit) {
-        if (locationPickerHelper.isLocationServicesEnabled()) {
-            AppJsonStyledLogger.log(
-                level = KaliumLogLevel.INFO,
-                leadingMessage = "GetLocation",
-                jsonStringKeyValues = mapOf("isUsingGms" to true)
-            )
-            try {
-                val locationProvider = LocationServices.getFusedLocationProviderClient(context)
-                val currentLocation =
-                    locationProvider.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, CancellationTokenSource().token).await()
-                onSuccess(geocoderHelper.getGeoLocatedAddress(currentLocation))
-            } catch (e: Exception) {
-                AppJsonStyledLogger.log(
-                    level = KaliumLogLevel.WARN,
-                    leadingMessage = "GetLocation",
-                    jsonStringKeyValues = mapOf(
-                        "isUsingGms" to true,
-                        "error" to "Location services are not available"
-                    )
-                )
-                onError()
-            }
-        } else {
-            AppJsonStyledLogger.log(
-                level = KaliumLogLevel.WARN,
-                leadingMessage = "GetLocation",
-                jsonStringKeyValues = mapOf(
-                    "isUsingGms" to true,
-                    "error" to "Location services are not enabled"
-                )
-            )
-            onError()
-        }
+        locationPickerHelper.getLocationWithoutGms(
+            onSuccess = onSuccess,
+            onError = onError,
+        )
     }
 }

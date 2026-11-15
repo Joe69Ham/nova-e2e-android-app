@@ -24,12 +24,7 @@ import dev.zacsweers.metro.Inject
 class GeocoderHelper @Inject constructor(private val geocoder: Geocoder) {
 
     @Suppress("TooGenericExceptionCaught")
-    fun getGeoLocatedAddress(location: Location): GeoLocatedAddress =
-        try {
-            geocoder.getFromLocation(location.latitude, location.longitude, 1).orEmpty()
-        } catch (e: Exception) {
-            emptyList()
-        }.let { addressList ->
-            GeoLocatedAddress(addressList.firstOrNull(), location)
-        }
+    // Nova E2E: keine Adress-Auflösung. Androids Geocoder fragt auf Geräten mit Google-Diensten einen Google-Server
+    // mit den Koordinaten ab; es wird nur der Standort selbst geteilt.
+    fun getGeoLocatedAddress(location: Location): GeoLocatedAddress = GeoLocatedAddress(null, location)
 }

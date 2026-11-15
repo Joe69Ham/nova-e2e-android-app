@@ -312,7 +312,6 @@ dependencies {
             println("Adding nonfree libraries to '$flavor' flavor")
             add("${flavor}Implementation", platform(libs.firebase.bom))
             add("${flavor}Implementation", libs.firebase.fcm)
-            add("${flavor}Implementation", libs.googleGms.location)
         } else {
             println("Skipping nonfree libraries for '$flavor' flavor")
         }
