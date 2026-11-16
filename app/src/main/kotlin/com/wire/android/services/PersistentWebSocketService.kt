@@ -39,6 +39,7 @@ import com.wire.android.notification.NotificationIds
 import com.wire.android.notification.WireNotificationManager
 import com.wire.android.notification.openAppPendingIntent
 import com.wire.android.util.dispatchers.DispatcherProvider
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCase
@@ -82,6 +83,10 @@ class PersistentWebSocketService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (NovaDeviceSupport.isBlocked) { // Nova E2E: 32-Bit-Gerät – kein Sync, Dienst sofort beenden
+            stopSelf()
+            return START_NOT_STICKY
+        }
         /**
          * When service is restarted by system onCreate lifecycle method is not guaranteed to be called
          * so we need to check if service is already started and if not generate notification and call startForeground()

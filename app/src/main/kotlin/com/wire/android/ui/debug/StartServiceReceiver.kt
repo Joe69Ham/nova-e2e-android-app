@@ -31,6 +31,7 @@ import com.wire.android.feature.StartPersistentWebsocketIfNecessaryUseCase
 import com.wire.android.notification.broadcastreceivers.CoroutineReceiver
 import com.wire.android.services.RestartService
 import com.wire.android.util.dispatchers.DispatcherProvider
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.feature.server.UpdateApiVersionsUseCase
 import dev.zacsweers.metro.Inject
@@ -56,6 +57,7 @@ class StartServiceReceiver : CoroutineReceiver() {
     private var preparedRestart: RestartService.PreparedRestart? = null
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         appLogger.i("$TAG: onReceive called with action ${intent?.action}")
         super.onReceive(context, intent)

@@ -25,6 +25,7 @@ import com.wire.android.appLogger
 import com.wire.android.di.ApplicationScope
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.ui.nova.NovaDeviceSupport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import dev.zacsweers.metro.Inject
@@ -39,6 +40,7 @@ class PlayPauseAudioMessageReceiver : BroadcastReceiver() {
     lateinit var coroutineScope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         appLogger.i("PlayPauseAudioMessageReceiver: onReceive")
 

@@ -24,6 +24,7 @@ import android.content.Intent
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.di.NoSession
 import com.wire.android.di.metro.wireApplicationGraph
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.id.toQualifiedID
@@ -47,6 +48,7 @@ class DriveUploadActionReceiver : BroadcastReceiver() {
     lateinit var qualifiedIdMapper: QualifiedIdMapper
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         val userId = intent.getStringExtra(EXTRA_USER_ID)?.toQualifiedID(qualifiedIdMapper) ?: return
         val conversationId = intent.getStringExtra(EXTRA_CONVERSATION_ID) ?: return

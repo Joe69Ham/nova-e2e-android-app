@@ -8,6 +8,7 @@ import com.wire.android.datastore.GlobalDataStore
 import com.wire.android.di.NoSession
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.notification.MeetingReminderScheduler
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.id.toQualifiedID
 import dev.zacsweers.metro.Inject
@@ -25,6 +26,7 @@ class MeetingReminderReceiver : CoroutineReceiver() {
     lateinit var globalDataStore: GlobalDataStore
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         super.onReceive(context, intent)
     }

@@ -2062,4 +2062,7 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_licenses_license_title">License</string>
     <string name="nova_licenses_license_text">This program is free software. You can redistribute and modify it under the terms of the GNU General Public License, version 3 (GPL-3.0). It comes without any warranty.</string>
     <string name="nova_licenses_gpl_text_entry">GPL-3.0 license text</string>
+    <!-- Nova E2E: 32-Bit-Geräte werden nicht unterstützt (Joe 16.11.2026) -->
+    <string name="nova_unsupported_device_title">This device is not supported</string>
+    <string name="nova_unsupported_device_text">Nova E²E needs a 64-bit device. This device is 32-bit only and cannot run the end‑to‑end encryption safely.</string>
 </resources>

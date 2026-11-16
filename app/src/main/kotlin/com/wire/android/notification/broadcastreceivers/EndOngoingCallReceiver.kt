@@ -27,6 +27,7 @@ import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.di.NoSession
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.util.dispatchers.DispatcherProvider
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
@@ -54,6 +55,7 @@ class EndOngoingCallReceiver : BroadcastReceiver() {
     lateinit var coroutineScope: CoroutineScope
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         val conversationId: String = intent.getStringExtra(EXTRA_CONVERSATION_ID) ?: return
         appLogger.i("EndOngoingCallReceiver: onReceive, conversationId: $conversationId")

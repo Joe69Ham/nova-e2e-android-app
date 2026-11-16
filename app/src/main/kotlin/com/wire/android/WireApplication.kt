@@ -47,6 +47,8 @@ import com.wire.android.feature.analytics.model.AnalyticsSettings
 import com.wire.android.navigation.runtime.WireNavigationDiagnostics
 import com.wire.android.notification.DriveUploadNotificationManager
 import com.wire.android.services.OfflineDownloadServiceLauncher
+import com.wire.android.ui.nova.NovaDeviceSupport
+import com.wire.android.ui.nova.NovaUnsupportedDeviceWorkerFactory
 import com.wire.android.util.AppNameUtil
 import com.wire.android.util.CurrentScreenManager
 import com.wire.android.util.DataDogLogger
@@ -130,7 +132,8 @@ class WireApplication : BaseApp() {
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(appGraph.wireWorkerFactory)
+            // Nova E2E: auf reinen 32-Bit-Geräten leere Worker statt Kalium-Worker (kein core-crypto im Hintergrund)
+            .setWorkerFactory(if (NovaDeviceSupport.isBlocked) NovaUnsupportedDeviceWorkerFactory else appGraph.wireWorkerFactory)
             .setMinimumLoggingLevel(android.util.Log.DEBUG)
             .build()
 
@@ -145,6 +148,14 @@ class WireApplication : BaseApp() {
         }
         if (processName == "$packageName:restart") {
             super.onCreate()
+            return
+        }
+        // Nova E2E (Joe 16.11.2026): reine 32-Bit-Geräte – kein Kalium, kein core-crypto, kein Sync.
+        // WireActivity zeigt nur die Meldung „Dieses Gerät wird nicht unterstützt“.
+        if (NovaDeviceSupport.isBlocked) {
+            super.onCreate()
+            Log.w(TAG, "Nova E2E: 32-bit-only device (${Build.SUPPORTED_ABIS.joinToString()}), not starting Kalium/sync")
+            cancelScheduledWorkOnUnsupportedDevice()
             return
         }
         val startupAt = SystemClock.elapsedRealtime()
@@ -202,6 +213,16 @@ class WireApplication : BaseApp() {
                 traceStartup("deferred.callBackground.observe.start")
                 observeCallBackgroundState()
             }
+        }
+    }
+
+    /** Nova E2E: früher eingeplante Kalium-Worker abbrechen, damit sie das Gerät nicht immer wieder wecken. */
+    @Suppress("TooGenericExceptionCaught")
+    private fun cancelScheduledWorkOnUnsupportedDevice() {
+        try {
+            WorkManager.getInstance(this).cancelAllWork()
+        } catch (e: Exception) {
+            Log.e(TAG, "Nova E2E: could not cancel scheduled work", e)
         }
     }
 
@@ -488,6 +509,7 @@ class WireApplication : BaseApp() {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: nichts initialisiert (32-Bit-Gerät)
         appLogger.w("onLowMemory called - Stopping logging, buckling the seatbelt and hoping for the best!")
         globalAppScope.launch {
             logFileWriter.value.stop()

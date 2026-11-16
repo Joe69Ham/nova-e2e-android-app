@@ -1907,4 +1907,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_licenses_license_title">Lizenz</string>
     <string name="nova_licenses_license_text">Dieses Programm ist freie Software. Du kannst es unter den Bedingungen der GNU General Public License, Version 3 (GPL-3.0), weitergeben und verändern. Es wird ohne jede Gewährleistung bereitgestellt.</string>
     <string name="nova_licenses_gpl_text_entry">GPL-3.0-Lizenztext</string>
+    <!-- Nova E2E: 32-Bit-Geräte werden nicht unterstützt (Joe 16.11.2026) -->
+    <string name="nova_unsupported_device_title">Dieses Gerät wird nicht unterstützt</string>
+    <string name="nova_unsupported_device_text">Nova E²E braucht ein 64-Bit-Gerät. Dieses Gerät hat nur 32 Bit und kann die Ende‑zu‑Ende‑Verschlüsselung nicht sicher ausführen.</string>
 </resources>

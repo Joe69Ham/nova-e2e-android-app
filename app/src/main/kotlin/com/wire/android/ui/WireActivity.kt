@@ -56,6 +56,8 @@ import com.wire.android.navigation.runtime.startup.toWireSessionId
 import com.wire.android.notification.broadcastreceivers.DynamicReceiversManager
 import com.wire.android.ui.common.setupOrientationForDevice
 import com.wire.android.ui.home.appLock.LockCodeTimeManager
+import com.wire.android.ui.nova.NovaDeviceSupport
+import com.wire.android.ui.nova.NovaUnsupportedDeviceScreen
 import com.wire.android.ui.sharing.hasTrustedWireShareCaller
 import com.wire.android.ui.sharing.sharingUris
 import com.wire.android.util.CurrentScreenManager
@@ -113,7 +115,18 @@ class WireActivity : BaseActivity() {
     private var shouldKeepSplashOpen = true
     private var isAppLockActivityLaunching = false
 
+    // Nova E2E: true auf reinen 32-Bit-Geräten – dann nur die Meldung, keine Navigation/Sitzung/Kalium
+    private var isUnsupportedDevice = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (NovaDeviceSupport.isBlocked) {
+            isUnsupportedDevice = true
+            installSplashScreen() // wechselt vom Splash-Theme auf das App-Theme
+            super.onCreate(savedInstanceState)
+            enableEdgeToEdge()
+            setContent { NovaUnsupportedDeviceScreen() }
+            return
+        }
         val startupAt = SystemClock.elapsedRealtime()
 
         traceStartup("activity.onCreate.begin")
@@ -190,6 +203,7 @@ class WireActivity : BaseActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (isUnsupportedDevice) return
         dynamicReceiversManager.registerAll()
         if (BuildConfig.EMM_SUPPORT_ENABLED) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -202,11 +216,13 @@ class WireActivity : BaseActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (isUnsupportedDevice) return
         dynamicReceiversManager.unregisterAll()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (isUnsupportedDevice) return
 
         if (intent.action?.equals(Intent.ACTION_SYNC) == true) {
             handleSynchronizeExternalData(intent)
@@ -261,10 +277,15 @@ class WireActivity : BaseActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (isUnsupportedDevice) return
         shakeDetector.start()
     }
 
     override fun onPause() {
+        if (isUnsupportedDevice) {
+            super.onPause()
+            return
+        }
         shakeDetector.stop()
         super.onPause()
     }
@@ -297,6 +318,10 @@ class WireActivity : BaseActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (isUnsupportedDevice) {
+            super.onSaveInstanceState(outState)
+            return
+        }
         intentCoordinator.saveInstanceState(outState, intent)
         super.onSaveInstanceState(outState)
     }
@@ -361,6 +386,10 @@ class WireActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        if (isUnsupportedDevice) {
+            super.onDestroy()
+            return
+        }
         WireViewModelDiagnostics.ownerReleased(this, ACTIVITY_COORDINATOR_OWNER_KEY)
         super.onDestroy()
     }

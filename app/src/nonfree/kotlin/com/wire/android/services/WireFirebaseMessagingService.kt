@@ -34,6 +34,7 @@ import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.util.NetworkUtil
 import com.wire.android.util.dispatchers.DispatcherProvider
 import com.wire.android.workmanager.worker.NotificationFetchWorker
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.feature.notificationToken.Result
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,10 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onCreate() {
+        if (NovaDeviceSupport.isBlocked) { // Nova E2E: 32-Bit-Gerät – Kalium nicht anfassen
+            super.onCreate()
+            return
+        }
         val graph = wireApplicationGraph
         coreLogic = graph.coreLogic
         networkUtil = graph.networkUtil
@@ -70,6 +75,7 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Abruf, kein core-crypto
         appLogger.i(
             String.format(
                 Locale.US,
@@ -127,6 +133,7 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – Token nicht bei Kalium speichern
         scope.launch {
             coreLogic.globalScope {
                 saveNotificationToken(token, "GCM", BuildConfig.FIREBASE_PUSH_SENDER_ID)
@@ -142,6 +149,10 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     override fun onDestroy() {
+        if (NovaDeviceSupport.isBlocked) { // Nova E2E: nichts injiziert, kein Scope angelegt
+            super.onDestroy()
+            return
+        }
         scope.cancel()
         appLogger.i("$TAG: onDestroy")
         super.onDestroy()

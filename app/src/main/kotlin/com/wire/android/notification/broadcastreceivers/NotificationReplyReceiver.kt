@@ -29,6 +29,7 @@ import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.notification.MessageNotificationManager
 import com.wire.android.notification.NotificationConstants
 import com.wire.android.util.dispatchers.DispatcherProvider
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.common.functional.fold
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.id.QualifiedID
@@ -50,6 +51,7 @@ class NotificationReplyReceiver : CoroutineReceiver() { // requires zero argumen
     lateinit var qualifiedIdMapper: QualifiedIdMapper
 
     override fun onReceive(context: Context, intent: Intent?) {
+        if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Kalium/core-crypto im Hintergrund
         context.wireApplicationGraph.inject(this)
         super.onReceive(context, intent)
     }

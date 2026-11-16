@@ -39,6 +39,7 @@ import com.wire.android.notification.NotificationIds
 import com.wire.android.notification.openAppPendingIntent
 import com.wire.android.util.dispatchers.DispatcherProvider
 import com.wire.android.util.lifecycle.SyncLifecycleManager
+import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.AccountInfo
 import com.wire.kalium.logic.data.logout.LogoutReason
@@ -102,6 +103,10 @@ class PendingMessagesForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (NovaDeviceSupport.isBlocked) { // Nova E2E: 32-Bit-Gerät – kein Sync, Dienst sofort beenden
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (!isServiceStarted) {
             isServiceStarted = true
             startAsForeground(createNotification(waitingForConnection = true))
