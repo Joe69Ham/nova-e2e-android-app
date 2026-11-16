@@ -115,10 +115,11 @@ fun AudioMessage(
     messageStyle: MessageStyle,
     modifier: Modifier = Modifier,
 ) {
-    if (assetTransferStatus == AssetTransferStatus.UPLOAD_IN_PROGRESS) {
-        UploadingAudioMessage(extension, size, messageStyle, modifier)
-    } else {
-        UploadedAudioMessage(audioMessageArgs, audioMessageDurationInMs, extension, size, messageStyle, modifier)
+    when (assetTransferStatus) {
+        AssetTransferStatus.UPLOAD_IN_PROGRESS -> UploadingAudioMessage(extension, size, messageStyle, modifier)
+        // Nova E²E: file was removed from the server (HTTP 404)
+        AssetTransferStatus.NOT_FOUND -> NotAvailableAudioMessage(extension, size, messageStyle, modifier)
+        else -> UploadedAudioMessage(audioMessageArgs, audioMessageDurationInMs, extension, size, messageStyle, modifier)
     }
 }
 
@@ -168,6 +169,34 @@ private fun UploadingAudioMessage(
     modifier: Modifier = Modifier
 ) = AudioMessageLayout(extension, size, messageStyle, modifier) {
     AssetProgressMessage(R.string.asset_message_upload_in_progress_text, messageStyle)
+}
+
+@Composable
+private fun NotAvailableAudioMessage(
+    extension: String,
+    size: Long,
+    messageStyle: MessageStyle,
+    modifier: Modifier = Modifier
+) = AudioMessageLayout(extension, size, messageStyle, modifier) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = dimensions().audioMessageHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_audio),
+            contentDescription = null,
+            modifier = Modifier.size(dimensions().spacing24x),
+            tint = colorsScheme().secondaryText
+        )
+        HorizontalSpace.x8()
+        Text(
+            text = stringResource(R.string.asset_message_not_available_text),
+            style = MaterialTheme.typography.labelSmall.copy(color = colorsScheme().error)
+        )
+    }
 }
 
 @Composable

@@ -127,6 +127,8 @@ internal fun MessageAsset(
                         size = assetSizeInBytes,
                         label = getDownloadStatusText(assetTransferStatus),
                         labelColor = if (assetTransferStatus.isFailed()) colorsScheme().error else null,
+                        // Nova E²E: the "no longer available" hint must also be visible in bubble style
+                        showLabelInBubble = assetTransferStatus == AssetTransferStatus.NOT_FOUND,
                         messageStyle = messageStyle
                     )
                     Text(
@@ -300,7 +302,7 @@ fun getDownloadStatusText(assetTransferStatus: AssetTransferStatus): String = wh
     AssetTransferStatus.SAVED_EXTERNALLY -> stringResource(R.string.asset_message_saved_externally_text)
     AssetTransferStatus.FAILED_UPLOAD -> stringResource(R.string.asset_message_failed_upload_text)
     AssetTransferStatus.FAILED_DOWNLOAD -> stringResource(R.string.asset_message_failed_download_text)
-    AssetTransferStatus.NOT_FOUND -> stringResource(R.string.asset_message_failed_download_text)
+    AssetTransferStatus.NOT_FOUND -> stringResource(R.string.asset_message_not_available_text)
 }
 
 @Composable

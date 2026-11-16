@@ -348,7 +348,8 @@ private fun MessageImageOverlay(
             ImageMessageFailed(
                 size = size,
                 isDownloadFailure = true,
-                errorColor = messageStyle.error()
+                errorColor = messageStyle.error(),
+                isNotFound = true
             )
         }
 
@@ -448,7 +449,8 @@ fun MediaAssetImage(
                 ImageMessageFailed(
                     size = size,
                     isDownloadFailure = true,
-                    errorColor = messageStyle.error()
+                    errorColor = messageStyle.error(),
+                    isNotFound = true
                 )
             }
         }

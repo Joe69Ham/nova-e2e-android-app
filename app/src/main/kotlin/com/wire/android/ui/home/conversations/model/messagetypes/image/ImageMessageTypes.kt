@@ -158,7 +158,13 @@ fun ImageMessageInProgress(
 }
 
 @Composable
-fun ImageMessageFailed(size: DpSize, isDownloadFailure: Boolean, errorColor: Color, modifier: Modifier = Modifier) {
+fun ImageMessageFailed(
+    size: DpSize,
+    isDownloadFailure: Boolean,
+    errorColor: Color,
+    modifier: Modifier = Modifier,
+    isNotFound: Boolean = false,
+) {
     Box(
         modifier = modifier
             .requiredSize(size)
@@ -178,10 +184,11 @@ fun ImageMessageFailed(size: DpSize, isDownloadFailure: Boolean, errorColor: Col
             Spacer(modifier = Modifier.height(MaterialTheme.wireDimensions.spacing8x))
             Text(
                 text = stringResource(
-                    id = if (isDownloadFailure) {
-                        R.string.error_downloading_image_message
-                    } else {
-                        R.string.error_uploading_image_message
+                    id = when {
+                        // Nova E²E: file was removed from the server (HTTP 404)
+                        isNotFound -> R.string.asset_message_not_available_text
+                        isDownloadFailure -> R.string.error_downloading_image_message
+                        else -> R.string.error_uploading_image_message
                     }
                 ),
                 modifier = Modifier.fillMaxWidth(),

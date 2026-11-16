@@ -198,6 +198,16 @@ fun VideoMessage(
                         style = typography().subline01,
                     )
 
+                // Nova E²E: file was removed from the server (HTTP 404)
+                AssetTransferStatus.NOT_FOUND ->
+                    Text(
+                        text = stringResource(R.string.asset_message_not_available_text),
+                        color = colorsScheme().onScrim,
+                        style = typography().subline01,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = dimensions().spacing8x),
+                    )
+
                 AssetTransferStatus.UPLOADED,
                 AssetTransferStatus.SAVED_INTERNALLY ->
                     Image(

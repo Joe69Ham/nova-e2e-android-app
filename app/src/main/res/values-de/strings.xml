@@ -566,6 +566,7 @@
     <string name="asset_message_downloaded_internally_text">Zum Anzeigen tippen</string>
     <string name="asset_message_saved_externally_text">Gespeichert</string>
     <string name="asset_message_failed_download_text">Datei nicht verfügbar</string>
+    <string name="asset_message_not_available_text">Nicht mehr verfügbar, beim Absender neu anfordern</string>
     <string name="asset_message_failed_upload_text">Hochladen der Datei fehlgeschlagen</string>
     <string name="asset_download_not_available_text">Datei ist nicht mehr verfügbar</string>
     <string name="asset_download_deleted_text">Sie können diese Datei nicht herunterladen, da sie gelöscht wurde.</string>
