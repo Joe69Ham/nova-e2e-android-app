@@ -20,3 +20,8 @@ SHA-256 AAR: 9fc039a93a3eff7c64240a29cfade77aadbf2f7756c026b8b6dd9f269b35105d
 Eingebunden über exclusiveContent (nur dieses Modul) in build.gradle.kts und kalium/build.gradle.kts,
 Version `core-crypto-android` in kalium/gradle/libs.versions.toml. Zurück: Version wieder auf "core-crypto" stellen.
 Später (vorgemerkt): Wechsel auf core-crypto 11.0.1, das die Korrektur schon enthält.
+
+Laufzeit-Prüfung 17.11.2026 (Emulator 1, Nova Test 1 mit bestehendem Schlüsselspeicher, APK fdroidDebug):
+- .so-Hashes im APK = eigener Bau (arm64 bed0f989…, x86_64 c0ae33b7…, armv7 25997255…), offizielles arm64 wäre 8f8f6551…
+- App öffnet die alte Datenbank ohne Fehler, Chatliste da, neue Nachricht aus dem Web entschlüsselt („Entschlüsseln“ lief durch),
+  eigene Nachricht gesendet und vom Server angenommen („zugestellt“). Keine core-crypto-Fehler im Log.
