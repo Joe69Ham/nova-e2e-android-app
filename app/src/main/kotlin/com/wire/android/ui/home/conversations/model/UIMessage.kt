@@ -451,7 +451,12 @@ sealed interface UIMessageContent {
         val zoom: Int = DEFAULT_LOCATION_ZOOM,
         @StringRes val urlCoordinates: Int = R.string.url_maps_location_coordinates_fallback,
         override val deliveryStatus: DeliveryStatusContent = DeliveryStatusContent.CompleteDelivery
-    ) : Regular, PartialDeliverable
+    ) : Regular, PartialDeliverable, Copyable {
+        // Nova E2E (Joe, gleich wie iOS): Kopieren legt die Koordinaten als Text ab – „48.137154, 11.576124“, direkt in
+        // jede Karten-Suche einfügbar. Punkt als Dezimaltrenner unabhängig von der Sprache.
+        override fun textToCopy(resources: android.content.res.Resources): String =
+            String.format(java.util.Locale.ROOT, "%.6f, %.6f", latitude, longitude)
+    }
 
     @Serializable
     sealed interface SystemMessage : UIMessageContent {
