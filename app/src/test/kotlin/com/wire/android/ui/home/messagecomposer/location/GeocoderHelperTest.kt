@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test
 class GeocoderHelperTest {
 
     @Test
-    fun `given non-null result, when getting geocoder address, then return result with address`() = runTest {
+    fun `Nova - given non-null geocoder result, then still no address is looked up or returned (0eb59fe, nothing to third parties)`() = runTest {
         // given
         val location = mockLocation(latitude = 1.0, longitude = 1.0)
         val address = mockAddress(addressFirstLine = "address")
@@ -42,7 +42,7 @@ class GeocoderHelperTest {
         val result = geocoderHelper.getGeoLocatedAddress(location)
 
         // then
-        assertEquals(address, result.address)
+        assertEquals(null, result.address)
     }
 
     @Test

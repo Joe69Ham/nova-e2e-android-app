@@ -81,7 +81,7 @@ class LocationPickerHelperTest {
         locationPickerHelper.getLocationWithoutGms(resultHandler::onSuccess, resultHandler::onError)
 
         // then
-        resultHandler.assert(expectedErrorCount = 0, expectedLocations = listOf(GeoLocatedAddress(arrangement.address, location)))
+        resultHandler.assert(expectedErrorCount = 0, expectedLocations = listOf(GeoLocatedAddress(null /* Nova E2E 0eb59fe: keine Adresssuche */, location)))
     }
 
     @Test
@@ -154,7 +154,7 @@ class LocationPickerHelperTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         // then
-        resultHandler.assert(expectedErrorCount = 0, expectedLocations = listOf(GeoLocatedAddress(arrangement.address, newLocation)))
+        resultHandler.assert(expectedErrorCount = 0, expectedLocations = listOf(GeoLocatedAddress(null /* Nova E2E 0eb59fe: keine Adresssuche */, newLocation)))
     }
 
     private fun TestScope.verifyNewLocationTimesOutThenEmitError() {
