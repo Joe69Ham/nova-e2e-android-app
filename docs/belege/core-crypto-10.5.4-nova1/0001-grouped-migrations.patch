@@ -1,0 +1,197 @@
+From 0496d7f7a3cf09373ab080db432bc61ff7721ce6 Mon Sep 17 00:00:00 2001
+From: Joe Hammoud <admin@MacBook-Pro-von-Joe.local>
+Date: Tue, 17 Nov 2026 02:36:10 +0100
+Subject: [PATCH] keystore: run refinery migrations grouped (backport of
+ upstream d60b0e7e32)
+
+Commit each migration and its refinery_schema_history row in a single
+transaction, so an interrupted open cannot leave an applied migration
+without history row. Adds examples/migration_kill.rs (SIGKILL test).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ keystore/examples/migration_kill.rs       | 155 ++++++++++++++++++++++
+ keystore/src/connection/migrations/mod.rs |   5 +-
+ 2 files changed, 159 insertions(+), 1 deletion(-)
+ create mode 100644 keystore/examples/migration_kill.rs
+
+diff --git a/keystore/examples/migration_kill.rs b/keystore/examples/migration_kill.rs
+new file mode 100644
+index 0000000..e2c30fb
+--- /dev/null
++++ b/keystore/examples/migration_kill.rs
+@@ -0,0 +1,155 @@
++//! Nova: Abbruch-Test fuer Keystore-Migrationen.
++//!
++//! Eltern-Modus:  migration_kill parent <runs> <max_delay_ms> <work_dir>
++//!   Fuer jeden Durchlauf: neuer DB-Pfad in <work_dir>, Kindprozess oeffnet die DB
++//!   (Database::open inkl. run_migrations), Eltern toetet ihn nach zufaellig
++//!   0..=max_delay_ms ms per SIGKILL, danach wird die DB im Elternprozess erneut geoeffnet.
++//! Kind-Modus:    migration_kill child <db_path>
++//!
++//! Gezaehlt wird, ob das zweite Oeffnen scheitert (dauerhafter Fehler).
++
++use std::{
++    path::PathBuf,
++    process::{Command, Stdio},
++    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
++};
++
++use core_crypto_keystore::{Database, DatabaseKey};
++
++const KEY: [u8; 32] = [0x42; 32];
++
++fn key() -> DatabaseKey {
++    DatabaseKey::try_from(&KEY[..]).expect("valid key length")
++}
++
++fn open(path: &str) -> Result<(), String> {
++    smol::block_on(async {
++        Database::open(path, &key())
++            .await
++            .map(|_db| ())
++            .map_err(|e| format!("{e} | {e:?}"))
++    })
++}
++
++struct Rng(u64);
++impl Rng {
++    fn next(&mut self) -> u64 {
++        // xorshift64*
++        self.0 ^= self.0 >> 12;
++        self.0 ^= self.0 << 25;
++        self.0 ^= self.0 >> 27;
++        self.0.wrapping_mul(0x2545F4914F6CDD1D)
++    }
++}
++
++fn main() {
++    let args: Vec<String> = std::env::args().collect();
++    match args.get(1).map(String::as_str) {
++        Some("child") => {
++            let path = &args[2];
++            match open(path) {
++                Ok(()) => std::process::exit(0),
++                Err(e) => {
++                    eprintln!("child open error: {e}");
++                    std::process::exit(3)
++                }
++            }
++        }
++        Some("parent") => parent(&args),
++        _ => {
++            eprintln!("usage: migration_kill parent <runs> <max_delay_ms> <work_dir> | child <db_path>");
++            std::process::exit(2)
++        }
++    }
++}
++
++fn parent(args: &[String]) {
++    let runs: usize = args[2].parse().expect("runs");
++    let max_delay: u64 = args[3].parse().expect("max_delay_ms");
++    let work_dir = PathBuf::from(&args[4]);
++    std::fs::create_dir_all(&work_dir).expect("work dir");
++    let exe = std::env::current_exe().expect("current exe");
++
++    let seed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64 | 1;
++    let mut rng = Rng(seed);
++    println!("seed={seed} runs={runs} max_delay_ms={max_delay} work_dir={}", work_dir.display());
++
++    // Referenz: wie lange dauert ein vollstaendiges Oeffnen (frische DB) im Kindprozess?
++    {
++        let p = work_dir.join("reference.db");
++        let t = Instant::now();
++        let st = Command::new(&exe).arg("child").arg(&p).status().expect("spawn ref");
++        println!("reference child full open: {:?} exit={st}", t.elapsed());
++    }
++
++    let start = Instant::now();
++    let (mut killed, mut finished_before_kill, mut child_err) = (0usize, 0usize, 0usize);
++    let (mut reopen_ok, mut reopen_fail, mut dup_or_exists) = (0usize, 0usize, 0usize);
++    let mut killed_fail = 0usize;
++    let mut third_fail = 0usize;
++    let mut samples: Vec<String> = Vec::new();
++
++    for i in 0..runs {
++        let db = work_dir.join(format!("run-{i:04}.db"));
++        let delay = rng.next() % (max_delay + 1);
++        let mut child = Command::new(&exe)
++            .arg("child")
++            .arg(&db)
++            .stdout(Stdio::null())
++            .stderr(Stdio::null())
++            .spawn()
++            .expect("spawn child");
++        std::thread::sleep(Duration::from_millis(delay));
++        let was_killed = match child.try_wait().expect("try_wait") {
++            Some(st) => {
++                if st.success() {
++                    finished_before_kill += 1;
++                } else {
++                    child_err += 1;
++                }
++                false
++            }
++            None => {
++                child.kill().expect("SIGKILL"); // std: SIGKILL auf Unix
++                let _ = child.wait();
++                killed += 1;
++                true
++            }
++        };
++
++        // Zweites Oeffnen (im Elternprozess, ohne Abbruch)
++        let db_s = db.to_str().unwrap();
++        match open(db_s) {
++            Ok(()) => reopen_ok += 1,
++            Err(e) => {
++                reopen_fail += 1;
++                if was_killed {
++                    killed_fail += 1;
++                }
++                let lower = e.to_lowercase();
++                if lower.contains("duplicate column") || lower.contains("already exists") {
++                    dup_or_exists += 1;
++                }
++                // dauerhaft? drittes Oeffnen
++                let third_err = open(db_s).is_err();
++                if third_err {
++                    third_fail += 1;
++                }
++                let third = if third_err { "third open also fails" } else { "third open ok" };
++                if samples.len() < 10 {
++                    let short: String = e.split(" | ").next().unwrap_or("").chars().take(160).collect();
++                    samples.push(format!("run {i} delay={delay}ms killed={was_killed}: {short} [{third}]"));
++                }
++            }
++        }
++    }
++
++    println!("elapsed={:?}", start.elapsed());
++    println!(
++        "RESULT runs={runs} killed_mid_open={killed} finished_before_kill={finished_before_kill} child_error={child_err} \
++         reopen_ok={reopen_ok} reopen_fail={reopen_fail} (of killed: {killed_fail}) duplicate_or_already_exists={dup_or_exists} permanent_third_open_fails={third_fail}"
++    );
++    for s in samples {
++        println!("SAMPLE {s}");
++    }
++}
+diff --git a/keystore/src/connection/migrations/mod.rs b/keystore/src/connection/migrations/mod.rs
+index 3b7129c..3ed096c 100644
+--- a/keystore/src/connection/migrations/mod.rs
++++ b/keystore/src/connection/migrations/mod.rs
+@@ -20,7 +20,10 @@ pub(super) fn run_migrations(conn: &mut rusqlite::Connection, target: MigrationT
+         Ok(crate::sha256(&input_blob))
+     })?;
+ 
+-    let mut runner = migrations::runner();
++    // Wihout `set_grouped(true)`, refinery commits a migration and its history row in separate transactions. If the
++    // migration crashes in between, the next open re-applies the migration and fails. We target one version at a
++    // time, so grouping ties each migration to its history row.
++    let mut runner = migrations::runner().set_grouped(true);
+     let Some(latest_migration_version) = runner
+         .get_migrations()
+         .iter()
+-- 
+2.50.1 (Apple Git-155)
+

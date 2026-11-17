@@ -43,6 +43,11 @@ buildscript {
 
 allprojects {
     repositories {
+        // Nova E2E: core-crypto-android nur aus dem eigenen Bau im Repo (nova-maven/HERKUNFT.md), nie aus dem Netz
+        exclusiveContent {
+            forRepository { maven(url = rootProject.file("nova-maven").toURI()) { name = "novaMaven" } }
+            filter { includeModule("com.wire", "core-crypto-android") }
+        }
         google()
         mavenCentral()
         maven(url = "https://maven.wire.com")

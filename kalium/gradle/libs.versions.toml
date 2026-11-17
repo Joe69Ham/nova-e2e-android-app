@@ -53,6 +53,8 @@ turbine = "1.1.0"
 avs = "10.5.44"
 jna = "5.19.1"
 core-crypto = "10.5.4"
+# Nova E2E: Android-Bibliothek eigener Bau 10.5.4 + gruppierte Migrationen (nova-maven/, HERKUNFT.md)
+core-crypto-android = "10.5.4-nova1"
 desugar-jdk = "2.1.5"
 kermit = "2.2.0"
 detekt = "1.23.8"
@@ -165,7 +167,7 @@ coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", ve
 # cryptobox and crypto dependencies
 androidCrypto = { module = "androidx.security:security-crypto-ktx", version.ref = "android-security" }
 coreCryptoJvm = { module = "com.wire:core-crypto-jvm", version.ref = "core-crypto" }
-coreCryptoAndroid = { module = "com.wire:core-crypto-android", version.ref = "core-crypto" }
+coreCryptoAndroid = { module = "com.wire:core-crypto-android", version.ref = "core-crypto-android" }
 coreCryptoKmp = { module = "com.wire:core-crypto-kmp", version.ref = "core-crypto" }
 libsodiumBindingsMP = { module = "com.ionspin.kotlin:multiplatform-crypto-libsodium-bindings", version.ref = "libsodiumBindings" }
 bouncycastle-pkix = { module = "org.bouncycastle:bcpkix-jdk18on", version.ref = "bouncycastle" }
