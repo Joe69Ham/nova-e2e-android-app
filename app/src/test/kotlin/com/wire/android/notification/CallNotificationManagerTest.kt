@@ -454,8 +454,17 @@ class CallNotificationManagerTest {
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
             mockkStatic(NotificationManagerCompat::from)
+            // Nova E2E (0a7e06fda): der Manager baut die Anruf-Aktionen für den ConnectionService selbst
+            mockkStatic("com.wire.android.notification.PendingIntentsKt")
+            every { answerCallPendingIntent(any(), any(), any()) } returns mockk()
+            every { declineCallPendingIntent(any(), any(), any()) } returns mockk()
+            every { endOngoingCallPendingIntent(any(), any(), any()) } returns mockk()
             every { NotificationManagerCompat.from(any()) } returns notificationManager
             every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns activityManager
+            // Nova E2E (0a7e06fda): ohne Telecom-Dienst fällt NovaTelecom auf die normale Anruf-Mitteilung zurück
+            every { context.getSystemService(Context.TELECOM_SERVICE) } returns null
+            // Nova E2E: Vorschau standardmäßig aus -> neutraler Titel statt Anrufer-Name
+            every { context.getString(any()) } returns "Nova E²E"
             withActiveNotifications(emptyList())
             every { callNotificationBuilder.getIncomingCallNotification(any(), any()) } returns mockk()
             withCurrentSession(AccountInfo.Valid(UserId("userId", "domain")))

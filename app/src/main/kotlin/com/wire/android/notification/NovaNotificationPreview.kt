@@ -29,8 +29,9 @@ object NovaNotificationPreview {
     private const val PREFS = "nova_privacy"
     private const val KEY = "notification_preview_enabled"
 
+    /** Im Zweifel AUS: ist die Einstellung nicht lesbar, bleibt der Inhalt verborgen */
     fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false)
+        runCatching { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY, false) }.getOrDefault(false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, enabled).apply()
