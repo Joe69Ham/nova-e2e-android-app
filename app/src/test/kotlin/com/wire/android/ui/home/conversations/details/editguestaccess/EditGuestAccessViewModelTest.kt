@@ -123,43 +123,27 @@ class EditGuestAccessViewModelTest {
             coVerify(inverse = true) { arrangement.updateConversationAccessRole(any(), any(), any()) }
             assertEquals(true, editGuestAccessViewModel.editGuestAccessState.shouldShowGuestAccessChangeConfirmationDialog)
             assertEquals(true, editGuestAccessViewModel.shouldDisableGenerateGuestLinkButton())
-            editGuestAccessViewModel.onRequestGuestRoomLink()
             coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
         }
 
     @Test
-    fun `given useCase runs with success, when_generating guest link, then invoke it once`() = runTest(dispatcher.default()) {
-        // given
-        val (arrangement, editGuestAccessViewModel) = Arrangement(dispatcher)
-            .withGenerateGuestRoomResult(GenerateGuestRoomLinkResult.Success)
-            .withEnabledGuestAccess()
-            .arrange()
-        advanceUntilIdle()
+    fun `Nova - given guest access enabled, then the view model never creates a guest link without password`() =
+        runTest(dispatcher.default()) {
+            // given (Joe, 17.11.2026: the server rejects guest links without password; links are only created with a
+            // password in CreatePasswordGuestLinkViewModel)
+            val (arrangement, editGuestAccessViewModel) = Arrangement(dispatcher)
+                .withGenerateGuestRoomResult(GenerateGuestRoomLinkResult.Success)
+                .withEnabledGuestAccess()
+                .arrange()
 
-        // when
-        editGuestAccessViewModel.onRequestGuestRoomLink()
+            // when
+            advanceUntilIdle()
 
-        // then
-        coVerify(exactly = 1) { arrangement.generateGuestRoomLink.invoke(any(), null) }
-        assertEquals(false, editGuestAccessViewModel.editGuestAccessState.isGeneratingGuestRoomLink)
-    }
-
-    @Test
-    fun `given useCase runs with failure, when generating guest link, then show dialog error`() = runTest(dispatcher.default()) {
-        // given
-        val (arrangement, editGuestAccessViewModel) = Arrangement(dispatcher)
-            .withGenerateGuestRoomResult(
-                GenerateGuestRoomLinkResult.Failure(NetworkFailure.NoNetworkConnection(RuntimeException("no network")))
-            ).withEnabledGuestAccess().arrange()
-        advanceUntilIdle()
-
-        // when
-        editGuestAccessViewModel.onRequestGuestRoomLink()
-
-        // then
-        coVerify(exactly = 1) { arrangement.generateGuestRoomLink.invoke(any(), null) }
-        assertEquals(true, editGuestAccessViewModel.editGuestAccessState.isFailedToGenerateGuestRoomLink)
-    }
+            // then
+            assertEquals(false, editGuestAccessViewModel.shouldDisableGenerateGuestLinkButton())
+            coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), null) }
+            coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
+        }
 
     @Test
     fun `given useCase runs with success, when revoking guest link, then invoke it once`() = runTest(dispatcher.default()) {
@@ -266,7 +250,6 @@ class EditGuestAccessViewModelTest {
     @Test
     fun `guest creation is disabled until conversation is observed`() = runTest(dispatcher.default()) {
         val (arrangement, viewModel) = Arrangement(dispatcher).arrange()
-        viewModel.onRequestGuestRoomLink()
         advanceUntilIdle()
         assertEquals(false, viewModel.editGuestAccessState.isGuestAccessAllowed)
         assertEquals(true, viewModel.shouldDisableGenerateGuestLinkButton())
@@ -302,7 +285,6 @@ class EditGuestAccessViewModelTest {
         advanceUntilIdle()
         assertEquals(false, viewModel.editGuestAccessState.isGuestAccessAllowed)
         assertEquals(true, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
         coVerify(exactly = 0) { arrangement.syncConversationCodeUseCase(any()) }
         coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
         coVerify(exactly = 0) { arrangement.updateConversationAccessRole(any(), any(), any()) }
@@ -316,15 +298,13 @@ class EditGuestAccessViewModelTest {
         advanceUntilIdle()
         assertEquals(true, viewModel.editGuestAccessState.isGuestAccessAllowed)
         assertEquals(false, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
-        coVerify(exactly = 1) { arrangement.generateGuestRoomLink(any(), null) }
+        coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), null) }
         coVerify(exactly = 1) { arrangement.syncConversationCodeUseCase(any()) }
 
         flow.value = details(disabled)
         advanceUntilIdle()
         assertEquals(true, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
-        coVerify(exactly = 1) { arrangement.generateGuestRoomLink(any(), null) }
+        coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
     }
 
     @Test
@@ -336,7 +316,6 @@ class EditGuestAccessViewModelTest {
             .arrange()
         advanceUntilIdle()
         assertEquals(false, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
         viewModel.updateGuestAccess(false)
         advanceUntilIdle()
         coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
@@ -349,13 +328,11 @@ class EditGuestAccessViewModelTest {
         coEvery { arrangement.updateConversationAccessRole(any(), any(), any()) } coAnswers { result.await() }
         viewModel.updateGuestAccess(true)
         assertEquals(true, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
         coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
         result.complete(UpdateConversationAccessRoleUseCase.Result.Failure(CoreFailure.MissingClientRegistration))
         advanceUntilIdle()
         assertEquals(false, viewModel.editGuestAccessState.isGuestAccessAllowed)
         assertEquals(true, viewModel.shouldDisableGenerateGuestLinkButton())
-        viewModel.onRequestGuestRoomLink()
         coVerify(exactly = 0) { arrangement.generateGuestRoomLink(any(), any()) }
     }
 

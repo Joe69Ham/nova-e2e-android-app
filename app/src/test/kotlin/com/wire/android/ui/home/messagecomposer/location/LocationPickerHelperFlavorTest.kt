@@ -17,162 +17,48 @@
  */
 package com.wire.android.ui.home.messagecomposer.location
 
-import android.content.Context
 import android.location.Address
 import android.location.Location
-import android.location.LocationManager
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.tasks.CancellationToken
-import com.google.android.gms.tasks.CancellationTokenSource
-import com.google.android.gms.tasks.Task
-import com.wire.android.config.CoroutineTestExtension
-import com.wire.android.util.extension.isGoogleServicesAvailable
-import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
-import io.mockk.mockkConstructor
-import io.mockk.mockkStatic
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.extension.ExtendWith
 
-@ExtendWith(CoroutineTestExtension::class)
+/**
+ * Nova E2E (0eb59fe „Nichts an Dritte“): Der Google-Standortdienst ist entfernt. LocationPickerHelperFlavor gibt den
+ * Standortwunsch deshalb immer an den Weg ohne Google-Dienste weiter. Der frühere Test prüfte noch den Google-Weg
+ * (FusedLocationProviderClient) und kompilierte seit 0eb59fe nicht mehr.
+ */
 class LocationPickerHelperFlavorTest {
 
-    private val dispatcher = StandardTestDispatcher()
+    @Test
+    fun `getLocation always uses the location path without Google services`() = runTest {
+        val helper = mockk<LocationPickerHelper>()
+        val adresse = mockk<GeoLocatedAddress>()
+        coEvery { helper.getLocationWithoutGms(any(), any()) } coAnswers { firstArg<(GeoLocatedAddress) -> Unit>()(adresse) }
+        var erhalten: GeoLocatedAddress? = null
+
+        LocationPickerHelperFlavor(helper).getLocation(onSuccess = { erhalten = it }, onError = {})
+
+        coVerify(exactly = 1) { helper.getLocationWithoutGms(any(), any()) }
+        assertEquals(adresse, erhalten)
+    }
 
     @Test
-    fun `given GMS not available, when getting location, then execute getLocationWithoutGms`() =
-        runTest(dispatcher) {
-            // given
-            val (arrangement, locationPickerHelperFlavor) = Arrangement()
-                .withIsGoogleServicesAvailable(false)
-                .arrange()
+    fun `getLocation forwards errors from the location path without Google services`() = runTest {
+        val helper = mockk<LocationPickerHelper>()
+        coEvery { helper.getLocationWithoutGms(any(), any()) } coAnswers { secondArg<() -> Unit>()() }
+        var fehler = false
 
-            // when
-            locationPickerHelperFlavor.getLocation(onSuccess = arrangement.onSuccess, onError = arrangement.onError)
+        LocationPickerHelperFlavor(helper).getLocation(onSuccess = {}, onError = { fehler = true })
 
-            // then
-            coVerify(exactly = 1) {
-                arrangement.locationPickerHelper.getLocationWithoutGms(any(), any())
-            }
-        }
-
-    @Test
-    fun `given GMS available and location service disabled, when getting location, then execute onError`() =
-        runTest(dispatcher) {
-            // given
-            val (arrangement, locationPickerHelperFlavor) = Arrangement()
-                .withIsGoogleServicesAvailable(true)
-                .withIsLocationServiceEnabled(false)
-                .arrange()
-
-            // when
-            locationPickerHelperFlavor.getLocation(onSuccess = arrangement.onSuccess, onError = arrangement.onError)
-
-            // then
-            coVerify(exactly = 0) {
-                arrangement.onSuccess(any())
-            }
-            coVerify(exactly = 1) {
-                arrangement.onError()
-            }
-        }
-
-    @Test
-    fun `given GMS available and location service enabled, when getting location, then execute onSuccess with location`() =
-        runTest(dispatcher) {
-            // given
-            val location = mockLocation(latitude = 1.0, longitude = 1.0)
-            val address = mockAddress(addressFirstLine = "address")
-            val (arrangement, locationPickerHelperFlavor) = Arrangement()
-                .withIsGoogleServicesAvailable(true)
-                .withIsLocationServiceEnabled(true)
-                .withGetCurrentLocation(location)
-                .withGetGeoLocatedAddress(location, address)
-                .arrange()
-
-            // when
-            locationPickerHelperFlavor.getLocation(onSuccess = arrangement.onSuccess, onError = arrangement.onError)
-
-            // then
-            coVerify(exactly = 1) {
-                arrangement.onSuccess(match { it.location == location && it.address == address })
-            }
-            coVerify(exactly = 0) {
-                arrangement.onError()
-            }
-        }
-
-    inner class Arrangement {
-
-        @MockK
-        private lateinit var context: Context
-
-        @MockK
-        private lateinit var locationManager: LocationManager
-
-        @MockK
-        private lateinit var fusedLocationProviderClient: FusedLocationProviderClient
-
-        @MockK
-        private lateinit var geocoderHelper: GeocoderHelper
-
-        @MockK
-        lateinit var locationPickerHelper: LocationPickerHelper
-
-        val onSuccess: (GeoLocatedAddress) -> Unit = mockk()
-        val onError: () -> Unit = mockk()
-
-        private val locationPickerHelperFlavor by lazy {
-            LocationPickerHelperFlavor(
-                context = context,
-                geocoderHelper = geocoderHelper,
-                locationPickerHelper = locationPickerHelper,
-            )
-        }
-
-        init {
-            MockKAnnotations.init(this, relaxUnitFun = true)
-            mockkStatic(LocationServices::getFusedLocationProviderClient)
-            coEvery { LocationServices.getFusedLocationProviderClient(context) } returns fusedLocationProviderClient
-            coEvery { context.getSystemService(Context.LOCATION_SERVICE) } returns locationManager
-            coEvery { onSuccess(any()) } returns Unit
-            coEvery { onError() } returns Unit
-            coEvery { locationPickerHelper.getLocationWithoutGms(any(), any()) } returns Unit
-        }
-
-        fun withIsGoogleServicesAvailable(isAvailable: Boolean) = apply {
-            mockkStatic("com.wire.android.util.extension.GoogleServicesKt")
-            coEvery { context.isGoogleServicesAvailable() } returns isAvailable
-        }
-
-        fun withIsLocationServiceEnabled(isEnabled: Boolean) = apply {
-            coEvery { locationPickerHelper.isLocationServicesEnabled() } returns isEnabled
-        }
-
-        fun withGetCurrentLocation(location: Location) = apply {
-            val task: Task<Location> = mockk()
-            mockkStatic("kotlinx.coroutines.tasks.TasksKt")
-            coEvery { task.await() } returns location
-            mockkConstructor(CancellationTokenSource::class)
-            coEvery { anyConstructed<CancellationTokenSource>().token } returns mockk()
-            coEvery { fusedLocationProviderClient.getCurrentLocation(any<Int>(), any<CancellationToken>()) } returns task
-        }
-
-        fun withGetGeoLocatedAddress(location: Location, result: Address) = apply {
-            coEvery { geocoderHelper.getGeoLocatedAddress(location) } returns GeoLocatedAddress(result, location)
-        }
-
-        fun arrange() = this to locationPickerHelperFlavor
+        assertEquals(true, fehler)
     }
 }
 
+// Hilfen für GeocoderHelperTest (vorher in dieser Datei definiert)
 fun mockLocation(latitude: Double, longitude: Double) = mockk<Location>().let {
     coEvery { it.latitude } returns latitude
     coEvery { it.longitude } returns longitude

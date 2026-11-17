@@ -36,7 +36,6 @@ import com.wire.kalium.logic.feature.conversation.ObserveConversationDetailsUseC
 import com.wire.kalium.logic.feature.conversation.SyncConversationCodeUseCase
 import com.wire.kalium.logic.feature.conversation.UpdateConversationAccessRoleUseCase
 import com.wire.kalium.logic.feature.conversation.guestroomlink.CanCreatePasswordProtectedLinksUseCase
-import com.wire.kalium.logic.feature.conversation.guestroomlink.GenerateGuestRoomLinkResult
 import com.wire.kalium.logic.feature.conversation.guestroomlink.GenerateGuestRoomLinkUseCase
 import com.wire.kalium.logic.feature.conversation.guestroomlink.ObserveGuestRoomLinkResult
 import com.wire.kalium.logic.feature.conversation.guestroomlink.ObserveGuestRoomLinkUseCase
@@ -227,23 +226,8 @@ class EditGuestAccessViewModel @AssistedInject constructor(
         }
     }
 
-    fun onRequestGuestRoomLink() {
-        if (shouldDisableGenerateGuestLinkButton()) return
-        viewModelScope.launch {
-            if (shouldDisableGenerateGuestLinkButton()) return@launch
-            safeCreateGuestLink(null)
-        }
-    }
-
-    private suspend fun safeCreateGuestLink(password: String?) {
-        editGuestAccessState = editGuestAccessState.copy(isGeneratingGuestRoomLink = true)
-        generateGuestRoomLink(conversationId, password).also {
-            editGuestAccessState = editGuestAccessState.copy(isGeneratingGuestRoomLink = false)
-            if (it is GenerateGuestRoomLinkResult.Failure) {
-                editGuestAccessState = editGuestAccessState.copy(isFailedToGenerateGuestRoomLink = true)
-            }
-        }
-    }
+    // Nova E2E (Joe, 17.11.2026): Gast-Links ohne Passwort lehnt der Server ab – Links entstehen nur noch über
+    // CreatePasswordGuestLinkViewModel (mit Passwort). Hier gibt es bewusst keinen Erzeugungsweg ohne Passwort.
 
     fun onGenerateGuestRoomFailureDialogDismiss() {
         editGuestAccessState = editGuestAccessState.copy(isFailedToGenerateGuestRoomLink = false)

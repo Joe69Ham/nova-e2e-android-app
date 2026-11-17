@@ -50,13 +50,7 @@ fun CreateGuestLinkBottomSheet(
                         )
                     }
                 }
-                add {
-                    CreateInviteLinkSheetItem(
-                        title = stringResource(R.string.create_guest_link_without_password_title),
-                        onClicked = { onItemClick(false) },
-                        enabled = true
-                    )
-                }
+                // Nova E2E (Joe, 17.11.2026): kein Gast-Link ohne Passwort mehr (Server lehnt ihn ab)
             }
         )
     }

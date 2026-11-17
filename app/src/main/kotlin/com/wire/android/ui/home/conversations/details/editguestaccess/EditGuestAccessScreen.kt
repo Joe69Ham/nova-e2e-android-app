@@ -33,14 +33,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import com.wire.android.R
-import com.wire.android.ui.common.bottomsheet.rememberWireModalSheetState
 import com.wire.android.ui.common.bottomsheet.show
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.common.rememberTopBarElevationState
@@ -65,22 +63,13 @@ internal fun EditGuestAccessRouteScreen(
 ) {
     val scrollState = rememberScrollState()
     val snackbarHostState = LocalSnackbarHostState.current
-    val sheetState = rememberWireModalSheetState<Unit>()
-    val onSheetItemClick: (Boolean) -> Unit = { isPasswordProtected ->
-        sheetState.hide()
+    // Nova E2E (Joe, 17.11.2026): Der Server verlangt für Gast-Links ein Passwort. „Link erstellen“ führt deshalb direkt
+    // zur Passwort-Eingabe; den Weg ohne Passwort gibt es nicht mehr. Bestehende Links bleiben sichtbar und widerrufbar.
+    val onCreateLink: () -> Unit = {
         if (!viewModel.shouldDisableGenerateGuestLinkButton()) {
-            if (isPasswordProtected) {
-                onCreatePasswordProtectedLink()
-            } else {
-                viewModel.onRequestGuestRoomLink()
-            }
+            onCreatePasswordProtectedLink()
         }
     }
-    CreateGuestLinkBottomSheet(
-        sheetState = sheetState,
-        onItemClick = remember { onSheetItemClick },
-        isPasswordInviteLinksAllowed = viewModel.editGuestAccessState.isPasswordProtectedLinksAllowed
-    )
 
     WireScaffold(
         modifier = modifier,
@@ -165,7 +154,7 @@ internal fun EditGuestAccessRouteScreen(
                             isGeneratingLink = editGuestAccessState.isGeneratingGuestRoomLink,
                             isRevokingLink = editGuestAccessState.isRevokingLink,
                             link = editGuestAccessState.link,
-                            onCreateLink = sheetState::show,
+                            onCreateLink = onCreateLink,
                             onRevokeLink = ::onRevokeGuestRoomLink,
                             onCopyLink = {
                                 editGuestAccessState = editGuestAccessState.copy(isLinkCopied = true)
