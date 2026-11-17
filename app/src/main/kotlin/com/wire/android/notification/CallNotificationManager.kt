@@ -197,7 +197,9 @@ class CallNotificationManager @Inject constructor(
                 context,
                 key,
                 NovaTelecom.IncomingCall(
-                    displayName = data.conversationName ?: data.callerName ?: data.userName,
+                    // Nova E2E (wie iOS Aufgabe 14): Anrufer-Namen nur mit eingeschalteter Vorschau
+                    displayName = if (novaHideNames(context)) context.getString(R.string.nova_notification_hidden_title)
+                    else data.conversationName ?: data.callerName ?: data.userName,
                     showIncomingCallUi = { notificationManager.notify(tag, id, notification) },
                     answer = answerCallPendingIntent(context, conversationIdString, userIdString),
                     decline = declineCallPendingIntent(context, conversationIdString, userIdString),
@@ -370,7 +372,7 @@ class CallNotificationBuilder @Inject constructor(
         data: CallNotificationData,
         @StringRes defaultCallerName: Int = R.string.notification_call_default_caller_name
     ) =
-        when (data.conversationType) {
+        if (novaHideNames(context)) context.getString(R.string.notification_incoming_call_content) else when (data.conversationType) {
             is Conversation.Type.Group -> {
                 val name = data.callerName.orIfNullOrBlank(context.getString(defaultCallerName))
                 (data.callerTeamName.takeUnless { it.isNullOrBlank() }?.let { "$name @$it" } ?: name)
@@ -385,7 +387,7 @@ class CallNotificationBuilder @Inject constructor(
         @StringRes defaultGroupName: Int = R.string.notification_incoming_call_default_group_name,
         @StringRes defaultCallerName: Int = R.string.notification_call_default_caller_name
     ): String =
-        when (data.conversationType) {
+        if (novaHideNames(context)) context.getString(R.string.nova_notification_hidden_title) else when (data.conversationType) {
             is Conversation.Type.Group -> {
                 data.conversationName.orIfNullOrBlank(context.getString(defaultGroupName))
             }
@@ -400,6 +402,9 @@ class CallNotificationBuilder @Inject constructor(
         private val VIBRATE_PATTERN = longArrayOf(0, 1000, 1000)
     }
 }
+
+/** Nova E2E: ohne Nachrichtenvorschau keine Namen in Anruf-Mitteilung und Anruf-Bildschirm des Systems */
+private fun novaHideNames(context: android.content.Context): Boolean = !NovaNotificationPreview.isEnabled(context)
 
 private fun String?.orIfNullOrBlank(defaultValue: String): String = takeUnless { it.isNullOrBlank() } ?: defaultValue
 

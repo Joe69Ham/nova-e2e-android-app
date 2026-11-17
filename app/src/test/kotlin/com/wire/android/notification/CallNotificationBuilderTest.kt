@@ -39,6 +39,21 @@ class CallNotificationBuilderTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val builder = CallNotificationBuilder(context)
 
+    // Nova E2E: diese Tests prüfen die Namen bei eingeschalteter Vorschau; ohne Vorschau siehe Test unten
+    @org.junit.Before
+    fun vorschauAn() = NovaNotificationPreview.setEnabled(context, true)
+
+    @Test
+    fun `Nova - without notification preview no caller or group name is shown`() {
+        NovaNotificationPreview.setEnabled(context, false)
+        val notification = builder.getOngoingCallNotification(
+            callNotificationData(conversationType = Conversation.Type.OneOnOne, callerName = "Sarah Miller")
+        )
+        val titel = notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        assertEquals(context.getString(R.string.nova_notification_hidden_title), titel)
+        org.junit.Assert.assertFalse(notification.extras.toString().contains("Sarah Miller"))
+    }
+
     @Test
     fun `given outgoing group call with blank conversation name when building notification then use default group title`() {
         val notification = builder.getOutgoingCallNotification(
