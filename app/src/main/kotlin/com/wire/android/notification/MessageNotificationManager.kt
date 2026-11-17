@@ -149,7 +149,8 @@ class MessageNotificationManager
         userId: QualifiedID,
         activeNotifications: Array<StatusBarNotification>
     ) {
-        val conversation = localConversation.intoNotificationConversation()
+        // Nova E2E: Vorschau je Gerät, Standard aus (NovaNotificationPreview)
+        val conversation = localConversation.intoNotificationConversation(hideContent = !NovaNotificationPreview.isEnabled(context))
         val notificationId = getConversationNotificationId(conversation.id, userId.toString())
         getConversationNotification(conversation, userId, activeNotifications)?.let { notification ->
             appLogger.i("$TAG adding ConversationNotification")
@@ -243,6 +244,7 @@ class MessageNotificationManager
                                 setContentIntent(messagePendingIntent(context, conversation.id, userIdString))
                             }
 
+                            is NotificationMessage.Hidden,
                             is NotificationMessage.ObfuscatedMessage -> {
                                 if (conversation.isReplyAllowed) {
                                     val isAppLocked = lockCodeTimeManager.isAppLocked()
@@ -419,7 +421,9 @@ class MessageNotificationManager
     private fun NotificationMessage.intoStyledMessage(): NotificationCompat.MessagingStyle.Message {
         val sender = Person.Builder()
             .apply {
-                if (this@intoStyledMessage is NotificationMessage.ObfuscatedMessage) {
+                if (this@intoStyledMessage is NotificationMessage.Hidden) {
+                    setName(context.getString(R.string.nova_notification_hidden_title))
+                } else if (this@intoStyledMessage is NotificationMessage.ObfuscatedMessage) {
                     setName(context.getString(R.string.notification_obfuscated_message_title))
                 } else {
                     author?.name.also {
@@ -435,6 +439,7 @@ class MessageNotificationManager
             is NotificationMessage.ConnectionRequest -> italicTextFromResId(R.string.notification_connection_request)
             is NotificationMessage.ConversationDeleted -> italicTextFromResId(R.string.notification_conversation_deleted)
             is NotificationMessage.Knock -> italicTextFromResId(R.string.notification_knock)
+            is NotificationMessage.Hidden -> context.getString(R.string.nova_notification_hidden_content)
             is NotificationMessage.ObfuscatedMessage,
             is NotificationMessage.ObfuscatedKnock -> italicTextFromResId(
                 R.string.notification_obfuscated_message_content

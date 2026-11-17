@@ -39,6 +39,12 @@ sealed class NotificationMessage(open val messageId: String, open val author: No
         override val time: Long
     ) : NotificationMessage(messageId, null, time)
 
+    /** Nova E2E: Vorschau aus – keine Angabe zu Absender oder Inhalt */
+    data class Hidden(
+        override val messageId: String,
+        override val time: Long
+    ) : NotificationMessage(messageId, null, time)
+
     data class ObfuscatedKnock(
         override val messageId: String,
         override val time: Long
@@ -90,16 +96,19 @@ enum class CommentResId(@StringRes val value: Int) {
     LOCATION(R.string.notification_shared_location),
 }
 
-fun LocalNotification.Conversation.intoNotificationConversation(): NotificationConversation {
+fun LocalNotification.Conversation.intoNotificationConversation(hideContent: Boolean = false): NotificationConversation {
 
-    val notificationMessages = this.messages.map { it.intoNotificationMessage() }.sortedBy { it.time }
+    // Nova E2E: ohne Vorschau weder Absender noch Text noch Gruppenname
+    val notificationMessages = this.messages
+        .map { if (hideContent) NotificationMessage.Hidden(it.messageId, it.time.toEpochMilliseconds()) else it.intoNotificationMessage() }
+        .sortedBy { it.time }
     val lastMessageTime = this.messages.maxOfOrNull { it.time.toEpochMilliseconds() } ?: 0
 
     return NotificationConversation(
         id = id.toString(),
-        name = conversationName,
+        name = if (hideContent) null else conversationName,
         messages = notificationMessages,
-        isOneToOneConversation = isOneToOneConversation,
+        isOneToOneConversation = hideContent || isOneToOneConversation,
         lastMessageTime = lastMessageTime,
         isReplyAllowed = isReplyAllowed,
     )

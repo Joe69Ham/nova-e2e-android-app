@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.wire.android.ui.home.settings.privacySettingsViewModel
@@ -101,6 +103,8 @@ fun PrivacySettingsScreenContent(
                 )
             }
             WireDivider(color = colorsScheme().divider)
+            NovaNotificationPreviewItem()
+            WireDivider(color = colorsScheme().divider)
             GroupConversationOptionsItem(
                 title = stringResource(R.string.settings_send_read_receipts),
                 switchState = SwitchState.Enabled(value = areReadReceiptsEnabled, onCheckedChange = setReadReceiptsState),
@@ -165,4 +169,49 @@ fun PreviewSendReadReceipts() = WireTheme {
         setAnonymousUsageDataEnabled = {},
         onBackPressed = {},
     )
+}
+
+/**
+ * Nova E2E (Joe, Privatsphäre-Plan, gleich wie iOS): Nachrichtenvorschau in Mitteilungen, je Gerät, Standard aus.
+ * Einschalten nur nach Warnung.
+ */
+@Composable
+private fun NovaNotificationPreviewItem() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var enabled by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.wire.android.notification.NovaNotificationPreview.isEnabled(context))
+    }
+    var showWarning by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    GroupConversationOptionsItem(
+        title = stringResource(R.string.nova_settings_notification_preview),
+        switchState = SwitchState.Enabled(value = enabled, onCheckedChange = { neu ->
+            if (neu) {
+                showWarning = true
+            } else {
+                com.wire.android.notification.NovaNotificationPreview.setEnabled(context, false)
+                enabled = false
+            }
+        }),
+        arrowType = ArrowType.NONE,
+        subtitle = stringResource(id = R.string.nova_settings_notification_preview_description)
+    )
+    if (showWarning) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showWarning = false },
+            title = { androidx.compose.material3.Text(stringResource(R.string.nova_preview_warning_title)) },
+            text = { androidx.compose.material3.Text(stringResource(R.string.nova_preview_warning_message)) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    com.wire.android.notification.NovaNotificationPreview.setEnabled(context, true)
+                    enabled = true
+                    showWarning = false
+                }) { androidx.compose.material3.Text(stringResource(R.string.nova_preview_warning_confirm)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showWarning = false }) {
+                    androidx.compose.material3.Text(stringResource(R.string.nova_preview_warning_cancel))
+                }
+            }
+        )
+    }
 }

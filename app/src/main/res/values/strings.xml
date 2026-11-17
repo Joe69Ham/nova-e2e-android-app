@@ -2066,4 +2066,13 @@ In group conversations, the group admin can overwrite this setting.</string>
     <!-- Nova E2E: 32-Bit-Geräte werden nicht unterstützt (Joe 16.11.2026) -->
     <string name="nova_unsupported_device_title">This device is not supported</string>
     <string name="nova_unsupported_device_text">Nova E²E needs a 64-bit device. This device is 32-bit only and cannot run the end‑to‑end encryption safely.</string>
+    <!-- Nova E2E: Nachrichtenvorschau je Gerät, Standard aus -->
+    <string name="nova_notification_hidden_title">Nova E²E</string>
+    <string name="nova_notification_hidden_content">New message</string>
+    <string name="nova_settings_notification_preview">Message previews in notifications</string>
+    <string name="nova_settings_notification_preview_description">Shows sender and text on the lock screen. Off by default; applies to this device only.</string>
+    <string name="nova_preview_warning_title">Show message previews?</string>
+    <string name="nova_preview_warning_message">Sender and message will then be visible on the lock screen and stored by the operating system in the notification shade. Anyone who has your device in their hands can read them. The content is decrypted only on your device and never passes through Apple or Google.</string>
+    <string name="nova_preview_warning_cancel">Cancel</string>
+    <string name="nova_preview_warning_confirm">Show previews</string>
 </resources>

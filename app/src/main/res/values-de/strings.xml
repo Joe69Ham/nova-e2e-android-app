@@ -1911,4 +1911,13 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <!-- Nova E2E: 32-Bit-Geräte werden nicht unterstützt (Joe 16.11.2026) -->
     <string name="nova_unsupported_device_title">Dieses Gerät wird nicht unterstützt</string>
     <string name="nova_unsupported_device_text">Nova E²E braucht ein 64-Bit-Gerät. Dieses Gerät hat nur 32 Bit und kann die Ende‑zu‑Ende‑Verschlüsselung nicht sicher ausführen.</string>
+    <!-- Nova E2E: Nachrichtenvorschau je Gerät, Standard aus -->
+    <string name="nova_notification_hidden_title">Nova E²E</string>
+    <string name="nova_notification_hidden_content">Neue Nachricht</string>
+    <string name="nova_settings_notification_preview">Nachrichtenvorschau in Mitteilungen</string>
+    <string name="nova_settings_notification_preview_description">Zeigt Absender und Text auf dem Sperrbildschirm. Standard aus; gilt nur für dieses Gerät.</string>
+    <string name="nova_preview_warning_title">Nachrichtenvorschau anzeigen?</string>
+    <string name="nova_preview_warning_message">Absender und Nachricht sind dann auf dem Sperrbildschirm sichtbar und werden vom Betriebssystem in den Mitteilungen gespeichert. Jeder, der dein Gerät in der Hand hat, kann sie lesen. Der Inhalt wird nur auf deinem Gerät entschlüsselt und geht nie über Apple oder Google.</string>
+    <string name="nova_preview_warning_cancel">Abbrechen</string>
+    <string name="nova_preview_warning_confirm">Vorschau anzeigen</string>
 </resources>
