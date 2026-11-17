@@ -42,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +51,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import com.wire.android.ui.home.conversations.model.MessageSource
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -175,17 +179,35 @@ internal fun ConversationMessageList(
     // The encryption notice and the history indicator sit after the last message index.
     fun firstVisibleMessageIndex() = lazyListState.firstVisibleItemIndex.takeIf { it < lazyPagingMessages.itemCount }
 
+    // Nova E2E (Joe, wie WhatsApp, gleich wie iOS Build 15/16): nach eigenem Senden immer ganz nach unten; neue fremde
+    // Nachrichten beim Hochscrollen nicht springen, sondern am „Nach unten“-Knopf zählen.
+    val novaPrevNewestId = remember { mutableStateOf(lazyPagingMessages.itemSnapshotList.firstOrNull()?.header?.messageId) }
+    val novaUnseenCount = remember { mutableIntStateOf(0) }
     LaunchedEffect(lazyPagingMessages.itemCount) {
         if (lazyPagingMessages.itemCount > prevItemCount.value && selectedMessageId == null && replyHighlightRequest == null) {
+            val snapshot = lazyPagingMessages.itemSnapshotList
+            val newest = snapshot.firstOrNull()
+            val newestChanged = prevItemCount.value > 0 && newest != null && newest.header.messageId != novaPrevNewestId.value
             val canScrollToLastMessage = prevItemCount.value > 0 &&
                 lazyListState.firstVisibleItemIndex > 0 &&
                 lazyListState.firstVisibleItemIndex <= MAXIMUM_SCROLLED_MESSAGES_UNTIL_AUTOSCROLL_STOPS
-            if (canScrollToLastMessage) {
+            if (newestChanged && newest?.source == MessageSource.Self) {
                 lazyListState.stopScroll()
                 lazyListState.animateScrollToItem(0)
+                novaUnseenCount.intValue = 0
+            } else if (canScrollToLastMessage) {
+                lazyListState.stopScroll()
+                lazyListState.animateScrollToItem(0)
+            } else if (newestChanged && lazyListState.firstVisibleItemIndex > 0) {
+                val neu = snapshot.indexOfFirst { it?.header?.messageId == novaPrevNewestId.value }.takeIf { it > 0 } ?: 1
+                novaUnseenCount.intValue += neu
             }
+            novaPrevNewestId.value = newest?.header?.messageId
             prevItemCount.value = lazyPagingMessages.itemCount
         }
+    }
+    LaunchedEffect(lazyListState.firstVisibleItemIndex) {
+        if (lazyListState.firstVisibleItemIndex == 0) novaUnseenCount.intValue = 0
     }
 
     LaunchedEffect(lazyListState.isScrollInProgress) {
@@ -552,7 +574,7 @@ internal fun ConversationMessageList(
                 lazyPagingMessages = lazyPagingMessages,
                 playingAudioMessage = playingAudioMessage,
             )
-            JumpToLastMessageButton(lazyListState = lazyListState)
+            JumpToLastMessageButton(lazyListState = lazyListState, unseenCount = novaUnseenCount.intValue)
         }
     }
 }
@@ -766,6 +788,7 @@ private fun updateLastReadMessage(
 fun JumpToLastMessageButton(
     lazyListState: LazyListState,
     modifier: Modifier = Modifier,
+    unseenCount: Int = 0,
     coroutineScope: CoroutineScope = rememberCoroutineScope(),
 ) {
     val bottomPadding = dimensions().typingIndicatorHeight + dimensions().spacing8x
@@ -793,11 +816,16 @@ fun JumpToLastMessageButton(
             shape = CircleShape,
             elevation = FloatingActionButtonDefaults.elevation(dimensions().spacing0x),
         ) {
-            Icon(
-                painter = painterResource(commonR.drawable.ic_keyboard_arrow_down),
-                contentDescription = stringResource(id = R.string.content_description_jump_to_last_message),
-                modifier = Modifier.size(dimensions().spacing32x),
-            )
+            // Nova E2E: Zähler neuer Nachrichten, die beim Hochscrollen angekommen sind
+            BadgedBox(badge = {
+                if (unseenCount > 0) Badge { Text(if (unseenCount > 99) "99+" else unseenCount.toString()) }
+            }) {
+                Icon(
+                    painter = painterResource(commonR.drawable.ic_keyboard_arrow_down),
+                    contentDescription = stringResource(id = R.string.content_description_jump_to_last_message),
+                    modifier = Modifier.size(dimensions().spacing32x),
+                )
+            }
         }
     }
 }
