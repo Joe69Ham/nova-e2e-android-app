@@ -34,11 +34,20 @@ class MeetingNotificationBuilder @Inject constructor(
     private val context: Context,
     private val currentTimeProvider: CurrentTimeProvider,
 ) {
-    fun build(meeting: LocalNotification.Meeting, userId: UserId): Notification = when (meeting) {
-            is LocalNotification.Meeting.Invite -> buildInvite(meeting, userId)
-            is LocalNotification.Meeting.Update -> buildUpdate(meeting, userId)
-            is LocalNotification.Meeting.Cancel -> buildCancel(meeting, userId)
+    fun build(meeting: LocalNotification.Meeting, userId: UserId): Notification = when (val m = meeting.novaWithoutPreview()) {
+            is LocalNotification.Meeting.Invite -> buildInvite(m, userId)
+            is LocalNotification.Meeting.Update -> buildUpdate(m, userId)
+            is LocalNotification.Meeting.Cancel -> buildCancel(m, userId)
         }
+
+    /** Nova E2E: ohne Nachrichtenvorschau weder Termin-Titel noch Organisator in der Mitteilung */
+    private fun novaHides(): Boolean = !NovaNotificationPreview.isEnabled(context)
+
+    private fun LocalNotification.Meeting.novaWithoutPreview(): LocalNotification.Meeting = if (!novaHides()) this else when (this) {
+        is LocalNotification.Meeting.Invite -> copy(meetingTitle = "", author = null)
+        is LocalNotification.Meeting.Update -> copy(meetingTitle = "", author = null)
+        is LocalNotification.Meeting.Cancel -> copy(meetingTitle = "", author = null)
+    }
 
     private fun build(userId: UserId, title: String, smallText: String, bigText: String, time: Instant): Notification =
         NotificationCompat.Builder(context, NotificationConstants.getMeetingsChannelId(userId))
@@ -97,7 +106,7 @@ class MeetingNotificationBuilder @Inject constructor(
     }
 
     fun buildReminder(reminder: MeetingReminder, userId: UserId): Notification {
-        val title = reminder.title.ifBlank { context.getString(R.string.notification_meeting_title) }
+        val title = reminder.title.takeUnless { novaHides() }.orEmpty().ifBlank { context.getString(R.string.notification_meeting_title) }
         val text = context.getString(R.string.notification_meeting_starting_at, DateAndTimeParsers.meetingTime(reminder.startTime))
         return NotificationCompat.Builder(context, NotificationConstants.getMeetingsChannelId(userId))
             .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)

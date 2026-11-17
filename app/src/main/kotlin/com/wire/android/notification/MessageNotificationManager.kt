@@ -372,7 +372,9 @@ class MessageNotificationManager
                     is LocalNotificationUpdateMessageAction.Edit -> {
                         messagesToShow.add(
                             NotificationCompat.MessagingStyle.Message(
-                                updateMessageAction.updateText,
+                                // Nova E2E: ohne Vorschau auch bearbeitete Nachrichten nicht im Klartext
+                                if (NovaNotificationPreview.isEnabled(context)) updateMessageAction.updateText
+                                else context.getString(R.string.nova_notification_hidden_content),
                                 message.timestamp,
                                 message.person
                             ).apply {
@@ -501,7 +503,10 @@ class MessageNotificationManager
             val sender = youPerson(context)
 
             replyText?.let {
-                val replyMessage = NotificationCompat.MessagingStyle.Message(replyText, System.currentTimeMillis(), sender)
+                // Nova E2E: ohne Vorschau auch die eigene Antwort nicht im Klartext auf den Sperrbildschirm
+                val shownText = if (NovaNotificationPreview.isEnabled(context)) replyText
+                else context.getString(R.string.nova_notification_hidden_content)
+                val replyMessage = NotificationCompat.MessagingStyle.Message(shownText, System.currentTimeMillis(), sender)
                 messagesStyle.addMessage(replyMessage)
             }
 

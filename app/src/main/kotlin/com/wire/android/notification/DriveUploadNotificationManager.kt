@@ -185,7 +185,8 @@ class DriveUploadNotificationManager @Inject constructor(
 
     /** Falls back to [title] alone when the conversation name isn't known locally yet. */
     private fun withConversationName(title: String, conversationName: String?): String =
-        conversationName?.let {
+        // Nova E2E: ohne Nachrichtenvorschau kein Unterhaltungsname in der Mitteilung
+        conversationName?.takeIf { NovaNotificationPreview.isEnabled(context) }?.let {
             context.getString(R.string.notification_drive_upload_title_with_conversation, title, it)
         } ?: title
 
