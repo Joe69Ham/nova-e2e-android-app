@@ -105,6 +105,8 @@ fun PrivacySettingsScreenContent(
             WireDivider(color = colorsScheme().divider)
             NovaNotificationPreviewItem()
             WireDivider(color = colorsScheme().divider)
+            NovaOpenInMapsItem()
+            WireDivider(color = colorsScheme().divider)
             GroupConversationOptionsItem(
                 title = stringResource(R.string.settings_send_read_receipts),
                 switchState = SwitchState.Enabled(value = areReadReceiptsEnabled, onCheckedChange = setReadReceiptsState),
@@ -214,4 +216,22 @@ private fun NovaNotificationPreviewItem() {
             }
         )
     }
+}
+
+/** Nova E2E (wie iOS Aufgabe 15): Standort in Karten öffnen erlauben, je Gerät, Standard aus */
+@Composable
+private fun NovaOpenInMapsItem() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var allowed by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(com.wire.android.util.NovaPrivacySettings.allowsOpenInMaps(context))
+    }
+    GroupConversationOptionsItem(
+        title = stringResource(R.string.nova_settings_allow_open_in_maps),
+        switchState = SwitchState.Enabled(value = allowed, onCheckedChange = { neu ->
+            com.wire.android.util.NovaPrivacySettings.setAllowsOpenInMaps(context, neu)
+            allowed = neu
+        }),
+        arrowType = ArrowType.NONE,
+        subtitle = stringResource(id = R.string.nova_settings_allow_open_in_maps_description)
+    )
 }

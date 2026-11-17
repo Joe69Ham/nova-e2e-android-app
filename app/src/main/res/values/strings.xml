@@ -2075,4 +2075,10 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_preview_warning_message">Sender and message will then be visible on the lock screen and stored by the operating system in the notification shade. Anyone who has your device in their hands can read them. The content is decrypted only on your device and never passes through Apple or Google.</string>
     <string name="nova_preview_warning_cancel">Cancel</string>
     <string name="nova_preview_warning_confirm">Show previews</string>
+    <!-- Nova E2E: Standort in Karten öffnen, je Gerät, Standard aus -->
+    <string name="nova_settings_allow_open_in_maps">Allow opening locations in a maps app</string>
+    <string name="nova_settings_allow_open_in_maps_description">Off: received locations stay inside Nova E²E, nothing goes to Google or other map services. On: a location opens in your maps app after a confirmation. Applies to this device only.</string>
+    <string name="nova_location_open_warning">This location will open in your maps app. Its provider (for example Google) can then see the location.</string>
+    <string name="nova_location_open_confirm">Open</string>
+    <string name="nova_location_open_disabled">Opening locations in a maps app is off (Settings → Privacy).</string>
 </resources>

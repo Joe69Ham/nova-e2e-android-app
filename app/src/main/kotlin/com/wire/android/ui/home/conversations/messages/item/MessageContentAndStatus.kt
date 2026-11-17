@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -411,15 +413,41 @@ private fun MessageContent(
         is UIMessageContent.Location -> with(messageContent) {
             val context = LocalContext.current
             val locationUrl = stringResource(urlCoordinates, zoom, latitude, longitude)
+            // Nova E2E (wie iOS Aufgabe 15): Karten-App nur, wenn je Gerät erlaubt, und erst nach Bestätigung
+            var novaConfirmOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val novaDisabledText = stringResource(R.string.nova_location_open_disabled)
             LocationMessageContent(
                 locationName = name,
                 locationUrl = locationUrl,
                 onLocationClick = Clickable(
                     enabled = message.isAvailable,
-                    onClick = { launchGeoIntent(latitude, longitude, name, locationUrl, context) },
+                    onClick = {
+                        if (com.wire.android.util.NovaPrivacySettings.allowsOpenInMaps(context)) {
+                            novaConfirmOpen = true
+                        } else {
+                            android.widget.Toast.makeText(context, novaDisabledText, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
                 ),
                 messageStyle = messageStyle
             )
+            if (novaConfirmOpen) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { novaConfirmOpen = false },
+                    text = { androidx.compose.material3.Text(stringResource(R.string.nova_location_open_warning)) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = {
+                            novaConfirmOpen = false
+                            launchGeoIntent(latitude, longitude, name, locationUrl, context)
+                        }) { androidx.compose.material3.Text(stringResource(R.string.nova_location_open_confirm)) }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { novaConfirmOpen = false }) {
+                            androidx.compose.material3.Text(stringResource(R.string.nova_preview_warning_cancel))
+                        }
+                    }
+                )
+            }
         }
 
         is UIMessageContent.Multipart ->

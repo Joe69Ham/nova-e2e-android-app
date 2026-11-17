@@ -1920,4 +1920,10 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_preview_warning_message">Absender und Nachricht sind dann auf dem Sperrbildschirm sichtbar und werden vom Betriebssystem in den Mitteilungen gespeichert. Jeder, der dein Gerät in der Hand hat, kann sie lesen. Der Inhalt wird nur auf deinem Gerät entschlüsselt und geht nie über Apple oder Google.</string>
     <string name="nova_preview_warning_cancel">Abbrechen</string>
     <string name="nova_preview_warning_confirm">Vorschau anzeigen</string>
+    <!-- Nova E2E: Standort in Karten öffnen, je Gerät, Standard aus -->
+    <string name="nova_settings_allow_open_in_maps">Standort in Karten öffnen erlauben</string>
+    <string name="nova_settings_allow_open_in_maps_description">Aus: Empfangene Standorte bleiben in Nova E²E, nichts geht an Google oder andere Kartendienste. An: Ein Standort öffnet sich nach einer Bestätigung in deiner Karten-App. Gilt nur auf diesem Gerät.</string>
+    <string name="nova_location_open_warning">Dieser Ort wird in deiner Karten-App geöffnet. Deren Anbieter (zum Beispiel Google) kann den Ort dann sehen.</string>
+    <string name="nova_location_open_confirm">Öffnen</string>
+    <string name="nova_location_open_disabled">Öffnen in der Karten-App ist ausgeschaltet (Einstellungen → Datenschutz).</string>
 </resources>
