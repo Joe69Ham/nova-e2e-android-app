@@ -61,7 +61,6 @@ import com.wire.android.ui.common.avatar.UserProfileAvatar
 import com.wire.android.ui.common.button.WireSecondaryIconButton
 import com.wire.android.ui.common.button.wireSecondaryButtonColors
 import com.wire.android.ui.common.dimensions
-import com.wire.android.ui.common.maxTitleLines
 import com.wire.android.ui.common.preview.MultipleThemePreviews
 import com.wire.android.ui.common.spacers.HorizontalSpace
 import com.wire.android.ui.common.topappbar.NavigationIconButton
@@ -132,7 +131,6 @@ private fun ConversationScreenTopAppBarContent(
     isDropDownEnabled: Boolean = false,
     containerColor: Color? = null
 ) {
-    val maxTitleLines = maxTitleLines()
 
     TopAppBar(
         title = {
@@ -155,8 +153,9 @@ private fun ConversationScreenTopAppBarContent(
                 Avatar(conversationAvatar, conversationInfoViewState)
                 Text(
                     text = conversationInfoViewState.conversationName.asString(),
-                    style = MaterialTheme.wireTypography.title02,
-                    maxLines = maxTitleLines,
+                    style = novaCappedTitleStyle(MaterialTheme.wireTypography.title02),
+                    // Nova E2E (wie iOS): immer eine Zeile mit „…“ – mehrzeilig überdeckte der Titel bei größter Schrift den Chat
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(weight = 1f, fill = false)
@@ -502,3 +501,17 @@ fun PreviewConversationScreenTopAppBarShortTitleWithLegalHold() {
         isSearchEnabled = false
     )
 }
+
+/**
+ * Nova E2E (Dynamic Type wie iOS, Chat-Titel max. 22 pt bei 17 pt Basis): Der Titel wächst mit der Systemschrift,
+ * aber höchstens um den Faktor 1,3 – sonst passt er bei größter Schrift nicht in die Kopfleiste.
+ */
+@Composable
+private fun novaCappedTitleStyle(style: androidx.compose.ui.text.TextStyle): androidx.compose.ui.text.TextStyle {
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    if (fontScale <= NOVA_TITLE_MAX_SCALE) return style
+    val faktor = NOVA_TITLE_MAX_SCALE / fontScale
+    return style.copy(fontSize = style.fontSize * faktor, lineHeight = style.lineHeight * faktor)
+}
+
+private const val NOVA_TITLE_MAX_SCALE = 1.3f
