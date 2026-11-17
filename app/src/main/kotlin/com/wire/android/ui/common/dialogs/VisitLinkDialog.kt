@@ -31,7 +31,9 @@ fun VisitLinkDialog(dialogState: VisitLinkDialogState, hideDialog: () -> Unit) {
     if (dialogState is VisitLinkDialogState.Visible) {
         WireDialog(
             title = stringResource(R.string.label_visit_link_title),
-            text = stringResource(R.string.visit_link_dialog_body, dialogState.link),
+            // Nova E2E (wie iOS): echte Domain (Punycode) in der ersten Zeile, darunter die vollständige Adresse
+            text = (com.wire.android.util.NovaLinkDomain.asciiHost(dialogState.link)?.let { "$it\n\n" } ?: "") +
+                stringResource(R.string.visit_link_dialog_body, dialogState.link),
             buttonsHorizontalAlignment = false,
             onDismiss = hideDialog,
             optionButton1Properties = WireDialogButtonProperties(
