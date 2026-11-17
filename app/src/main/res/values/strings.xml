@@ -2081,4 +2081,7 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_location_open_warning">This location will open in your maps app. Its provider (for example Google) can then see the location.</string>
     <string name="nova_location_open_confirm">Open</string>
     <string name="nova_location_open_disabled">Opening locations in a maps app is off (Settings → Privacy).</string>
+    <!-- Nova E2E: Profilbild ansehen -->
+    <string name="nova_profile_picture_view">View</string>
+    <string name="nova_image_viewer_close">Close</string>
 </resources>

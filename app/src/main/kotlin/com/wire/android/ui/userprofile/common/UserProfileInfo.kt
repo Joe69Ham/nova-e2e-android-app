@@ -36,6 +36,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -155,16 +157,20 @@ fun UserProfileInfo(
                 } else {
                     null
                 }
+                // Nova E2E (Joe 18.11.2026): fremdes Profilbild antippen → groß ansehen (nur wenn ein Bild existiert)
+                var novaShowViewer by remember { mutableStateOf(false) }
+                val novaCanView = editableState !is EditableState.IsEditable && avatarAsset != null
+                val novaViewDescription = stringResource(R.string.nova_profile_picture_view)
                 UserProfileAvatar(
                     size = dimensions().avatarDefaultBigSize,
                     temporaryUserBorderWidth = dimensions().avatarBigTemporaryUserBorderWidth,
                     avatarData = userAvatarData,
-                    clickable = remember(editableState) {
+                    clickable = remember(editableState, novaCanView) {
                         Clickable(
-                            enabled = editableState is EditableState.IsEditable,
-                            clickBlockParams = ClickBlockParams(blockWhenSyncing = true, blockWhenConnecting = true),
-                            onClickDescription = onAvatarClickDescription,
-                        ) { onUserProfileClick?.invoke() }
+                            enabled = editableState is EditableState.IsEditable || novaCanView,
+                            clickBlockParams = ClickBlockParams(blockWhenSyncing = !novaCanView, blockWhenConnecting = !novaCanView),
+                            onClickDescription = if (novaCanView) novaViewDescription else onAvatarClickDescription,
+                        ) { if (novaCanView) novaShowViewer = true else onUserProfileClick?.invoke() }
                     },
                     showPlaceholderIfNoAsset = showPlaceholderIfNoAsset,
                     withCrossfadeAnimation = true,
@@ -172,6 +178,9 @@ fun UserProfileInfo(
                         ?: UserProfileAvatarType.WithoutIndicators,
                     contentDescription = contentDescription
                 )
+                if (novaShowViewer && avatarAsset != null) {
+                    com.wire.android.ui.common.nova.NovaImageViewer(avatarAsset.paint()) { novaShowViewer = false }
+                }
             }
             this@Column.AnimatedVisibility(visible = isLoading) {
                 Box(

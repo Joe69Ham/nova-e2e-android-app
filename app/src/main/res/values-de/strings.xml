@@ -1926,4 +1926,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_location_open_warning">Dieser Ort wird in deiner Karten-App geöffnet. Deren Anbieter (zum Beispiel Google) kann den Ort dann sehen.</string>
     <string name="nova_location_open_confirm">Öffnen</string>
     <string name="nova_location_open_disabled">Öffnen in der Karten-App ist ausgeschaltet (Einstellungen → Datenschutz).</string>
+    <!-- Nova E2E: Profilbild ansehen -->
+    <string name="nova_profile_picture_view">Ansehen</string>
+    <string name="nova_image_viewer_close">Schließen</string>
 </resources>

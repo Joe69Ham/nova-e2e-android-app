@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,6 +135,7 @@ private fun AvatarPickerContent(
     onCloseClick: () -> Unit,
     onSaveClick: () -> Unit
 ) {
+    var novaShowViewer by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     WireScaffold(
         topBar = { AvatarPickerTopBar(onCloseClick = onCloseClick) }
     ) { internalPadding ->
@@ -158,12 +161,29 @@ private fun AvatarPickerContent(
         }
     }
 
+    if (novaShowViewer) {
+        com.wire.android.ui.common.nova.NovaImageViewer(coil3.compose.rememberAsyncImagePainter(pictureState.avatarUri)) {
+            novaShowViewer = false
+        }
+    }
+
     WireModalSheetLayout(
         sheetState = state.modalBottomSheetState,
         sheetContent = {
             WireMenuModalSheetContent(
                 header = MenuModalSheetHeader.Visible(title = stringResource(R.string.profile_image_modal_sheet_header_title)),
-                menuItems = listOf(
+                menuItems = listOfNotNull(
+                    // Nova E2E (Joe 18.11.2026): „Ansehen“ ganz oben, nur mit vorhandenem Profilbild
+                    if (pictureState !is PictureState.Empty) {
+                        {
+                            MenuBottomSheetItem(
+                                title = stringResource(R.string.nova_profile_picture_view),
+                                onItemClick = { novaShowViewer = true; state.modalBottomSheetState.hide() }
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     {
                         MenuBottomSheetItem(
                             title = stringResource(R.string.profile_image_choose_from_gallery_menu_item),
