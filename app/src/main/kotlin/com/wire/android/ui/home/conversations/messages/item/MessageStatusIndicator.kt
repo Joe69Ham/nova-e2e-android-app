@@ -65,7 +65,7 @@ fun MessageStatusIndicator(
         MessageFlowStatus.Sent -> {
             Icon(
                 modifier = modifier,
-                painter = painterResource(id = R.drawable.ic_message_sent),
+                painter = painterResource(id = R.drawable.nova_tick_single), // Nova E2E: 1 grauer Haken = gesendet
                 tint = defaultTint,
                 contentDescription = stringResource(R.string.content_description_message_sending_status),
             )
@@ -74,7 +74,7 @@ fun MessageStatusIndicator(
         MessageFlowStatus.Delivered -> {
             Icon(
                 modifier = modifier,
-                painter = painterResource(id = R.drawable.ic_message_delivered),
+                painter = painterResource(id = R.drawable.nova_tick_double), // Nova E2E: 2 graue Haken = zugestellt
                 tint = defaultTint,
                 contentDescription = stringResource(R.string.content_description_message_delivered_status),
             )
@@ -84,8 +84,8 @@ fun MessageStatusIndicator(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     modifier = modifier,
-                    painter = painterResource(id = R.drawable.ic_message_read),
-                    tint = defaultTint,
+                    painter = painterResource(id = R.drawable.nova_tick_double), // Nova E2E: 2 Nova-blaue Haken = gelesen
+                    tint = NovaReadTickColor,
                     contentDescription = stringResource(R.string.content_description_message_read_status),
                 )
                 if (isGroupConversation) {
@@ -139,3 +139,6 @@ fun PreviewMessageStatusDelivered() {
         )
     }
 }
+
+/** Nova E2E: Nova-Blau aus App-Icon D, gleich wie iOS (NovaTicks.readColor #2EABF2) */
+private val NovaReadTickColor = androidx.compose.ui.graphics.Color(0xFF2EABF2)
