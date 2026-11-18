@@ -97,7 +97,7 @@
     "wipe_on_cookie_invalid": false,
     "wipe_on_device_removal": false,
     "wipe_on_rooted_device": false,
-    "websocket_enabled_by_default": false,
+    "websocket_enabled_by_default": true,
     "firebase_push_sender_id": "410684713839",
     "firebase_app_id": "1:410684713839:android:3d2953353ecb79f175169a",
     "google_api_key": "AIzaSyBnthDjSEmOXZ2A4PPXohXFI0WG2UYaUXw",
