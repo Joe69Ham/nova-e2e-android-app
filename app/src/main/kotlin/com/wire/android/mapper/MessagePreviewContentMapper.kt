@@ -343,7 +343,8 @@ fun MessagePreview.uiLastMessageContent(uiTextResolver: UiTextResolver): UILastM
                 is WithUser.MissedCall -> if (isSelfMessage) {
                     SenderWithMessage(
                         userUIText,
-                        StringResource(R.string.last_message_call)
+                        // Nova E2E: eigene Anrufe mit eigener Form („Sie haben angerufen.“ statt „Sie hat angerufen.“)
+                        StringResource(R.string.last_message_self_user_call)
                     )
                 } else {
                     TextMessage(

@@ -1929,4 +1929,6 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <!-- Nova E2E: Profilbild ansehen -->
     <string name="nova_profile_picture_view">Ansehen</string>
     <string name="nova_image_viewer_close">Schließen</string>
+    <!-- Nova E2E: eigener Anruf in der Chatliste -->
+    <string name="last_message_self_user_call">haben angerufen.</string>
 </resources>

@@ -2084,4 +2084,6 @@ In group conversations, the group admin can overwrite this setting.</string>
     <!-- Nova E2E: Profilbild ansehen -->
     <string name="nova_profile_picture_view">View</string>
     <string name="nova_image_viewer_close">Close</string>
+    <!-- Nova E2E: eigener Anruf in der Chatliste -->
+    <string name="last_message_self_user_call">called.</string>
 </resources>
