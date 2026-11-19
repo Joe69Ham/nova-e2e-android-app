@@ -145,7 +145,10 @@ class ObserveCurrentSessionAnalyticsUseCaseTest {
                     )
                     setSelfServerConfig(
                         Arrangement.SERVER_CONFIG_PRODUCTION.copy(
-                            serverLinks = Arrangement.SERVER_CONFIG_PRODUCTION.serverLinks.copy(links = ServerConfig.DUMMY)
+                            serverLinks = Arrangement.SERVER_CONFIG_PRODUCTION.serverLinks.copy(
+                                // Nova: DUMMY-API ist identisch mit PRODUCTION, daher eine eigene Fremd-URL.
+                                links = ServerConfig.DUMMY.copy(api = "https://custom.example.invalid")
+                            )
                         )
                     )
                 }.arrange()
