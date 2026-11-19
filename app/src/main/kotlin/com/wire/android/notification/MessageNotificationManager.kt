@@ -503,10 +503,11 @@ class MessageNotificationManager
                 ?: return // if notification is not in MessagingStyle, then we can't update it
 
             val sender = youPerson(context)
-            val messagesStyle = NotificationCompat.MessagingStyle(sender).apply {
-                conversationTitle = currentStyle.conversationTitle
-                isGroupConversation = currentStyle.isGroupConversation
-                currentStyle.messages.forEach { addMessage(it.withCurrentHiddenMessageText(context)) }
+            // also statt apply: MessagingStyle hat eine eigene apply(BuilderAccessor)-Methode, die sonst gewählt wird
+            val messagesStyle = NotificationCompat.MessagingStyle(sender).also { style ->
+                style.conversationTitle = currentStyle.conversationTitle
+                style.isGroupConversation = currentStyle.isGroupConversation
+                currentStyle.messages.forEach { style.addMessage(it.withCurrentHiddenMessageText(context)) }
             }
 
             replyText?.let {
