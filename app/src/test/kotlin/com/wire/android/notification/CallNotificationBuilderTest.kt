@@ -81,21 +81,52 @@ class CallNotificationBuilderTest {
     }
 
     @Test
-    fun `incoming call and background notification strings use the context language`() {
-        val english = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.ENGLISH) })
-        val german = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.GERMAN) })
-        val data = callNotificationData(conversationType = Conversation.Type.OneOnOne)
-        val englishCall = CallNotificationBuilder(english).getIncomingCallNotification(data, asFullScreenIntent = false)
-        val germanCall = CallNotificationBuilder(german).getIncomingCallNotification(data, asFullScreenIntent = false)
+    fun `incoming call notification does not use CallStyle which would look like a second Telecom call`() {
+        val notification = builder.getIncomingCallNotification(
+            callNotificationData(conversationType = Conversation.Type.OneOnOne),
+            asFullScreenIntent = true
+        )
+        assertEquals(null, notification.extras.getParcelable(Notification.EXTRA_CALL_PERSON))
+        assertEquals(2, notification.actions?.size)
+    }
 
-        assertEquals("Calling…", englishCall.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-        assertEquals("Ruft an…", germanCall.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-        assertEquals("New message", english.getString(R.string.nova_notification_hidden_content))
+    @Test
+    fun `notification strings follow the device language even when the context is German`() {
+        val german = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.GERMAN) })
+        val system = german.withSystemLocale()
         assertEquals("Neue Nachricht", german.getString(R.string.nova_notification_hidden_content))
-        val runningTitle = R.string.notification_persistent_service_running
-        val runningStatus = R.string.settings_service_is_running
-        assertEquals("Nova E²E service is running", english.getString(runningTitle, "Nova E²E", english.getString(runningStatus)))
-        assertEquals("Nova E²E Dienst wird ausgeführt", german.getString(runningTitle, "Nova E²E", german.getString(runningStatus)))
+        assertEquals(
+            system.getString(R.string.nova_notification_hidden_content),
+            german.notificationString(R.string.nova_notification_hidden_content)
+        )
+        assertEquals(
+            "Nova E²E Dienst wird ausgeführt",
+            german.getString(
+                R.string.notification_persistent_service_running,
+                "Nova E²E",
+                german.getString(R.string.settings_service_is_running)
+            )
+        )
+        assertEquals(
+            system.getString(
+                R.string.notification_persistent_service_running,
+                "Nova E²E",
+                system.getString(R.string.settings_service_is_running)
+            ),
+            german.notificationString(
+                R.string.notification_persistent_service_running,
+                "Nova E²E",
+                german.notificationString(R.string.settings_service_is_running)
+            )
+        )
+        val germanCall = CallNotificationBuilder(german).getIncomingCallNotification(
+            callNotificationData(conversationType = Conversation.Type.OneOnOne),
+            asFullScreenIntent = false
+        )
+        assertEquals(
+            german.notificationString(R.string.notification_incoming_call_content),
+            germanCall.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        )
     }
 
     private fun callNotificationData(

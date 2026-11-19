@@ -33,6 +33,7 @@ import com.wire.android.feature.StartPersistentWebsocketIfNecessaryUseCase
 import com.wire.android.notification.NotificationChannelsManager
 import com.wire.android.notification.NotificationConstants
 import com.wire.android.notification.NotificationIds
+import com.wire.android.notification.notificationString
 import com.wire.android.notification.openAppPendingIntent
 import com.wire.android.workmanager.worker.PersistentWebsocketCheckWorker.Companion.NAME
 import com.wire.android.workmanager.worker.PersistentWebsocketCheckWorker.Companion.TAG
@@ -63,9 +64,9 @@ class PersistentWebsocketCheckWorker
             NotificationConstants.OTHER_CHANNEL_NAME
         )
 
-        val title = applicationContext.getString(
+        val title = applicationContext.notificationString(
             R.string.notification_persistent_service_check,
-            applicationContext.getString(R.string.app_name)
+            applicationContext.notificationString(R.string.app_name)
         )
         val notification = NotificationCompat.Builder(applicationContext, NotificationConstants.OTHER_CHANNEL_ID)
             .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)

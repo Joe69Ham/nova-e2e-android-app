@@ -31,7 +31,6 @@ import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
-import androidx.core.content.ContextCompat
 import androidx.core.text.toSpannable
 import com.wire.android.R
 import com.wire.android.appLogger
@@ -374,7 +373,7 @@ class MessageNotificationManager
                             NotificationCompat.MessagingStyle.Message(
                                 // Nova E2E: ohne Vorschau auch bearbeitete Nachrichten nicht im Klartext
                                 if (NovaNotificationPreview.isEnabled(context)) updateMessageAction.updateText
-                                else ContextCompat.getString(context, R.string.nova_notification_hidden_content),
+                                else context.notificationString(R.string.nova_notification_hidden_content),
                                 message.timestamp,
                                 message.person
                             ).apply {
@@ -442,7 +441,7 @@ class MessageNotificationManager
             is NotificationMessage.ConnectionRequest -> italicTextFromResId(R.string.notification_connection_request)
             is NotificationMessage.ConversationDeleted -> italicTextFromResId(R.string.notification_conversation_deleted)
             is NotificationMessage.Knock -> italicTextFromResId(R.string.notification_knock)
-            is NotificationMessage.Hidden -> ContextCompat.getString(context, R.string.nova_notification_hidden_content)
+            is NotificationMessage.Hidden -> context.notificationString(R.string.nova_notification_hidden_content)
             is NotificationMessage.ObfuscatedMessage,
             is NotificationMessage.ObfuscatedKnock -> italicTextFromResId(
                 R.string.notification_obfuscated_message_content
@@ -513,7 +512,7 @@ class MessageNotificationManager
             replyText?.let {
                 // Nova E2E: ohne Vorschau auch die eigene Antwort nicht im Klartext auf den Sperrbildschirm
                 val shownText = if (NovaNotificationPreview.isEnabled(context)) replyText
-                else ContextCompat.getString(context, R.string.nova_notification_hidden_content)
+                else context.notificationString(R.string.nova_notification_hidden_content)
                 val replyMessage = NotificationCompat.MessagingStyle.Message(shownText, System.currentTimeMillis(), sender).apply {
                     extras.putBoolean(HIDDEN_MESSAGE_EXTRA, !NovaNotificationPreview.isEnabled(context))
                 }
@@ -541,7 +540,7 @@ class MessageNotificationManager
             context: Context
         ): NotificationCompat.MessagingStyle.Message {
             if (!extras.getBoolean(HIDDEN_MESSAGE_EXTRA) && NovaNotificationPreview.isEnabled(context)) return this
-            val hiddenText = ContextCompat.getString(context, R.string.nova_notification_hidden_content)
+            val hiddenText = context.notificationString(R.string.nova_notification_hidden_content)
             if (text == hiddenText && extras.getBoolean(HIDDEN_MESSAGE_EXTRA)) return this
             return NotificationCompat.MessagingStyle.Message(hiddenText, timestamp, person).also {
                 it.extras.putAll(extras)

@@ -18,7 +18,6 @@
 
 package com.wire.android.services
 
-import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationManager
@@ -40,6 +39,7 @@ import com.wire.android.notification.NotificationConstants.WEB_SOCKET_CHANNEL_ID
 import com.wire.android.notification.NotificationConstants.WEB_SOCKET_CHANNEL_NAME
 import com.wire.android.notification.NotificationIds
 import com.wire.android.notification.WireNotificationManager
+import com.wire.android.notification.notificationString
 import com.wire.android.notification.openAppPendingIntent
 import com.wire.android.util.dispatchers.DispatcherProvider
 import com.wire.android.ui.nova.NovaDeviceSupport
@@ -136,24 +136,22 @@ class PersistentWebSocketService : Service() {
         }
     }
 
-    @SuppressLint("MissingPermission")
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (isServiceStarted) {
-            getSystemService(NotificationManager::class.java)?.notify(
-                NotificationIds.PERSISTENT_NOTIFICATION_ID.ordinal,
-                foregroundNotification()
-            )
+            // Update the FGS notification in place. NotificationManager.notify() on the same id
+            // can leave a second, stale-locale copy next to the foreground notification.
+            generateForegroundNotification()
         }
     }
 
     private fun foregroundNotification(): Notification =
         NotificationCompat.Builder(this, WEB_SOCKET_CHANNEL_ID)
             .setContentTitle(
-                getString(
+                notificationString(
                     R.string.notification_persistent_service_running,
-                    getString(R.string.app_name),
-                    getString(R.string.settings_service_is_running)
+                    notificationString(R.string.app_name),
+                    notificationString(R.string.settings_service_is_running)
                 )
             )
             .setSmallIcon(R.drawable.websocket_notification_icon_small)
@@ -167,6 +165,8 @@ class PersistentWebSocketService : Service() {
 
     private fun generateForegroundNotification() {
         notificationChannelsManager.createRegularChannel(WEB_SOCKET_CHANNEL_ID, WEB_SOCKET_CHANNEL_NAME)
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(NotificationIds.PERSISTENT_CHECK_NOTIFICATION_ID.ordinal)
         val notification = foregroundNotification()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
