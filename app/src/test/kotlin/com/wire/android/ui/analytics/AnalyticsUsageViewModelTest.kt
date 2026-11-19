@@ -132,7 +132,9 @@ class AnalyticsUsageViewModelTest {
     companion object {
         val PRODUCTION_SERVER_CONFIG = newServerConfig(1).copy(links = ServerConfig.PRODUCTION)
         val STAGING_SERVER_CONFIG = newServerConfig(1).copy(links = ServerConfig.STAGING)
-        val CUSTOM_SERVER_CONFIG = newServerConfig(1).copy(links = ServerConfig.DUMMY)
+
+        // Nova: ServerConfig.DUMMY zeigt auf dasselbe API wie PRODUCTION und wäre kein Fremd-Backend.
+        val CUSTOM_SERVER_CONFIG = newServerConfig(1)
 
         enum class TestParams(
             val serverConfig: ServerConfig,

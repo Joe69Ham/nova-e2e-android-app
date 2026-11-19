@@ -21,8 +21,10 @@ package com.wire.android.ui.home.conversations.messages
 import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.paging.testing.asSnapshot
+import app.cash.turbine.Event
 import app.cash.turbine.ReceiveTurbine
 import app.cash.turbine.test
+import com.wire.android.BuildConfig
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestMessage
 import com.wire.android.framework.TestMessage.GENERIC_ASSET_CONTENT
@@ -388,9 +390,15 @@ class ConversationMessagesViewModelTest {
             arrangement.withPaginatedMessagesReturning(PagingData.from(listOf<UIMessage>(message)))
             advanceUntilIdle()
 
-            awaitMessageIds(
-                expectedMessageIds = listOf("offline-message:${arrangement.conversationId}:before:sent", "sent")
-            )
+            // Nova: prod hat pending_messages aus. Der Offline-Hinweis hängt an diesem Schalter
+            // und ein Netzwechsel erzeugt dann keine neue Nachrichtenliste.
+            if (BuildConfig.PENDING_MESSAGES) {
+                awaitMessageIds(
+                    expectedMessageIds = listOf("offline-message:${arrangement.conversationId}:before:sent", "sent")
+                )
+            } else {
+                assertNoOfflineIndicator(cancelAndConsumeRemainingEvents())
+            }
         }
     }
 
@@ -407,7 +415,8 @@ class ConversationMessagesViewModelTest {
             arrangement.withPaginatedMessagesReturning(PagingData.from(listOf(message)))
 
             assertEquals(
-                listOf("offline-message:${arrangement.conversationId}:before:sent", "sent"),
+                // Nova: ohne pending_messages bleibt die Liste ohne Offline-Zeile.
+                offlineAwareMessageIds(arrangement.conversationId, "sent"),
                 flowOf(awaitItem()).asSnapshot().map { it.header.messageId }
             )
         }
@@ -425,7 +434,8 @@ class ConversationMessagesViewModelTest {
         viewModel.conversationViewState.messages.test {
             arrangement.withPaginatedMessagesReturning(PagingData.from(listOf(message)))
             assertEquals(
-                listOf("offline-message:${arrangement.conversationId}:before:sent", "sent"),
+                // Nova: ohne pending_messages war die Offline-Zeile nie eingefügt.
+                offlineAwareMessageIds(arrangement.conversationId, "sent"),
                 flowOf(awaitItem()).asSnapshot().map { it.header.messageId }
             )
 
@@ -433,7 +443,11 @@ class ConversationMessagesViewModelTest {
             arrangement.withPaginatedMessagesReturning(PagingData.from(listOf<UIMessage>(message)))
             advanceUntilIdle()
 
-            awaitMessageIds(expectedMessageIds = listOf("sent"))
+            if (BuildConfig.PENDING_MESSAGES) {
+                awaitMessageIds(expectedMessageIds = listOf("sent"))
+            } else {
+                assertNoOfflineIndicator(cancelAndConsumeRemainingEvents())
+            }
         }
     }
 
@@ -465,6 +479,21 @@ class ConversationMessagesViewModelTest {
             if (latestMessageIds == expectedMessageIds) return
         }
         assertEquals(expectedMessageIds, latestMessageIds)
+    }
+
+    // Nova: Offline-Zeile nur, wenn pending_messages an ist. Sonst bleibt die gesendete Nachricht allein.
+    private fun offlineAwareMessageIds(conversationId: ConversationId, sentMessageId: String): List<String> =
+        if (BuildConfig.PENDING_MESSAGES) {
+            listOf("offline-message:$conversationId:before:$sentMessageId", sentMessageId)
+        } else {
+            listOf(sentMessageId)
+        }
+
+    private suspend fun assertNoOfflineIndicator(events: List<Event<PagingData<UIMessage>>>) {
+        events.filterIsInstance<Event.Item<PagingData<UIMessage>>>().forEach { event ->
+            val messageIds = flowOf(event.value).asSnapshot().map { it.header.messageId }
+            assertTrue(messageIds.none { it.startsWith("offline-message:") })
+        }
     }
 
     private companion object {
