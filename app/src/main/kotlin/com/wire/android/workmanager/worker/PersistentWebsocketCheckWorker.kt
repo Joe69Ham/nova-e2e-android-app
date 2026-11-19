@@ -63,8 +63,10 @@ class PersistentWebsocketCheckWorker
             NotificationConstants.OTHER_CHANNEL_NAME
         )
 
-        val title = "${applicationContext.getString(R.string.app_name)} " +
-                applicationContext.getString(R.string.settings_service_is_running)
+        val title = applicationContext.getString(
+            R.string.notification_persistent_service_check,
+            applicationContext.getString(R.string.app_name)
+        )
         val notification = NotificationCompat.Builder(applicationContext, NotificationConstants.OTHER_CHANNEL_ID)
             .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)
             .setAutoCancel(true)

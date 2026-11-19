@@ -21,6 +21,7 @@
 package com.wire.android.notification
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -178,7 +179,8 @@ fun answerCallPendingIntent(context: Context, conversationId: String, userId: St
         it.notification.channelId.contains(NotificationConstants.INCOMING_CALL_CHANNEL_ID) ||
                 it.notification.channelId.contains(NotificationConstants.ONGOING_CALL_CHANNEL_ID)
     } != null
-    val canAnswerCallWithoutUserInteraction = !isAlreadyHavingACall &&
+    val isKeyguardLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    val canAnswerCallWithoutUserInteraction = !isKeyguardLocked && !isAlreadyHavingACall &&
             (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
 
     return if (canAnswerCallWithoutUserInteraction) {

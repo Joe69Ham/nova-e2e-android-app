@@ -65,6 +65,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     private lateinit var observeIncomingCallJob: Job
+    private var isAnswering = false
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -103,11 +104,9 @@ class IncomingCallViewModel @AssistedInject constructor(
     fun declineCall() {
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
+            callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
+            incomingCallState = incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
             launch { rejectCall(conversationId = conversationId) }
-            launch {
-                incomingCallState =
-                    incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
-            }
             sendAction(IncomingCallViewActions.RejectedCall(conversationId))
         }
     }
@@ -134,25 +133,27 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     fun acceptCall() {
         viewModelScope.launch {
-            if (observeEstablishedCallSharedFlow.first() != null) {
+            val establishedCall = observeEstablishedCallSharedFlow.first()
+            if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            if (establishedCall != null) {
                 showJoinCallAnywayDialog()
             } else {
+                isAnswering = true
                 dismissJoinCallAnywayDialog()
                 observeIncomingCallJob.cancel()
 
+                callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
                 acceptCall(conversationId = conversationId)
                 incomingCallState = incomingCallState.copy(
                     flowState = IncomingCallState.FlowState.CallAccepted(conversationId)
                 )
-                callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
             }
         }
     }
 
     fun bringBackNotificationIfNeeded() {
         viewModelScope.launch {
-            // if call is already accepted or waiting with accepting for the unlock, no need to bring back the notification
-            if (incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted) return@launch
+            if (isAnswering || incomingCallState.flowState !is IncomingCallState.FlowState.Default) return@launch
             callNotificationManager.bringBackIncomingCallNotification(currentAccount.toString(), conversationId.toString())
         }
     }

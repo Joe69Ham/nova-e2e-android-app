@@ -209,7 +209,7 @@ class ServicesManagerTest {
         }
 
     @Test
-    fun `given ongoing call service already started, when needs to answer the same call, then do not start again`() =
+    fun `given a previous answer in the same conversation, when answering again, send the new command`() =
         runTest(dispatcherProvider.main()) {
             // given
             val userId = UserId("userId", "domain")
@@ -226,7 +226,7 @@ class ServicesManagerTest {
             // when
             servicesManager.startCallServiceToAnswer(userId, conversationId)
             // then
-            verify(exactly = 0) { arrangement.context.startService(intentForAction) }
+            verify(exactly = 1) { arrangement.context.startService(intentForAction) }
             verify(exactly = 0) { arrangement.context.startService(arrangement.callServiceIntent) }
             verify(exactly = 0) { arrangement.context.startService(arrangement.ongoingCallServiceIntentWithStopArgument) }
             verify(exactly = 0) { arrangement.context.stopService(arrangement.callServiceIntent) }

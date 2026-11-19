@@ -31,7 +31,6 @@ import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import com.wire.android.appLogger
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Meldet eingehende Anrufe über Androids Telecom-Framework (selbstverwalteter ConnectionService).
@@ -47,6 +46,7 @@ object NovaTelecom {
     private const val TAG = "NovaTelecom"
     private const val ACCOUNT_ID = "nova-e2e"
     private const val EXTRA_CALL_KEY = "nova_call_key"
+    private const val EXTRA_REQUEST_ID = "nova_request_id"
 
     /** Was zu einem klingelnden Anruf gehört: Anzeige der Klingel-UI und die Aktionen der Benachrichtigung. */
     class IncomingCall(
@@ -57,8 +57,11 @@ object NovaTelecom {
         val hangUp: PendingIntent,
     )
 
-    private val pending = ConcurrentHashMap<String, IncomingCall>()
-    private val connections = ConcurrentHashMap<String, NovaConnection>()
+    private data class IncomingRequest(val id: Long, val call: IncomingCall)
+
+    private var nextRequestId = 0L
+    private val pending = mutableMapOf<String, IncomingRequest>()
+    private val connections = mutableMapOf<String, NovaConnection>()
 
     fun key(userId: String, conversationId: String) = "$userId|$conversationId"
 
@@ -81,11 +84,17 @@ object NovaTelecom {
      * Meldet einen eingehenden Anruf. Bei Erfolg zeigt das System über [Connection.onShowIncomingCallUi] die
      * Klingel-UI an; sonst wird [IncomingCall.showIncomingCallUi] sofort aufgerufen.
      */
+    @Synchronized
     fun reportIncomingCall(context: Context, key: String, call: IncomingCall) {
-        if (connections.containsKey(key) || pending.containsKey(key)) {
-            call.showIncomingCallUi()
+        connections[key]?.let {
+            if (it.state == Connection.STATE_RINGING) it.updateIncomingCall(call)
             return
         }
+        pending[key]?.let {
+            pending[key] = it.copy(call = call)
+            return
+        }
+
         val telecom = telecom(context)
         val handle = handle(context)
         val permitted = runCatching { telecom?.isIncomingCallPermitted(handle) == true }.getOrDefault(false)
@@ -94,59 +103,80 @@ object NovaTelecom {
             call.showIncomingCallUi()
             return
         }
-        pending[key] = call
+        val request = IncomingRequest(++nextRequestId, call)
+        pending[key] = request
         val extras = Bundle().apply {
-            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
-            putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, Bundle().apply { putString(EXTRA_CALL_KEY, key) })
+            putString(EXTRA_CALL_KEY, key)
+            putLong(EXTRA_REQUEST_ID, request.id)
         }
         runCatching { telecom.addNewIncomingCall(handle, extras) }.onFailure {
             appLogger.w("$TAG: addNewIncomingCall failed: ${it.message}")
-            pending.remove(key)
-            call.showIncomingCallUi()
+            if (pending[key]?.id == request.id) pending.remove(key)?.call?.showIncomingCallUi()
         }
     }
 
-    /** Der Anruf klingelt nicht mehr (angenommen, abgelehnt, anderswo angenommen oder vom Anrufer beendet). */
+    /** Called by the app after the local user has confirmed the answer and has audio permission. */
+    @Synchronized
+    internal fun activate(key: String): NovaConnection? {
+        pending.remove(key)
+        return connections[key]?.takeIf { it.state == Connection.STATE_RINGING }?.also { it.setActive() }
+    }
+
+    @Synchronized
     fun endRinging(key: String) {
         pending.remove(key)
         connections[key]?.takeIf { it.state == Connection.STATE_RINGING }?.let {
-            it.setDisconnected(DisconnectCause(DisconnectCause.OTHER))
-            it.destroy()
-            connections.remove(key)
+            close(key, it, DisconnectCause.OTHER)
         }
     }
 
-    /** Der Anruf ist beendet. */
-    fun endCall(key: String) {
-        pending.remove(key)
-        connections.remove(key)?.let {
-            it.setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
-            it.destroy()
-        }
-    }
+    internal fun endCall(connection: NovaConnection) = close(connection.key, connection, DisconnectCause.OTHER)
 
+    @Synchronized
     internal fun createConnection(request: ConnectionRequest?): Connection? {
-        val key = request?.extras?.getString(EXTRA_CALL_KEY)
-            ?: request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)?.getString(EXTRA_CALL_KEY)
-            ?: return null
-        val call = pending.remove(key) ?: return null
-        return NovaConnection(key, call).also { connections[key] = it }
+        val extras = request?.callExtras() ?: return null
+        val key = extras.getString(EXTRA_CALL_KEY) ?: return null
+        val incoming = pending[key]?.takeIf { it.id == extras.getLong(EXTRA_REQUEST_ID) } ?: return null
+        pending.remove(key)
+        return NovaConnection(key, incoming.call).also { connections[key] = it }
     }
 
+    @Synchronized
     internal fun failed(request: ConnectionRequest?) {
-        val key = request?.extras?.getString(EXTRA_CALL_KEY)
-            ?: request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)?.getString(EXTRA_CALL_KEY)
-            ?: return
-        pending.remove(key)?.showIncomingCallUi()
+        val extras = request?.callExtras() ?: return
+        val key = extras.getString(EXTRA_CALL_KEY) ?: return
+        if (pending[key]?.id == extras.getLong(EXTRA_REQUEST_ID)) {
+            pending.remove(key)?.call?.showIncomingCallUi()
+        }
     }
 
-    internal fun forget(key: String) {
+    private fun ConnectionRequest.callExtras(): Bundle? =
+        extras?.takeIf { it.containsKey(EXTRA_CALL_KEY) }
+            ?: extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)
+
+    @Synchronized
+    private fun close(key: String, connection: NovaConnection, cause: Int, action: PendingIntent? = null) {
+        if (connections[key] !== connection) return
         connections.remove(key)
+        connection.setDisconnected(DisconnectCause(cause))
+        connection.destroy()
+        action?.fire()
+    }
+
+    @Synchronized
+    private fun disconnect(connection: NovaConnection) =
+        close(connection.key, connection, DisconnectCause.LOCAL, connection.disconnectAction())
+
+    @Synchronized
+    private fun whileRinging(connection: NovaConnection, action: () -> Unit) {
+        if (connections[connection.key] === connection && connection.state == Connection.STATE_RINGING) action()
     }
 
     private fun PendingIntent.fire() = runCatching { send() }.onFailure { appLogger.w("$TAG: action failed: ${it.message}") }
 
-    internal class NovaConnection(private val key: String, private val call: IncomingCall) : Connection() {
+    internal class NovaConnection(internal val key: String, private var call: IncomingCall) : Connection() {
+        private var hasShownIncomingCallUi = false
+
         init {
             connectionProperties = PROPERTY_SELF_MANAGED
             audioModeIsVoip = true
@@ -156,32 +186,28 @@ object NovaTelecom {
             setRinging()
         }
 
-        override fun onShowIncomingCallUi() = call.showIncomingCallUi()
-
-        override fun onAnswer() {
-            setActive()
-            call.answer.fire()
+        internal fun updateIncomingCall(updatedCall: IncomingCall) {
+            call = updatedCall
+            setCallerDisplayName(call.displayName, TelecomManager.PRESENTATION_ALLOWED)
+            if (hasShownIncomingCallUi) call.showIncomingCallUi()
         }
+
+        override fun onShowIncomingCallUi() = whileRinging(this) {
+            hasShownIncomingCallUi = true
+            call.showIncomingCallUi()
+        }
+
+        override fun onAnswer() = whileRinging(this) { call.answer.fire() }
 
         override fun onAnswer(videoState: Int) = onAnswer()
 
-        override fun onReject() {
-            call.decline.fire()
-            close(DisconnectCause.REJECTED)
-        }
+        override fun onReject() = whileRinging(this) { close(key, this, DisconnectCause.REJECTED, call.decline) }
 
-        override fun onDisconnect() {
-            call.hangUp.fire()
-            close(DisconnectCause.LOCAL)
-        }
+        override fun onDisconnect() = disconnect(this)
 
-        override fun onAbort() = close(DisconnectCause.OTHER)
+        internal fun disconnectAction() = if (state == STATE_RINGING) call.decline else call.hangUp
 
-        private fun close(cause: Int) {
-            setDisconnected(DisconnectCause(cause))
-            destroy()
-            forget(key)
-        }
+        override fun onAbort() = close(key, this, DisconnectCause.OTHER)
     }
 }
 

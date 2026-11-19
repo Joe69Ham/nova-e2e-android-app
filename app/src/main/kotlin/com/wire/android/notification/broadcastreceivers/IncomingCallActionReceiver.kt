@@ -78,13 +78,13 @@ class IncomingCallActionReceiver : BroadcastReceiver() {
         }
 
         coroutineScope.launch(Dispatchers.Default) {
+            callNotificationManager.hideIncomingCallNotification(userId.toString(), conversationIdString)
             with(coreLogic.getSessionScope(userId)) {
                 val conversationId = qualifiedIdMapper.fromStringToQualifiedID(conversationIdString)
                 if (action == ACTION_DECLINE_CALL) {
                     calls.rejectCall(conversationId)
                 }
             }
-            callNotificationManager.hideIncomingCallNotification(userId.toString(), conversationIdString)
         }
     }
 

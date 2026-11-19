@@ -22,6 +22,7 @@ import android.app.Notification
 import android.content.Context
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import com.wire.android.calling.telecom.NovaTelecom
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.CallNotificationManager.Companion.DEBOUNCE_TIME
@@ -40,9 +41,12 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -433,6 +437,70 @@ class CallNotificationManagerTest {
                 arrangement.notificationManager.notify(tag, id, notification)
             }
         }
+
+    @Test
+    fun `an incoming call disappearing releases Telecom without a visible notification or waiting for debounce`() =
+        runTest(dispatcherProvider.main()) {
+            val (_, manager) = Arrangement().arrange()
+            val key = NovaTelecom.key(TEST_USER_ID1.toString(), TEST_CALL1.conversationId.toString())
+            mockkObject(NovaTelecom)
+            try {
+                every { NovaTelecom.endRinging(key) } returns Unit
+                manager.handleIncomingCalls(listOf(TEST_CALL1, TEST_CALL2), TEST_USER_ID1, "user name")
+                advanceUntilIdle()
+
+                // Kalium removes closed, missed, rejected and answered-elsewhere calls from this list.
+                manager.handleIncomingCalls(listOf(TEST_CALL2), TEST_USER_ID1, "user name")
+                verify(exactly = 1) { NovaTelecom.endRinging(key) }
+            } finally {
+                unmockkObject(NovaTelecom)
+            }
+        }
+
+    @Test
+    fun `local answer retains the active Telecom connection until the call ends`() = runTest(dispatcherProvider.main()) {
+        val (arrangement, manager) = Arrangement().arrange()
+        val activeCalls = MutableStateFlow(listOf(TEST_CALL1))
+        val connection = mockk<NovaTelecom.NovaConnection>()
+        val conversation = TEST_CALL1.conversationId
+        val key = NovaTelecom.key(TEST_USER_ID1.toString(), conversation.toString())
+        every { arrangement.coreLogic.getSessionScope(TEST_USER_ID1).calls.observeActiveCalls() } returns activeCalls
+
+        mockkObject(NovaTelecom)
+        try {
+            every { NovaTelecom.activate(key) } returns connection
+            every { NovaTelecom.endCall(connection) } returns Unit
+
+            manager.markIncomingCallAnswered(TEST_USER_ID1, conversation)
+            advanceUntilIdle()
+            verify(exactly = 1) { NovaTelecom.activate(key) }
+            verify(exactly = 0) { NovaTelecom.endCall(connection) }
+
+            activeCalls.value = listOf(TEST_CALL1.copy(status = CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+            verify(exactly = 0) { NovaTelecom.endCall(connection) }
+
+            activeCalls.value = emptyList()
+            advanceUntilIdle()
+            verify(exactly = 1) { NovaTelecom.endCall(connection) }
+        } finally {
+            unmockkObject(NovaTelecom)
+        }
+    }
+
+    @Test
+    fun `a replacement call with identical details is reported after the previous call ends`() = runTest(dispatcherProvider.main()) {
+        val (arrangement, manager) = Arrangement().arrange()
+        manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+        advanceUntilIdle()
+        arrangement.clearRecordedCalls()
+
+        manager.handleIncomingCalls(emptyList(), TEST_USER_ID1, "user name")
+        manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+        advanceUntilIdle()
+
+        verify(exactly = 1) { arrangement.notificationManager.notify(any(), any(), any()) }
+    }
 
     private inner class Arrangement {
 

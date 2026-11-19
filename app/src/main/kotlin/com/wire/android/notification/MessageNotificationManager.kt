@@ -31,6 +31,7 @@ import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.content.ContextCompat
 import androidx.core.text.toSpannable
 import com.wire.android.R
 import com.wire.android.appLogger
@@ -314,15 +315,14 @@ class MessageNotificationManager
      * OR null if there is no new messages in conversation and no need to update the existed notification
      */
     private fun NotificationCompat.MessagingStyle?.addMessages(conversation: NotificationConversation): NotificationCompat.Style? {
+        val previousMessages = this?.messages.orEmpty().map { it.withCurrentHiddenMessageText(context) }
         val messagesToAdd = conversation.messages
             .map { it.intoStyledMessage() }
             .filter { notificationMessage ->
                 // to not notify about messages that are already there
-                this?.messages
-                    ?.find {
-                        it.text.toString() == notificationMessage.text.toString()
-                                && it.timestamp == notificationMessage.timestamp
-                    } == null
+                previousMessages.none {
+                    it.text.toString() == notificationMessage.text.toString() && it.timestamp == notificationMessage.timestamp
+                }
             }
 
         if (messagesToAdd.isEmpty()) {
@@ -337,7 +337,7 @@ class MessageNotificationManager
         notificationStyle.conversationTitle = getConversationTitle(conversation)
         notificationStyle.isGroupConversation = !conversation.isOneToOneConversation
 
-        this?.messages?.forEach { notificationMessage ->
+        previousMessages.forEach { notificationMessage ->
             notificationStyle.addMessage(notificationMessage)
         }
 
@@ -368,17 +368,18 @@ class MessageNotificationManager
                     ?.action
 
                 when (updateMessageAction) {
-                    null -> messagesToShow.add(message)
+                    null -> messagesToShow.add(message.withCurrentHiddenMessageText(context))
                     is LocalNotificationUpdateMessageAction.Edit -> {
                         messagesToShow.add(
                             NotificationCompat.MessagingStyle.Message(
                                 // Nova E2E: ohne Vorschau auch bearbeitete Nachrichten nicht im Klartext
                                 if (NovaNotificationPreview.isEnabled(context)) updateMessageAction.updateText
-                                else context.getString(R.string.nova_notification_hidden_content),
+                                else ContextCompat.getString(context, R.string.nova_notification_hidden_content),
                                 message.timestamp,
                                 message.person
                             ).apply {
                                 extras.putString(MESSAGE_ID_EXTRA, updateMessageAction.newMessageId)
+                                extras.putBoolean(HIDDEN_MESSAGE_EXTRA, !NovaNotificationPreview.isEnabled(context))
                             }
                         )
                     }
@@ -441,7 +442,7 @@ class MessageNotificationManager
             is NotificationMessage.ConnectionRequest -> italicTextFromResId(R.string.notification_connection_request)
             is NotificationMessage.ConversationDeleted -> italicTextFromResId(R.string.notification_conversation_deleted)
             is NotificationMessage.Knock -> italicTextFromResId(R.string.notification_knock)
-            is NotificationMessage.Hidden -> context.getString(R.string.nova_notification_hidden_content)
+            is NotificationMessage.Hidden -> ContextCompat.getString(context, R.string.nova_notification_hidden_content)
             is NotificationMessage.ObfuscatedMessage,
             is NotificationMessage.ObfuscatedKnock -> italicTextFromResId(
                 R.string.notification_obfuscated_message_content
@@ -449,6 +450,7 @@ class MessageNotificationManager
         }
         return NotificationCompat.MessagingStyle.Message(message, time, sender).apply {
             extras.putString(MESSAGE_ID_EXTRA, this@intoStyledMessage.messageId)
+            extras.putBoolean(HIDDEN_MESSAGE_EXTRA, this@intoStyledMessage is NotificationMessage.Hidden)
         }
     }
 
@@ -497,16 +499,23 @@ class MessageNotificationManager
                 ?.notification
                 ?: return // if there is no notification for this conversation, then there is nothing to update
 
-            val messagesStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(currentNotification)
+            val currentStyle = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(currentNotification)
                 ?: return // if notification is not in MessagingStyle, then we can't update it
 
             val sender = youPerson(context)
+            val messagesStyle = NotificationCompat.MessagingStyle(sender).apply {
+                conversationTitle = currentStyle.conversationTitle
+                isGroupConversation = currentStyle.isGroupConversation
+                currentStyle.messages.forEach { addMessage(it.withCurrentHiddenMessageText(context)) }
+            }
 
             replyText?.let {
                 // Nova E2E: ohne Vorschau auch die eigene Antwort nicht im Klartext auf den Sperrbildschirm
                 val shownText = if (NovaNotificationPreview.isEnabled(context)) replyText
-                else context.getString(R.string.nova_notification_hidden_content)
-                val replyMessage = NotificationCompat.MessagingStyle.Message(shownText, System.currentTimeMillis(), sender)
+                else ContextCompat.getString(context, R.string.nova_notification_hidden_content)
+                val replyMessage = NotificationCompat.MessagingStyle.Message(shownText, System.currentTimeMillis(), sender).apply {
+                    extras.putBoolean(HIDDEN_MESSAGE_EXTRA, !NovaNotificationPreview.isEnabled(context))
+                }
                 messagesStyle.addMessage(replyMessage)
             }
 
@@ -523,6 +532,20 @@ class MessageNotificationManager
 
             // TODO(permissions): Check for permission before calling notificationManagerCompat.notify
             NotificationManagerCompat.from(context).notify(conversationNotificationId, notification)
+        }
+
+        private const val HIDDEN_MESSAGE_EXTRA = "nova_hidden_message"
+
+        private fun NotificationCompat.MessagingStyle.Message.withCurrentHiddenMessageText(
+            context: Context
+        ): NotificationCompat.MessagingStyle.Message {
+            if (!extras.getBoolean(HIDDEN_MESSAGE_EXTRA) && NovaNotificationPreview.isEnabled(context)) return this
+            val hiddenText = ContextCompat.getString(context, R.string.nova_notification_hidden_content)
+            if (text == hiddenText && extras.getBoolean(HIDDEN_MESSAGE_EXTRA)) return this
+            return NotificationCompat.MessagingStyle.Message(hiddenText, timestamp, person).also {
+                it.extras.putAll(extras)
+                it.extras.putBoolean(HIDDEN_MESSAGE_EXTRA, true)
+            }
         }
 
         private fun youPerson(context: Context) = Person.Builder()

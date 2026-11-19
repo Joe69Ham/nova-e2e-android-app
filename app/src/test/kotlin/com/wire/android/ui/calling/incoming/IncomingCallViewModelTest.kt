@@ -36,10 +36,13 @@ import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.impl.annotations.MockK
+import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -116,7 +119,12 @@ class IncomingCallViewModelTest {
         viewModel.actions.test {
             viewModel.declineCall()
 
-            coVerify(exactly = 1) { arrangement.rejectCall(conversationId = any()) }
+            coVerifyOrder {
+                arrangement.callNotificationManager.hideIncomingCallNotification(
+                    TestUser.SELF_USER_ID.toString(), dummyConversationId.toString()
+                )
+                arrangement.rejectCall(conversationId = dummyConversationId)
+            }
             assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
             assertEquals(IncomingCallViewActions.RejectedCall(dummyConversationId), awaitItem())
         }
@@ -130,7 +138,10 @@ class IncomingCallViewModelTest {
         viewModel.acceptCall()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { arrangement.acceptCall(conversationId = any()) }
+        coVerifyOrder {
+            arrangement.callNotificationManager.markIncomingCallAnswered(TestUser.SELF_USER_ID, dummyConversationId)
+            arrangement.acceptCall(conversationId = dummyConversationId)
+        }
         coVerify(inverse = true) { arrangement.endCall(any()) }
         assertEquals(false, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted }
@@ -228,6 +239,37 @@ class IncomingCallViewModelTest {
                 TestUser.SELF_USER_ID.toString()
             )
         }
+    }
+
+    @Test
+    fun `a repeated tap answers only once`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        viewModel.acceptCall()
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+        verify(exactly = 1) {
+            arrangement.callNotificationManager.markIncomingCallAnswered(TestUser.SELF_USER_ID, dummyConversationId)
+        }
+    }
+
+    @Test
+    fun `a closed call cannot be answered or shown again`() = runTest {
+        val arrangement = Arrangement()
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+
+        calls.value = emptyList()
+        advanceUntilIdle()
+        viewModel.acceptCall()
+        viewModel.bringBackNotificationIfNeeded()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        verify(exactly = 0) { arrangement.callNotificationManager.bringBackIncomingCallNotification(any(), any()) }
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
     }
 
     companion object {

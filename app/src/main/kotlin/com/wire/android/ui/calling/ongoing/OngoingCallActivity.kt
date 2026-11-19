@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.navigation.style.TransitionAnimationType
-import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.calling.CallActivity
@@ -56,9 +55,6 @@ class OngoingCallActivity : CallActivity() {
     lateinit var servicesManager: ServicesManager
 
     @Inject
-    lateinit var callNotificationManager: CallNotificationManager
-
-    @Inject
     lateinit var lockCodeTimeManager: Lazy<LockCodeTimeManager>
 
     override val destination: CallActivityDestination = CallActivityDestination.ONGOING
@@ -72,10 +68,6 @@ class OngoingCallActivity : CallActivity() {
     override fun Content(request: CallActivityRequest) {
         LaunchedEffect(request) {
             if (request.shouldAnswerCall) {
-                callNotificationManager.hideIncomingCallNotification(
-                    request.userId.toString(),
-                    request.conversationId.toString(),
-                )
                 servicesManager.startCallServiceToAnswer(request.userId, request.conversationId)
             }
         }

@@ -22,6 +22,7 @@ import com.wire.android.assertIs
 import com.wire.android.framework.TestConversation
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.CallNotificationData
+import com.wire.android.notification.CallNotificationManager
 import com.wire.kalium.common.functional.Either
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.AccountInfo
@@ -38,8 +39,10 @@ import com.wire.kalium.logic.feature.session.DoesValidSessionExistResult
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -205,7 +208,7 @@ class CallServiceManagerTest {
     @Test
     fun `given action answer & no such incoming call, when handling, then emit proper stop reason`() = runTest {
         val otherIncomingCall = call.copy(status = CallStatus.INCOMING, conversationId = conversationId.copy(value = "other"))
-        val (_, callServiceManager) = Arrangement()
+        val (arrangement, callServiceManager) = Arrangement()
             .withCurrentSession(flowOf(CurrentSessionResult.Success(AccountInfo.Valid(selfUser.id))))
             .withSpecificUserSession(selfUser = selfUser, incoming = flowOf(listOf(otherIncomingCall)))
             .arrange()
@@ -215,6 +218,7 @@ class CallServiceManagerTest {
                 assertEquals(CallServiceManager.StopReason.NO_CALLS, it)
             }
         }
+        verify(exactly = 0) { arrangement.callNotificationManager.markIncomingCallAnswered(any(), any()) }
     }
 
     @Test
@@ -230,7 +234,10 @@ class CallServiceManagerTest {
                 assertEquals(CallNotificationData(selfUser.id, incomingCall, selfUser.name()), it)
             }
         }
-        coVerify(exactly = 1) { arrangement.answerCallForUser(selfUser.id)(conversationId) }
+        coVerifyOrder {
+            arrangement.callNotificationManager.markIncomingCallAnswered(selfUser.id, conversationId)
+            arrangement.answerCallForUser(selfUser.id)(conversationId)
+        }
     }
 
     @Test
@@ -305,7 +312,9 @@ class CallServiceManagerTest {
             withSpecificUserSession(TestUser.SELF_USER, flowOf(emptyList()), flowOf(emptyList()), flowOf(emptyList()),)
         }
 
-        fun arrange() = this to CallServiceManager(coreLogic)
+        val callNotificationManager = mockk<CallNotificationManager>(relaxUnitFun = true)
+
+        fun arrange() = this to CallServiceManager(coreLogic, callNotificationManager)
         fun answerCallForUser(userId: UserId): AnswerCallUseCase = answerCallForUser.getOrPut(userId) { mockk(relaxed = true) }
         fun endCallForUser(userId: UserId): EndCallUseCase = endCallForUser.getOrPut(userId) { mockk(relaxed = true) }
         fun withCurrentSession(result: Flow<CurrentSessionResult>) = apply {

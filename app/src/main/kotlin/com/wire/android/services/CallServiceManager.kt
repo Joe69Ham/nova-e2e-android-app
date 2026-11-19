@@ -20,6 +20,7 @@ package com.wire.android.services
 import com.wire.android.appLogger
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.notification.CallNotificationData
+import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.CallService.Action
 import com.wire.android.util.logging.logIfEmptyUserName
 import com.wire.kalium.common.functional.Either
@@ -43,10 +44,14 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import dev.zacsweers.metro.Inject
 
-class CallServiceManager @Inject constructor(@KaliumCoreLogic val coreLogic: CoreLogic) {
+class CallServiceManager @Inject constructor(
+    @KaliumCoreLogic val coreLogic: CoreLogic,
+    private val callNotificationManager: CallNotificationManager,
+) {
     private val actions = Channel<Action>(capacity = Channel.BUFFERED, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Handles the action by adding it to the channel for processing. */
@@ -59,6 +64,7 @@ class CallServiceManager @Inject constructor(@KaliumCoreLogic val coreLogic: Cor
      * the foreground notification. If there are no calls or no current session, it returns a reason for stopping the service.
      */
     internal fun handleActionsFlow(): Flow<Either<StopReason, CallNotificationData>> = actions.receiveAsFlow()
+        .onEach { action -> if (action is Action.Start.AnswerCall) answerCall(action) }
         .flatMapLatest { action ->
             when (action) {
                 is Action.Stop -> {
@@ -66,10 +72,7 @@ class CallServiceManager @Inject constructor(@KaliumCoreLogic val coreLogic: Cor
                     flowOf(Either.Left(StopReason.ACTION_STOP_CALLED))
                 }
 
-                is Action.Start -> {
-                    if (action is Action.Start.AnswerCall) answerCall(action)
-                    startedServiceLifecycleFlow(action)
-                }
+                is Action.Start -> startedServiceLifecycleFlow(action)
             }
         }
         .distinctUntilChanged()
@@ -83,6 +86,7 @@ class CallServiceManager @Inject constructor(@KaliumCoreLogic val coreLogic: Cor
             it.conversationId == action.conversationId
         }
         if (incomingCall != null) {
+            callNotificationManager.markIncomingCallAnswered(action.userId, action.conversationId)
             userSessionScope.calls.answerCall(action.conversationId)
         } else {
             appLogger.i(

@@ -18,12 +18,15 @@
 
 package com.wire.android.services
 
+import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -133,18 +136,38 @@ class PersistentWebSocketService : Service() {
         }
     }
 
-    private fun generateForegroundNotification() {
-        notificationChannelsManager.createRegularChannel(WEB_SOCKET_CHANNEL_ID, WEB_SOCKET_CHANNEL_NAME)
+    @SuppressLint("MissingPermission")
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isServiceStarted) {
+            getSystemService(NotificationManager::class.java)?.notify(
+                NotificationIds.PERSISTENT_NOTIFICATION_ID.ordinal,
+                foregroundNotification()
+            )
+        }
+    }
 
-        val notification: Notification = NotificationCompat.Builder(this, WEB_SOCKET_CHANNEL_ID)
-            .setContentTitle("${resources.getString(R.string.app_name)} ${resources.getString(R.string.settings_service_is_running)}")
+    private fun foregroundNotification(): Notification =
+        NotificationCompat.Builder(this, WEB_SOCKET_CHANNEL_ID)
+            .setContentTitle(
+                getString(
+                    R.string.notification_persistent_service_running,
+                    getString(R.string.app_name),
+                    getString(R.string.settings_service_is_running)
+                )
+            )
             .setSmallIcon(R.drawable.websocket_notification_icon_small)
             .setContentIntent(openAppPendingIntent(this))
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .build()
+
+    private fun generateForegroundNotification() {
+        notificationChannelsManager.createRegularChannel(WEB_SOCKET_CHANNEL_ID, WEB_SOCKET_CHANNEL_NAME)
+        val notification = foregroundNotification()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {

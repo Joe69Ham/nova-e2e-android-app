@@ -1212,6 +1212,8 @@
     <string name="settings_manage_devices_label">Geräte verwalten</string>
     <string name="settings_keep_connection_to_websocket">Verbindung zu WebSocket behalten</string>
     <string name="settings_keep_connection_to_websocket_description">Verbessern Sie den Empfang von Benachrichtigungen, indem Sie eine ständige Verbindung zum Server Ihrer Organisation aufrechterhalten. Es ersetzt Benachrichtigungsdienste, wenn Google-Dienste auf Ihrem Gerät nicht verfügbar sind.</string>
+    <string name="notification_persistent_service_running">%1$s %2$s</string>
+    <string name="notification_persistent_service_check">%1$s-Verbindung wird geprüft</string>
     <string name="settings_service_is_running">Dienst wird ausgeführt</string>
     <!--Settings, Appearance -->
     <string name="settings_customization_label">Anpassung</string>

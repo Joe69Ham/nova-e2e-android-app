@@ -110,9 +110,7 @@ class ServicesManager @Inject constructor(
             "$TAG:start CallService event to answer call for user ${userId.toLogString()}" +
                     " and conversation ${conversationId.toLogString()}"
         )
-        scope.launch {
-            callServiceEvents.emit(CallService.Action.Start.AnswerCall(userId, conversationId))
-        }
+        startService(CallService.newIntent(context, CallService.Action.Start.AnswerCall(userId, conversationId)))
     }
 
     fun stopCallService() {
