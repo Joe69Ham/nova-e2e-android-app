@@ -47,7 +47,8 @@ class WireNavigation3ActivityEffectsAndroidTest {
             arrayOf("e2e@novaos.cloud"),
             emailIntent.getStringArrayExtra(Intent.EXTRA_EMAIL),
         )
-        assertEquals("Feedback - Nova E2E", emailIntent.getStringExtra(Intent.EXTRA_SUBJECT))
+        // Nova: Produktname im Betreff ist „Nova E²E“ mit hochgestellter 2.
+        assertEquals("Feedback - Nova E²E", emailIntent.getStringExtra(Intent.EXTRA_SUBJECT))
         assertEquals(Intent.ACTION_SENDTO, emailIntent.selector?.action)
         assertEquals("mailto:", emailIntent.selector?.dataString)
         assertTrue(emailIntent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().isNotBlank())
