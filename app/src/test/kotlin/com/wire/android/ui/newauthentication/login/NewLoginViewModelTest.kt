@@ -1061,7 +1061,8 @@ class NewLoginViewModelTest {
     fun `given default backend is not configured, when mobile deeplink is entered, then load config url from deeplink`() =
         runTest(dispatchers.main()) {
             val configUrl = "https://example.com/deeplink.json"
-            val deepLink = "wire://access/?config=https%3A%2F%2Fexample.com%2Fdeeplink.json"
+            // Nova: Backend-Deeplink-Schema ist nova-e2e://access/, nicht mehr wire://access/.
+            val deepLink = "nova-e2e://access/?config=https%3A%2F%2Fexample.com%2Fdeeplink.json"
             val serverConfig = newServerConfig(1).links
             val (arrangement, viewModel) = Arrangement()
                 .withDefaultBackendConfigured(false)

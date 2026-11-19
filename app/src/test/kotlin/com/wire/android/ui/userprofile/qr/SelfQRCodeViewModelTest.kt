@@ -29,7 +29,8 @@ class SelfQRCodeViewModelTest {
 
         // when - then
         assertEquals(
-            "wire://user/${TestUser.SELF_USER.id.domain}/${TestUser.SELF_USER.id.value}",
+            // Nova: Profil-Deeplink nutzt das eigene Schema nova-e2e:// statt wire://.
+            "nova-e2e://user/${TestUser.SELF_USER.id.domain}/${TestUser.SELF_USER.id.value}",
             viewModel.selfQRCodeState.userProfileLink,
         )
 
