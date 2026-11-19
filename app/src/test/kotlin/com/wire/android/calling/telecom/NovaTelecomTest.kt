@@ -22,6 +22,7 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
 import android.os.Bundle
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
@@ -81,13 +82,12 @@ class NovaTelecomTest {
     }
 
     @Test
-    fun `system answer launches app confirmation and activates only on local answer`() {
+    fun `system answer sets ACTIVE immediately so Telecom does not stay ANSWERED`() {
         val connection = createIncomingConnection()
         connection.onAnswer()
         verify(exactly = 1) { answer.send() }
-        assertEquals(Connection.STATE_RINGING, connection.state)
-        NovaTelecom.activate(key)
         assertEquals(Connection.STATE_ACTIVE, connection.state)
+        assertEquals(connection, NovaTelecom.activate(key))
         connection.onDisconnect()
         verify(exactly = 1) { hangUp.send() }
         assertEquals(Connection.STATE_DISCONNECTED, connection.state)
@@ -138,6 +138,41 @@ class NovaTelecomTest {
     }
 
     @Test
+    fun `incoming extras include the call address so Telecom can match the Connection`() {
+        report()
+        val extras = requests.single()
+        assertEquals(
+            NovaTelecom.addressUri(key),
+            extras.getParcelable<Uri>(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS)
+        )
+        assertEquals(key, extras.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS)?.getString("nova_call_key"))
+    }
+
+    @Test
+    fun `a leftover active connection is dropped so the next ring is the only live call`() {
+        val stale = createIncomingConnection()
+        assertEquals(stale, NovaTelecom.activate(key))
+        assertEquals(Connection.STATE_ACTIVE, stale.state)
+
+        report()
+        assertEquals(Connection.STATE_DISCONNECTED, stale.state)
+        val replacement = NovaTelecom.createConnection(request(requests.last())) as NovaTelecom.NovaConnection
+        createdConnection = replacement
+        assertEquals(Connection.STATE_RINGING, replacement.state)
+    }
+
+    @Test
+    fun `endCall by key disconnects an ACTIVE connection after hang-up`() {
+        val connection = createIncomingConnection()
+        NovaTelecom.activate(key)
+        NovaTelecom.endRinging(key)
+        assertEquals(Connection.STATE_ACTIVE, connection.state)
+
+        NovaTelecom.endCall(key)
+        assertEquals(Connection.STATE_DISCONNECTED, connection.state)
+    }
+
+    @Test
     fun `asynchronous registration failure shows fallback once`() {
         report()
         val request = request(requests.single())
@@ -157,7 +192,5 @@ class NovaTelecomTest {
         }
     }
 
-    private fun request(extras: Bundle) = ConnectionRequest(
-        null, null, Bundle().apply { putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, extras) }
-    )
+    private fun request(extras: Bundle) = ConnectionRequest(null, null, extras)
 }

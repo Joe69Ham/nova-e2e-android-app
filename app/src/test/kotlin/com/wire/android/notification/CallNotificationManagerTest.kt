@@ -445,13 +445,13 @@ class CallNotificationManagerTest {
             val key = NovaTelecom.key(TEST_USER_ID1.toString(), TEST_CALL1.conversationId.toString())
             mockkObject(NovaTelecom)
             try {
-                every { NovaTelecom.endRinging(key) } returns Unit
+                every { NovaTelecom.endCall(key) } returns Unit
                 manager.handleIncomingCalls(listOf(TEST_CALL1, TEST_CALL2), TEST_USER_ID1, "user name")
                 advanceUntilIdle()
 
                 // Kalium removes closed, missed, rejected and answered-elsewhere calls from this list.
                 manager.handleIncomingCalls(listOf(TEST_CALL2), TEST_USER_ID1, "user name")
-                verify(exactly = 1) { NovaTelecom.endRinging(key) }
+                verify(exactly = 1) { NovaTelecom.endCall(key) }
             } finally {
                 unmockkObject(NovaTelecom)
             }
@@ -469,20 +469,20 @@ class CallNotificationManagerTest {
         mockkObject(NovaTelecom)
         try {
             every { NovaTelecom.activate(key) } returns connection
-            every { NovaTelecom.endCall(connection) } returns Unit
+            every { NovaTelecom.endCall(key) } returns Unit
 
             manager.markIncomingCallAnswered(TEST_USER_ID1, conversation)
             advanceUntilIdle()
             verify(exactly = 1) { NovaTelecom.activate(key) }
-            verify(exactly = 0) { NovaTelecom.endCall(connection) }
+            verify(exactly = 0) { NovaTelecom.endCall(key) }
 
             activeCalls.value = listOf(TEST_CALL1.copy(status = CallStatus.ESTABLISHED))
             advanceUntilIdle()
-            verify(exactly = 0) { NovaTelecom.endCall(connection) }
+            verify(exactly = 0) { NovaTelecom.endCall(key) }
 
             activeCalls.value = emptyList()
             advanceUntilIdle()
-            verify(exactly = 1) { NovaTelecom.endCall(connection) }
+            verify(exactly = 1) { NovaTelecom.endCall(key) }
         } finally {
             unmockkObject(NovaTelecom)
         }

@@ -175,9 +175,10 @@ fun declineCallPendingIntent(context: Context, conversationId: String, userId: S
 fun answerCallPendingIntent(context: Context, conversationId: String, userId: String): PendingIntent {
     val notificationManager = NotificationManagerCompat.from(context)
     val notification = notificationManager.activeNotifications
+    // The incoming-call notification itself is not an ongoing call. Counting it as one sent Answer
+    // to the ringing screen instead of actually answering, and Telecom treated it as a second call.
     val isAlreadyHavingACall = notification.find {
-        it.notification.channelId.contains(NotificationConstants.INCOMING_CALL_CHANNEL_ID) ||
-                it.notification.channelId.contains(NotificationConstants.ONGOING_CALL_CHANNEL_ID)
+        it.notification.channelId.contains(NotificationConstants.ONGOING_CALL_CHANNEL_ID)
     } != null
     val isKeyguardLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
     val canAnswerCallWithoutUserInteraction = !isKeyguardLocked && !isAlreadyHavingACall &&

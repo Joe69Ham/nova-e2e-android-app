@@ -54,6 +54,11 @@ fun getOpenIncomingCallAction(context: Context, conversationId: String, userId: 
     fullScreenIncomingCallPendingIntent(context, conversationId, userId)
 )
 
+fun getAnswerCallAction(context: Context, conversationId: String, userId: String) = getAction(
+    context.getString(R.string.calling_button_label_accept),
+    answerCallPendingIntent(context, conversationId, userId)
+)
+
 fun getDeclineCallAction(context: Context, conversationId: String, userId: String) = getAction(
     context.getString(R.string.notification_action_decline_call),
     declineCallPendingIntent(context, conversationId, userId)

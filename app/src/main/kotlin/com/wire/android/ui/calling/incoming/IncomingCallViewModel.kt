@@ -27,6 +27,7 @@ import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.notification.CallNotificationManager
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 import com.wire.android.ui.common.ActionsViewModel
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
@@ -85,8 +86,12 @@ class IncomingCallViewModel @AssistedInject constructor(
     private fun observeEstablishedCall() = viewModelScope.launch {
         observeEstablishedCalls()
             .distinctUntilChanged()
-            .collect {
-                observeEstablishedCallSharedFlow.emit(it.firstOrNull()?.conversationId)
+            .collect { calls ->
+                // ANSWERED is "connecting", not an ongoing call. A stale ANSWERED row from a
+                // previous attempt would otherwise show JoinAnyway and swallow Accept.
+                observeEstablishedCallSharedFlow.emit(
+                    calls.firstOrNull { it.status == CallStatus.ESTABLISHED }?.conversationId
+                )
             }
     }
 
@@ -133,6 +138,7 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     fun acceptCall() {
         viewModelScope.launch {
+            if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             if (establishedCall != null) {

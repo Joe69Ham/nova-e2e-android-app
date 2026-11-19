@@ -29,7 +29,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationCompat.CallStyle
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
-import androidx.core.content.ContextCompat
 import com.wire.android.R
 import com.wire.android.feature.notification.R as NR
 import com.wire.android.appLogger
@@ -80,6 +79,7 @@ class CallNotificationManager @Inject constructor(
     private var nextOccurrence = 0L
     private val incomingCallsForUsers = MutableStateFlow<Map<UserId, List<RingingCall>>>(emptyMap())
     private val ringingCallKeys = java.util.concurrent.ConcurrentHashMap<Int, String>()
+    private val answeredKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     init {
         scope.launch {
@@ -109,7 +109,9 @@ class CallNotificationManager @Inject constructor(
         hideIncomingCallNotifications { _, id -> !currentIncomingCallNotificationIds.contains(id) }
         // Nova E2E: auch Anrufe beenden, deren Benachrichtigung noch nicht angezeigt wurde
         ringingCallKeys.keys.filterNot(currentIncomingCallNotificationIds::contains).forEach { id ->
-            ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging)
+            ringingCallKeys.remove(id)?.let { key ->
+                if (!answeredKeys.contains(key)) NovaTelecom.endCall(key)
+            }
         }
     }
 
@@ -127,8 +129,11 @@ class CallNotificationManager @Inject constructor(
         }
         val removedConversations = previousCalls.keys - calls.map { it.conversationId }.toSet()
         removedConversations.forEach {
-            // Release Telecom even when the user has no posted incoming notification.
-            NovaTelecom.endRinging(NovaTelecom.key(userId.toString(), it.toString()))
+            val key = NovaTelecom.key(userId.toString(), it.toString())
+            // An answered call is tracked separately until Kalium reports it ended.
+            if (!answeredKeys.contains(key)) {
+                NovaTelecom.endCall(key)
+            }
         }
     }
 
@@ -147,33 +152,35 @@ class CallNotificationManager @Inject constructor(
         hideIncomingCallNotifications { tag, _ -> tag == NotificationConstants.getIncomingCallTag(userIdString) }
         ringingCallKeys.entries.filter { it.value.startsWith("$userIdString|") }.forEach { (id, key) ->
             ringingCallKeys.remove(id)
-            NovaTelecom.endRinging(key)
+            if (!answeredKeys.contains(key)) NovaTelecom.endCall(key)
         }
     }
 
     @Synchronized
     fun hideIncomingCallNotification(userIdString: String, conversationIdString: String) {
-        NovaTelecom.endRinging(NovaTelecom.key(userIdString, conversationIdString))
+        val key = NovaTelecom.key(userIdString, conversationIdString)
+        if (!answeredKeys.contains(key)) NovaTelecom.endCall(key)
         cancelIncomingCallNotification(userIdString, conversationIdString)
     }
 
     @Synchronized
     fun markIncomingCallAnswered(userId: UserId, conversationId: ConversationId) {
-        val connection = NovaTelecom.activate(NovaTelecom.key(userId.toString(), conversationId.toString()))
+        val key = NovaTelecom.key(userId.toString(), conversationId.toString())
+        answeredKeys.add(key)
+        NovaTelecom.activate(key)
         cancelIncomingCallNotification(userId.toString(), conversationId.toString())
-        if (connection != null) {
-            scope.launch {
-                try {
-                    coreLogic.getSessionScope(userId).calls.observeActiveCalls().first { calls ->
-                        calls.none {
-                            it.conversationId == conversationId &&
-                                    (it.status == CallStatus.INCOMING || it.status == CallStatus.ANSWERED ||
-                                            it.status == CallStatus.ESTABLISHED)
-                        }
+        scope.launch {
+            try {
+                coreLogic.getSessionScope(userId).calls.observeActiveCalls().first { calls ->
+                    calls.none {
+                        it.conversationId == conversationId &&
+                                (it.status == CallStatus.INCOMING || it.status == CallStatus.ANSWERED ||
+                                        it.status == CallStatus.ESTABLISHED)
                     }
-                } finally {
-                    NovaTelecom.endCall(connection)
                 }
+            } finally {
+                answeredKeys.remove(key)
+                NovaTelecom.endCall(key)
             }
         }
     }
@@ -188,7 +195,11 @@ class CallNotificationManager @Inject constructor(
     fun hideAllCallNotifications() {
         incomingCallsForUsers.value = emptyMap()
         hideIncomingCallNotifications { _, _ -> true }
-        ringingCallKeys.keys.toList().forEach { id -> ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging) }
+        ringingCallKeys.keys.toList().forEach { id -> ringingCallKeys.remove(id)?.let(NovaTelecom::endCall) }
+        answeredKeys.toList().forEach { key ->
+            answeredKeys.remove(key)
+            NovaTelecom.endCall(key)
+        }
         notificationManager.cancel(NotificationIds.CALL_OUTGOING_ONGOING_NOTIFICATION_ID.ordinal)
     }
 
@@ -203,7 +214,9 @@ class CallNotificationManager @Inject constructor(
 
     private fun StatusBarNotification.hideIncomingCallNotification() {
         appLogger.i("$TAG: hiding incoming call")
-        ringingCallKeys.remove(id)?.let(NovaTelecom::endRinging)
+        ringingCallKeys.remove(id)?.let { key ->
+            if (!answeredKeys.contains(key)) NovaTelecom.endCall(key)
+        }
         notificationManager.cancel(tag, id)
     }
 
@@ -328,7 +341,6 @@ class CallNotificationBuilder @Inject constructor(
         val title = getNotificationTitle(data = data, defaultGroupName = R.string.notification_incoming_call_default_group_name)
         val content = getNotificationBody(data)
         val channelId = NotificationConstants.getIncomingChannelId(data.userId)
-        val person = Person.Builder().setName(title).build()
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -342,22 +354,19 @@ class CallNotificationBuilder @Inject constructor(
             .setVibrate(VIBRATE_PATTERN)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(fullScreenIncomingCallPendingIntent(context, conversationIdString, userIdString))
-            .let {
+            .let { builder ->
+                // CallStyle.forIncomingCall is a second "call" next to the self-managed Connection
+                // (Telecom then warns "Answering will end your ongoing call" on the first ring).
+                // Full-screen incoming UI + explicit actions are the incoming surface.
                 if (asFullScreenIntent) {
-                    it.setFullScreenIntent(fullScreenIncomingCallPendingIntent(context, conversationIdString, userIdString), true)
-                        .setStyle(
-                            CallStyle.forIncomingCall(
-                                person,
-                                declineCallPendingIntent(context, conversationIdString, userIdString),
-                                answerCallPendingIntent(context, conversationIdString, userIdString)
-                            )
-                        )
-                } else {
-                    // CallStyle available only for FullScreenIntent or Services notification.
-                    // So for non-asFullScreenIntent we have show regular notification with actions.
-                    it.addAction(getDeclineCallAction(context, conversationIdString, userIdString))
-                        .addAction(getOpenIncomingCallAction(context, conversationIdString, userIdString))
+                    builder.setFullScreenIntent(
+                        fullScreenIncomingCallPendingIntent(context, conversationIdString, userIdString),
+                        true
+                    )
                 }
+                builder
+                    .addAction(getDeclineCallAction(context, conversationIdString, userIdString))
+                    .addAction(getAnswerCallAction(context, conversationIdString, userIdString))
             }
             .build()
 
@@ -426,14 +435,14 @@ class CallNotificationBuilder @Inject constructor(
         @StringRes defaultCallerName: Int = R.string.notification_call_default_caller_name
     ) =
         when {
-            novaHideNames(context) -> ContextCompat.getString(context, R.string.notification_incoming_call_content)
+            novaHideNames(context) -> context.notificationString(R.string.notification_incoming_call_content)
             data.conversationType is Conversation.Type.Group -> {
                 val name = data.callerName.orIfNullOrBlank(context.getString(defaultCallerName))
                 (data.callerTeamName.takeUnless { it.isNullOrBlank() }?.let { "$name @$it" } ?: name)
                     .let { context.getString(R.string.notification_group_channel_call_content, it) }
             }
 
-            else -> ContextCompat.getString(context, R.string.notification_incoming_call_content)
+            else -> context.notificationString(R.string.notification_incoming_call_content)
         }
 
     fun getNotificationTitle(
@@ -441,7 +450,7 @@ class CallNotificationBuilder @Inject constructor(
         @StringRes defaultGroupName: Int = R.string.notification_incoming_call_default_group_name,
         @StringRes defaultCallerName: Int = R.string.notification_call_default_caller_name
     ): String =
-        if (novaHideNames(context)) context.getString(R.string.nova_notification_hidden_title) else when (data.conversationType) {
+        if (novaHideNames(context)) context.notificationString(R.string.nova_notification_hidden_title) else when (data.conversationType) {
             is Conversation.Type.Group -> {
                 data.conversationName.orIfNullOrBlank(context.getString(defaultGroupName))
             }

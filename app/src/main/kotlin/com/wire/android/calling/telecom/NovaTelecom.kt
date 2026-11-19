@@ -45,6 +45,7 @@ object NovaTelecom {
 
     private const val TAG = "NovaTelecom"
     private const val ACCOUNT_ID = "nova-e2e"
+    private const val ADDRESS_SCHEME = "nova-e2e"
     private const val EXTRA_CALL_KEY = "nova_call_key"
     private const val EXTRA_REQUEST_ID = "nova_request_id"
 
@@ -87,8 +88,13 @@ object NovaTelecom {
     @Synchronized
     fun reportIncomingCall(context: Context, key: String, call: IncomingCall) {
         connections[key]?.let {
-            if (it.state == Connection.STATE_RINGING) it.updateIncomingCall(call)
-            return
+            if (it.state == Connection.STATE_RINGING) {
+                it.updateIncomingCall(call)
+                return
+            }
+            // A leftover ACTIVE/ANSWERED connection is what Telecom reports as the phantom
+            // "ongoing call" on the next incoming. Drop it so this ring is the only live call.
+            close(key, it, DisconnectCause.OTHER)
         }
         pending[key]?.let {
             pending[key] = it.copy(call = call)
@@ -105,9 +111,14 @@ object NovaTelecom {
         }
         val request = IncomingRequest(++nextRequestId, call)
         pending[key] = request
-        val extras = Bundle().apply {
+        val incomingExtras = Bundle().apply {
             putString(EXTRA_CALL_KEY, key)
             putLong(EXTRA_REQUEST_ID, request.id)
+        }
+        val extras = Bundle().apply {
+            putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+            putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, addressUri(key))
+            putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, incomingExtras)
         }
         runCatching { telecom.addNewIncomingCall(handle, extras) }.onFailure {
             appLogger.w("$TAG: addNewIncomingCall failed: ${it.message}")
@@ -119,18 +130,33 @@ object NovaTelecom {
     @Synchronized
     internal fun activate(key: String): NovaConnection? {
         pending.remove(key)
-        return connections[key]?.takeIf { it.state == Connection.STATE_RINGING }?.also { it.setActive() }
+        val connection = connections[key] ?: return null
+        if (connection.state == Connection.STATE_RINGING || connection.state == Connection.STATE_INITIALIZING) {
+            connection.setActive()
+        }
+        return connection.takeIf { it.state == Connection.STATE_ACTIVE }
     }
 
     @Synchronized
     fun endRinging(key: String) {
         pending.remove(key)
-        connections[key]?.takeIf { it.state == Connection.STATE_RINGING }?.let {
+        connections[key]?.takeIf {
+            it.state == Connection.STATE_RINGING || it.state == Connection.STATE_INITIALIZING
+        }?.let {
             close(key, it, DisconnectCause.OTHER)
         }
     }
 
+    /** Disconnects any live connection for this conversation, including ACTIVE after hang-up. */
+    @Synchronized
+    fun endCall(key: String) {
+        pending.remove(key)
+        connections[key]?.let { close(key, it, DisconnectCause.LOCAL) }
+    }
+
     internal fun endCall(connection: NovaConnection) = close(connection.key, connection, DisconnectCause.OTHER)
+
+    internal fun addressUri(key: String): Uri = Uri.fromParts(ADDRESS_SCHEME, key, null)
 
     @Synchronized
     internal fun createConnection(request: ConnectionRequest?): Connection? {
@@ -180,7 +206,7 @@ object NovaTelecom {
         init {
             connectionProperties = PROPERTY_SELF_MANAGED
             audioModeIsVoip = true
-            setAddress(Uri.fromParts("nova-e2e", key, null), TelecomManager.PRESENTATION_ALLOWED)
+            setAddress(addressUri(key), TelecomManager.PRESENTATION_ALLOWED)
             setCallerDisplayName(call.displayName, TelecomManager.PRESENTATION_ALLOWED)
             setInitializing()
             setRinging()
@@ -197,7 +223,10 @@ object NovaTelecom {
             call.showIncomingCallUi()
         }
 
-        override fun onAnswer() = whileRinging(this) { call.answer.fire() }
+        override fun onAnswer() = whileRinging(this) {
+            setActive()
+            call.answer.fire()
+        }
 
         override fun onAnswer(videoState: Int) = onAnswer()
 

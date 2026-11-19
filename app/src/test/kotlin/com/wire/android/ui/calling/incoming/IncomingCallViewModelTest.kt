@@ -44,6 +44,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -150,7 +151,7 @@ class IncomingCallViewModelTest {
     @Test
     fun `given an ongoing call, when user tries to accept an incoming call, then show JoinCallAnywayDialog`() = runTest {
         val (arrangement, viewModel) = Arrangement()
-            .withEstablishedCalls(flowOf(listOf(provideCall(ConversationId("value", "Domain")))))
+            .withEstablishedCalls(flowOf(listOf(provideCall(ConversationId("value", "Domain"), CallStatus.ESTABLISHED))))
             .arrange()
 
         viewModel.acceptCall()
@@ -164,7 +165,7 @@ class IncomingCallViewModelTest {
     fun `given an ongoing call, when user confirms dialog to accept an incoming call, then end current call and accept the newer one`() =
         runTest {
             val establishedCallsChannel = Channel<List<Call>>(capacity = Channel.UNLIMITED)
-                .also { it.send(listOf(provideCall(ConversationId("value", "Domain")))) }
+                .also { it.send(listOf(provideCall(ConversationId("value", "Domain"), CallStatus.ESTABLISHED))) }
             val (arrangement, viewModel) = Arrangement()
                 .withEstablishedCalls(establishedCallsChannel.consumeAsFlow())
                 .withEndCall { establishedCallsChannel.send(listOf()) }
@@ -181,7 +182,7 @@ class IncomingCallViewModelTest {
     @Test
     fun `given join dialog displayed, when user dismisses it, then hide it`() = runTest {
         val (arrangement, viewModel) = Arrangement()
-            .withEstablishedCalls(flowOf(listOf(provideCall())))
+            .withEstablishedCalls(flowOf(listOf(provideCall(status = CallStatus.ESTABLISHED))))
             .arrange()
 
         viewModel.acceptCall()
@@ -242,6 +243,19 @@ class IncomingCallViewModelTest {
     }
 
     @Test
+    fun `a stale ANSWERED call does not block accept`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .withEstablishedCalls(flowOf(listOf(provideCall(status = CallStatus.ANSWERED))))
+            .arrange()
+
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+        assertEquals(false, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
+    }
+
+    @Test
     fun `a repeated tap answers only once`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
         viewModel.acceptCall()
@@ -252,6 +266,23 @@ class IncomingCallViewModelTest {
         verify(exactly = 1) {
             arrangement.callNotificationManager.markIncomingCallAnswered(TestUser.SELF_USER_ID, dummyConversationId)
         }
+    }
+
+    @Test
+    fun `a closed call is not blocked waiting for established calls`() = runTest {
+        val arrangement = Arrangement()
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        coEvery { arrangement.observeEstablishedCalls.invoke() } returns emptyFlow()
+        val (_, viewModel) = arrangement.arrange()
+
+        calls.value = emptyList()
+        advanceUntilIdle()
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
     }
 
     @Test
