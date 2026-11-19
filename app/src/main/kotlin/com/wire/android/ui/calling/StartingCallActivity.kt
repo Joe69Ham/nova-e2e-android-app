@@ -127,6 +127,7 @@ fun getIncomingCallIntent(
     userId: String,
     shouldAnswerCall: Boolean = false
 ) = Intent(context.applicationContext, StartingCallActivity::class.java).apply {
+    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
     putExtra(EXTRA_USER_ID, userId)
     putExtra(EXTRA_CONVERSATION_ID, conversationId)
     putExtra(EXTRA_SCREEN_TYPE, StartingCallScreenType.Incoming.name)

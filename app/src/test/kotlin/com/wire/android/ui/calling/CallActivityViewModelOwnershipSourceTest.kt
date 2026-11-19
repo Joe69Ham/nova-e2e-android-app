@@ -25,6 +25,29 @@ import org.junit.jupiter.api.Test
 class CallActivityViewModelOwnershipSourceTest {
 
     @Test
+    fun incomingCallActivityShowsOverTheLockScreenAndDoesNotAllowTheKeyguardToStealTaps() {
+        val activity = sourceFile("CallActivity.kt").readText()
+        val manifest = sequenceOf(
+            File("src/main/AndroidManifest.xml"),
+            File("app/src/main/AndroidManifest.xml"),
+            File("../app/src/main/AndroidManifest.xml"),
+        ).first(File::isFile).readText()
+
+        assertTrue(activity.contains("applyIncomingCallLockScreenFlags(intent)"))
+        assertTrue(activity.indexOf("applyIncomingCallLockScreenFlags(intent)") < activity.indexOf("super.onCreate(savedInstanceState)"))
+        assertFalse(
+            activity.substringAfter("fun setUpCallingFlags")
+                .substringBefore("fun cleanUpCallingFlags")
+                .contains("FLAG_ALLOW_LOCK_WHILE_SCREEN_ON")
+        )
+        assertTrue(manifest.contains("android:name=\".ui.calling.StartingCallActivity\""))
+        val starting = manifest.substringAfter("android:name=\".ui.calling.StartingCallActivity\"")
+            .substringBefore("android:name=\".ui.WireActivity\"")
+        assertTrue(starting.contains("android:showWhenLocked=\"true\""))
+        assertTrue(starting.contains("android:turnScreenOn=\"true\""))
+    }
+
+    @Test
     fun givenCallActivityViewModel_whenInspectingCreation_thenActivityOwnsIt() {
         val activity = sourceFile("CallActivity.kt").readText()
         val bindings = sourceFile("CallingMetroViewModelBindings.kt").readText()

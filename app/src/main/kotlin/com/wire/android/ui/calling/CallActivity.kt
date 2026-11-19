@@ -97,6 +97,9 @@ abstract class CallActivity : BaseActivity() {
         const val EXTRA_SCREEN_TYPE = "screen_type"
         const val EXTRA_SHOULD_ANSWER_CALL = "should_answer_call"
         const val TAG = "CallActivity"
+
+        fun isIncomingCallIntent(intent: Intent?): Boolean =
+            intent?.getStringExtra(EXTRA_SCREEN_TYPE) == StartingCallScreenType.Incoming.name
     }
 
     private var request: CallActivityRequest? by mutableStateOf(null)
@@ -110,6 +113,10 @@ abstract class CallActivity : BaseActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Incoming-call UI must be interactive over the keyguard. setShowWhenLocked has to run
+        // before the window is created; FLAG_ALLOW_LOCK_WHILE_SCREEN_ON would let the keyguard
+        // keep consuming taps on a lockscreen full-screen incoming call.
+        applyIncomingCallLockScreenFlags(intent)
         wireApplicationGraph.inject(this)
         super.onCreate(savedInstanceState)
 
@@ -118,9 +125,7 @@ abstract class CallActivity : BaseActivity() {
         }
 
         setupOrientationForDevice()
-        setUpCallingFlags(
-            showWhenLocked = (request?.screen as? CallActivityScreen.Starting)?.type == StartingCallScreenType.Incoming
-        )
+        setUpCallingFlags(showWhenLocked = isIncomingCallIntent(intent))
 
         enableEdgeToEdge()
 
@@ -239,21 +244,29 @@ abstract class CallActivity : BaseActivity() {
     }
 
     fun setUpCallingFlags(showWhenLocked: Boolean) {
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                    or WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(showWhenLocked)
-            setTurnScreenOn(true)
-        } else {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        applyIncomingCallLockScreenFlags(showWhenLocked)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
             window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
             if (showWhenLocked) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                window.addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                )
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
             }
+        }
+    }
+
+    private fun applyIncomingCallLockScreenFlags(intent: Intent) {
+        applyIncomingCallLockScreenFlags(isIncomingCallIntent(intent))
+    }
+
+    private fun applyIncomingCallLockScreenFlags(showWhenLocked: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(showWhenLocked)
+            setTurnScreenOn(true)
         }
     }
 

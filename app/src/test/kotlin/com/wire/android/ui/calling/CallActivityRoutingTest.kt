@@ -57,6 +57,21 @@ class CallActivityRoutingTest {
     }
 
     @Test
+    fun incomingCallIntentIsANewTaskSoTheLockScreenFullScreenActivityCanTakeInput() {
+        val intent = getIncomingCallIntent(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            CONVERSATION_ID,
+            USER_ID,
+        )
+        assertEquals(true, intent.hasExtra(CallActivity.EXTRA_SCREEN_TYPE))
+        assertEquals(
+            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION,
+            intent.flags and (android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_USER_ACTION)
+        )
+        assertEquals(true, CallActivity.isIncomingCallIntent(intent))
+    }
+
+    @Test
     fun givenOngoingIntent_whenParsed_thenItDoesNotRequireStartingScreenType() {
         val request = baseIntent().toCallActivityRequest(CallActivityDestination.ONGOING, mapper)
 

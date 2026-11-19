@@ -90,16 +90,20 @@
             android:exported="false"
             android:hardwareAccelerated="true"
             android:launchMode="singleTop"
+            android:showWhenLocked="true"
             android:taskAffinity="wire.call"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/AppTheme"
+            android:turnScreenOn="true" />
 
         <activity
             android:name=".ui.calling.StartingCallActivity"
             android:exported="false"
             android:hardwareAccelerated="true"
             android:launchMode="singleInstance"
+            android:showWhenLocked="true"
             android:taskAffinity="wire.call"
-            android:theme="@style/AppTheme" />
+            android:theme="@style/AppTheme"
+            android:turnScreenOn="true" />
 
         <activity
             android:name=".ui.WireActivity"
