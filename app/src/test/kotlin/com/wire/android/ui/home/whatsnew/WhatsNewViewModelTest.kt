@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
 @ExtendWith(CoroutineTestExtension::class)
 class WhatsNewViewModelTest {
@@ -107,7 +108,8 @@ class WhatsNewViewModelTest {
             coEvery { RssParser() } returns rssParser
             mockkStatic(Date::toMediumOnlyDateTime)
             coEvery { any<Date>().toMediumOnlyDateTime() } answers {
-                SimpleDateFormat("dd MMM yyyy").format(firstArg())
+                // Nova: ohne Locale.ENGLISH formatiert die JVM-Locale (de) den Monat als „Jan.“.
+                SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH).format(firstArg())
             }
         }
 
