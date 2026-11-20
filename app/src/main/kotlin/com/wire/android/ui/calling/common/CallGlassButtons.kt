@@ -31,6 +31,12 @@ val CallGlassBorder = Color.White.copy(alpha = 0.58f)
 val CallGlassBorderWidth = 1.dp
 
 /**
+ * Fill strength for accept / decline / hang-up. Neutral controls use 0.16 of primary;
+ * action fills are a step stronger so the tint reads as green or red, still glass.
+ */
+private const val GLASS_ACTION_FILL_ALPHA = 0.32f
+
+/**
  * Neutral call controls (mute, camera, speaker): translucent fill, light rim.
  * Sits on the Nova dark surface, so the icon stays [colorsScheme].onSurface.
  */
@@ -58,26 +64,37 @@ fun glassNeutralCallButtonColors(): WireButtonColors {
     )
 }
 
-/** Accept stays green (theme positive) and translucent, with the same light rim. */
+/**
+ * Accept: green-tinted glass (same light rim as the other call buttons).
+ * White icon keeps WCAG contrast on the dark call backdrop.
+ */
 @Composable
 fun glassAcceptCallButtonColors(): WireButtonColors {
     val scheme = colorsScheme()
+    val fill = scheme.positive.copy(alpha = GLASS_ACTION_FILL_ALPHA)
+    val icon = Color.White
     return wirePrimaryButtonColors().copy(
-        positive = scheme.positive.copy(alpha = 0.88f),
-        onPositive = scheme.onPositive,
+        positive = fill,
+        onPositive = icon,
         positiveOutline = CallGlassBorder,
-        positiveRipple = Color.White,
+        positiveRipple = icon,
     )
 }
 
-/** Hang up and decline stay red (theme error) and translucent, with the same light rim. */
+/**
+ * Hang up and decline: red-tinted glass (same light rim as the other call buttons).
+ * White icon keeps WCAG contrast on the dark call backdrop. Used for incoming
+ * decline, outgoing hang-up, and hang-up on the ongoing call.
+ */
 @Composable
 fun glassHangUpCallButtonColors(): WireButtonColors {
     val scheme = colorsScheme()
+    val fill = scheme.error.copy(alpha = GLASS_ACTION_FILL_ALPHA)
+    val icon = Color.White
     return wirePrimaryButtonColors().copy(
-        error = scheme.error.copy(alpha = 0.88f),
-        onError = scheme.onError,
+        error = fill,
+        onError = icon,
         errorOutline = CallGlassBorder,
-        errorRipple = Color.White,
+        errorRipple = icon,
     )
 }
