@@ -54,6 +54,7 @@ fun WireSecondaryIconButton(
     iconSize: Dp = dimensions().wireIconButtonSize,
     state: WireButtonState = WireButtonState.Default,
     colors: WireButtonColors = wireSecondaryButtonColors(),
+    borderWidth: Dp = 1.dp,
     clickBlockParams: ClickBlockParams = ClickBlockParams(),
     fillMaxWidth: Boolean = false
 ) {
@@ -74,6 +75,7 @@ fun WireSecondaryIconButton(
         trailingIconAlignment = IconAlignment.Center,
         state = state,
         colors = colors,
+        borderWidth = borderWidth,
         clickBlockParams = clickBlockParams,
         fillMaxWidth = fillMaxWidth,
         modifier = modifier

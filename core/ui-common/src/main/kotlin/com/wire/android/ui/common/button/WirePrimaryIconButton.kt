@@ -53,6 +53,7 @@ fun WirePrimaryIconButton(
     iconSize: Dp = dimensions().wireIconButtonSize,
     state: WireButtonState = WireButtonState.Default,
     colors: WireButtonColors = wirePrimaryButtonColors(),
+    borderWidth: Dp = 0.dp,
     clickBlockParams: ClickBlockParams = ClickBlockParams()
 ) {
     WirePrimaryButton(
@@ -72,6 +73,7 @@ fun WirePrimaryIconButton(
         trailingIconAlignment = IconAlignment.Center,
         state = state,
         colors = colors,
+        borderWidth = borderWidth,
         clickBlockParams = clickBlockParams,
         fillMaxWidth = false,
         modifier = modifier

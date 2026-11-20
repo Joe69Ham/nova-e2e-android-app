@@ -25,11 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.wire.android.R
+import com.wire.android.ui.calling.common.CallGlassBorderWidth
+import com.wire.android.ui.calling.common.glassNeutralCallButtonColors
 import com.wire.android.ui.common.button.WireButtonState
 import com.wire.android.ui.common.button.WireSecondaryIconButton
-import com.wire.android.ui.common.button.wireSecondaryButtonColors
-import com.wire.android.ui.common.colorsScheme
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.ui.PreviewMultipleThemes
@@ -46,34 +47,27 @@ fun WireCallControlButton(
     height: Dp = dimensions().defaultCallingControlsHeight,
     iconSize: Dp = dimensions().defaultCallingControlsIconSize
 ) {
+    val side = maxOf(width, height).coerceAtLeast(MIN_CALL_BUTTON_DP.dp)
     WireSecondaryIconButton(
         onButtonClicked = onClick,
         iconResource = iconResId,
         shape = CircleShape,
-        colors = with(colorsScheme()) {
-            wireSecondaryButtonColors().copy(
-                selected = inverseSurface,
-                selectedOutline = inverseSurface,
-                onSelected = inverseOnSurface,
-                selectedRipple = inverseOnSurface,
-                enabled = secondaryButtonEnabled,
-                enabledOutline = secondaryButtonDisabledOutline,
-                onEnabled = onSecondaryButtonEnabled,
-                enabledRipple = secondaryButtonRipple,
-            )
-        },
+        colors = glassNeutralCallButtonColors(),
+        borderWidth = CallGlassBorderWidth,
         contentDescription = contentDescription,
         state = when {
             !isEnabled -> WireButtonState.Disabled
             isSelected -> WireButtonState.Selected
             else -> WireButtonState.Default
         },
-        minSize = DpSize(width, height),
-        minClickableSize = DpSize(width, height),
+        minSize = DpSize(side, side),
+        minClickableSize = DpSize(side, side),
         iconSize = iconSize,
         modifier = modifier,
     )
 }
+
+private const val MIN_CALL_BUTTON_DP = 48
 
 @PreviewMultipleThemes
 @Composable

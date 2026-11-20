@@ -64,11 +64,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -86,7 +88,10 @@ import com.wire.android.BuildConfig
 import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
+import com.wire.android.ui.calling.common.CallAudioBackdrop
+import com.wire.android.ui.calling.common.CallAudioIdentity
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.ongoingCallViewModel
@@ -119,6 +124,7 @@ import com.wire.android.ui.common.HandleActions
 import com.wire.android.ui.common.banner.PreviewSecurityClassificationBannerState
 import com.wire.android.ui.common.banner.SecurityClassificationBannerForConversation
 import com.wire.android.ui.common.bottomsheet.SheetScrimState
+import com.wire.android.ui.common.bottomsheet.WireBottomSheetDefaults
 import com.wire.android.ui.common.bottomsheet.WireBottomSheetScaffold
 import com.wire.android.ui.common.bottomsheet.WireDragHandle
 import com.wire.android.ui.common.bottomsheet.WireSheetValue
@@ -378,6 +384,11 @@ private fun OngoingCallContent(
     var showInCallReactionsPanel by remember { mutableStateOf(initialShowInCallReactionsPanel && inCallReactionsEnabled) }
     val emojiPickerState = rememberWireModalSheetState<Unit>(skipPartiallyExpanded = false)
     val isConnecting = participants.isEmpty()
+    val audioOnly = !callState.isCameraOn && participants.none { it.isCameraOn || it.isSharingScreen }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (audioOnly) {
+            CallAudioBackdrop(avatarAsset = callState.avatarAssetId)
+        }
     WireBottomSheetScaffold(
         topBar = {
             OngoingCallTopBar(
@@ -417,6 +428,8 @@ private fun OngoingCallContent(
         },
         sheetPeekHeight = with(LocalDensity.current) { sheetPeekHeight.toDp() },
         scaffoldState = scaffoldState,
+        sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
+        containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
         sheetShadowElevation = dimensions().spacing0x,
         sheetMaxWidth = LocalConfiguration.current.screenWidthDp.dp,
         sheetScrim = SheetScrimState.Visible {
@@ -483,7 +496,27 @@ private fun OngoingCallContent(
                 .padding(internalPadding)
                 .fillMaxSize()
         ) {
-            BoxWithConstraints(
+            if (audioOnly) {
+                CallAudioIdentity(
+                    name = callDisplayName(callState.conversationName),
+                    subtitle = if (isConnecting) {
+                        stringResource(id = R.string.calling_screen_connecting_until_call_established)
+                    } else {
+                        null
+                    },
+                    avatarAsset = callState.avatarAssetId,
+                    accentId = callState.accentId,
+                    pulsing = false,
+                )
+                InCallToastPanel(
+                    items = toasts,
+                    onToastClick = onToastClick,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(dimensions().spacing4x)
+                )
+            }
+            if (!audioOnly) BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
             ) {
                 LaunchedEffect(this.maxHeight.value) {
@@ -604,6 +637,7 @@ private fun OngoingCallContent(
                 },
             )
         }
+    }
     }
 }
 
@@ -804,6 +838,18 @@ fun PreviewOngoingCallScreen_WithInCallReactionsPanel() = WireTheme {
 @Composable
 fun PreviewOngoingCallScreenConnecting() = WireTheme {
     PreviewOngoingCallContent(participants = persistentListOf())
+}
+
+@Preview(name = "Ongoing audio", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingCallAudio() = WireTheme {
+    PreviewOngoingCallContent(participants = buildPreviewParticipantsList(1))
+}
+
+@Preview(name = "Ongoing tablet", widthDp = 840, heightDp = 1200)
+@Composable
+fun PreviewOngoingCallAudioTablet() = WireTheme {
+    PreviewOngoingCallContent(participants = buildPreviewParticipantsList(1))
 }
 
 @PreviewMultipleThemes

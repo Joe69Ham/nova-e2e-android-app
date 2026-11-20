@@ -26,31 +26,45 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
+import com.wire.android.ui.calling.common.CallAudioBackdrop
+import com.wire.android.ui.calling.common.CallAudioIdentity
 import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.CallerDetails
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.callDisplayName
+import com.wire.android.ui.calling.common.ringingSubtitle
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.outgoingCallViewModel
 import com.wire.android.ui.calling.sharedCallingViewModel
 import com.wire.android.ui.calling.controlbuttons.CallOptionsControls
 import com.wire.android.ui.calling.controlbuttons.HangUpButton
 import com.wire.android.ui.calling.model.CallState
+import com.wire.android.ui.common.ConversationVerificationIcons
+import com.wire.android.ui.common.MembershipQualifierLabel
+import com.wire.android.ui.common.banner.SecurityClassificationBannerForConversation
+import com.wire.android.ui.common.bottomsheet.WireBottomSheetDefaults
 import com.wire.android.ui.common.bottomsheet.WireBottomSheetScaffold
-import com.wire.android.ui.common.dialogs.PermissionPermanentlyDeniedDialog
 import com.wire.android.ui.common.dimensions
+import com.wire.android.ui.common.spacers.VerticalSpace
+import com.wire.android.ui.home.conversationslist.model.hasLabel
+import com.wire.android.ui.common.dialogs.PermissionPermanentlyDeniedDialog
 import com.wire.android.ui.common.visbility.rememberVisibilityState
 import com.wire.android.ui.home.conversations.PermissionPermanentlyDeniedDialogState
+import com.wire.android.ui.theme.WireTheme
 import com.wire.kalium.logic.data.id.ConversationId
 
 @Suppress("ParameterWrapping")
@@ -129,66 +143,104 @@ private fun OutgoingCallContent(
     }
 
     val scaffoldState = rememberBottomSheetScaffoldState()
+    val audioOnly = !callState.isCameraOn
 
-    WireBottomSheetScaffold(
-        sheetDragHandle = null,
-        scaffoldState = scaffoldState,
-        sheetSwipeEnabled = false,
-        sheetPeekHeight = dimensions().defaultOutgoingCallSheetPeekHeight,
-        sheetContent = {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CallOptionsControls(
-                    isMuted = callState.isMuted ?: true,
-                    isCameraOn = callState.isCameraOn,
-                    isSpeakerOn = callState.isSpeakerOn,
-                    toggleSpeaker = toggleSpeaker,
-                    toggleMute = toggleMute,
-                    toggleVideo = toggleVideo,
-                    onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied
-                )
-                Spacer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(45.dp)
-                )
-                HangUpButton(
-                    size = dimensions().bigCallingControlsSize,
-                    iconSize = dimensions().bigCallingHangUpButtonIconSize,
-                    onHangUpButtonClicked = onHangUpCall
-                )
-            }
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (audioOnly) {
+            CallAudioBackdrop(avatarAsset = callState.avatarAssetId)
         }
-    ) {
-        Box {
-            CallVideoPreview(
-                isCameraOn = callState.isCameraOn,
-                onVideoPreviewCreated = onVideoPreviewCreated,
-                onSelfClearVideoPreview = onSelfClearVideoPreview
-            )
-            CallerDetails(
-                callState.conversationId,
-                conversationName = callState.conversationName,
-                isCameraOn = callState.isCameraOn,
-                isCbrEnabled = callState.isCbrEnabled,
-                avatarAssetId = callState.avatarAssetId,
-                conversationTypeForCall = callState.conversationTypeForCall,
-                membership = callState.membership,
-                groupCallerName = null,
-                protocolInfo = callState.protocolInfo,
-                mlsVerificationStatus = callState.mlsVerificationStatus,
-                proteusVerificationStatus = callState.proteusVerificationStatus,
-                onMinimiseScreen = onMinimiseScreen,
-                accentId = callState.accentId
-            )
+        WireBottomSheetScaffold(
+            sheetDragHandle = null,
+            scaffoldState = scaffoldState,
+            sheetSwipeEnabled = false,
+            sheetPeekHeight = dimensions().defaultOutgoingCallSheetPeekHeight,
+            sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
+            sheetShadowElevation = if (audioOnly) 0.dp else BottomSheetDefaults.Elevation,
+            containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
+            sheetContent = {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CallOptionsControls(
+                        isMuted = callState.isMuted ?: true,
+                        isCameraOn = callState.isCameraOn,
+                        isSpeakerOn = callState.isSpeakerOn,
+                        toggleSpeaker = toggleSpeaker,
+                        toggleMute = toggleMute,
+                        toggleVideo = toggleVideo,
+                        onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied
+                    )
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(45.dp)
+                    )
+                    HangUpButton(
+                        size = dimensions().bigCallingControlsSize,
+                        iconSize = dimensions().bigCallingHangUpButtonIconSize,
+                        onHangUpButtonClicked = onHangUpCall
+                    )
+                }
+            }
+        ) { padding ->
+            Box(modifier = if (audioOnly) Modifier.padding(padding) else Modifier) {
+                if (audioOnly) {
+                    CallAudioIdentity(
+                        name = callDisplayName(callState.conversationName),
+                        subtitle = ringingSubtitle(null, callState.conversationTypeForCall),
+                        avatarAsset = callState.avatarAssetId,
+                        accentId = callState.accentId,
+                        pulsing = true,
+                        isCbrEnabled = callState.isCbrEnabled,
+                        onMinimise = onMinimiseScreen,
+                        nameTrailing = {
+                            ConversationVerificationIcons(
+                                callState.protocolInfo,
+                                callState.mlsVerificationStatus,
+                                callState.proteusVerificationStatus,
+                            )
+                        },
+                        belowName = {
+                            if (callState.membership.hasLabel()) {
+                                VerticalSpace.x16()
+                                MembershipQualifierLabel(callState.membership)
+                            }
+                            SecurityClassificationBannerForConversation(
+                                conversationId = callState.conversationId,
+                                modifier = Modifier.padding(top = dimensions().spacing8x)
+                            )
+                        },
+                    )
+                } else {
+                    CallVideoPreview(
+                        isCameraOn = callState.isCameraOn,
+                        onVideoPreviewCreated = onVideoPreviewCreated,
+                        onSelfClearVideoPreview = onSelfClearVideoPreview
+                    )
+                    CallerDetails(
+                        callState.conversationId,
+                        conversationName = callState.conversationName,
+                        isCameraOn = callState.isCameraOn,
+                        isCbrEnabled = callState.isCbrEnabled,
+                        avatarAssetId = callState.avatarAssetId,
+                        conversationTypeForCall = callState.conversationTypeForCall,
+                        membership = callState.membership,
+                        groupCallerName = null,
+                        protocolInfo = callState.protocolInfo,
+                        mlsVerificationStatus = callState.mlsVerificationStatus,
+                        proteusVerificationStatus = callState.proteusVerificationStatus,
+                        onMinimiseScreen = onMinimiseScreen,
+                        accentId = callState.accentId
+                    )
+                }
+            }
         }
     }
 }
 
 @Preview
 @Composable
-fun PreviewOutgoingCallScreen() {
+fun PreviewOutgoingCallScreen() = WireTheme {
     OutgoingCallContent(CallState(ConversationId("value", "domain")), {}, {}, {}, {}, {}, {}, {}, {})
 }

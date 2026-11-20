@@ -26,7 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.wire.android.R
+import com.wire.android.ui.calling.common.CallGlassBorderWidth
+import com.wire.android.ui.calling.common.glassHangUpCallButtonColors
 import com.wire.android.ui.common.button.WireButtonState
 import com.wire.android.ui.common.button.WirePrimaryIconButton
 import com.wire.android.ui.common.dimensions
@@ -41,18 +44,23 @@ fun HangUpButton(
     size: Dp = dimensions().defaultCallingControlsHeight,
     iconSize: Dp = dimensions().bigCallingHangUpButtonIconSize,
 ) {
+    val side = size.coerceAtLeast(MIN_CALL_BUTTON_DP.dp)
     WirePrimaryIconButton(
         iconResource = R.drawable.ic_call_reject,
         contentDescription = R.string.content_description_calling_hang_up_call,
         state = WireButtonState.Error,
         shape = CircleShape,
-        minSize = DpSize(size, size),
-        minClickableSize = DpSize(size, size),
+        colors = glassHangUpCallButtonColors(),
+        borderWidth = CallGlassBorderWidth,
+        minSize = DpSize(side, side),
+        minClickableSize = DpSize(side, side),
         iconSize = iconSize,
         onButtonClicked = onHangUpButtonClicked,
         modifier = modifier,
     )
 }
+
+private const val MIN_CALL_BUTTON_DP = 48
 
 @PreviewMultipleThemes
 @Composable
