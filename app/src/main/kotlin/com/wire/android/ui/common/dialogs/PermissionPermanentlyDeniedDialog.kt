@@ -30,11 +30,21 @@ fun PermissionPermanentlyDeniedDialog(
 ) {
     VisibilityState(dialogState) { state ->
         if (state is PermissionPermanentlyDeniedDialogState.Visible) {
-            PermissionsDeniedRequestDialog(
-                title = state.title,
-                body = state.description,
-                onDismiss = hideDialog
-            )
+            val openSettingsLabel = state.positiveButton
+            if (openSettingsLabel == null) {
+                PermissionsDeniedRequestDialog(
+                    title = state.title,
+                    body = state.description,
+                    onDismiss = hideDialog
+                )
+            } else {
+                PermissionsDeniedRequestDialog(
+                    title = state.title,
+                    body = state.description,
+                    positiveButton = openSettingsLabel,
+                    onDismiss = hideDialog
+                )
+            }
         }
     }
 }

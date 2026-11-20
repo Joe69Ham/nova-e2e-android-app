@@ -1149,6 +1149,7 @@
     <string name="microphone_permission_prompt_allow">Allow</string>
     <string name="microphone_permission_prompt_not_now">Not now</string>
     <string name="microphone_permission_unlock_button">Unlock</string>
+    <string name="microphone_permission_open_settings">Open settings</string>
     <string name="calling_label_incoming_call">Calling…</string>
     <string name="calling_label_incoming_call_someone_calling">is calling…</string>
     <string name="calling_label_default_caller_name">Incoming call</string>

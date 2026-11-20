@@ -1092,6 +1092,7 @@
     <string name="microphone_permission_prompt_allow">Erlauben</string>
     <string name="microphone_permission_prompt_not_now">Nicht jetzt</string>
     <string name="microphone_permission_unlock_button">Entsperren</string>
+    <string name="microphone_permission_open_settings">Einstellungen öffnen</string>
     <string name="calling_label_incoming_call">Ruft an…</string>
     <string name="calling_label_incoming_call_someone_calling">ruft an…</string>
     <string name="calling_label_default_caller_name">Eingehender Anruf</string>

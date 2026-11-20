@@ -89,6 +89,7 @@ import com.wire.android.ui.common.spacers.VerticalSpace
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.permission.LockScreenAcceptDecision
 import com.wire.android.util.permission.MicrophonePermissionPolicy
+import com.wire.android.util.permission.MicrophoneStoredResult
 import com.wire.android.util.permission.rememberRecordAudioPermissionFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -113,34 +114,48 @@ fun IncomingCallScreen(
     var showMicExplanation by remember { mutableStateOf(false) }
     var micExplanationNeedsUnlock by remember { mutableStateOf(false) }
     var microphonePermanentlyDenied by remember { mutableStateOf(false) }
+    var microphoneStoredResult by remember { mutableStateOf(MicrophoneStoredResult.Undecided) }
     var microphonePromptLoaded by remember { mutableStateOf(false) }
 
     val permissionPermanentlyDeniedDialogState =
         rememberVisibilityState<PermissionPermanentlyDeniedDialogState>()
 
-    fun showPermanentMicDenial() {
-        scope.launch {
-            context.microphonePromptStore()?.let { store ->
-                store.setMicrophonePromptPermanentlyDenied(true)
-                store.setMicrophonePromptCompleted(true)
-            }
-        }
-        microphonePermanentlyDenied = true
+    fun showMicSettingsHint() {
         permissionPermanentlyDeniedDialogState.show(
             PermissionPermanentlyDeniedDialogState.Visible(
                 title = commonR.string.app_permission_dialog_title,
-                description = R.string.call_permission_dialog_description
+                description = R.string.call_permission_dialog_description,
+                positiveButton = R.string.microphone_permission_open_settings,
             )
         )
     }
 
+    fun persistMicResult(result: MicrophoneStoredResult, permanentlyDenied: Boolean? = null) {
+        microphoneStoredResult = result
+        if (permanentlyDenied != null) microphonePermanentlyDenied = permanentlyDenied
+        scope.launch {
+            context.microphonePromptStore()?.let { store ->
+                store.setMicrophonePromptResult(result)
+                if (permanentlyDenied != null) {
+                    store.setMicrophonePromptPermanentlyDenied(permanentlyDenied)
+                }
+            }
+        }
+    }
+
     val audioPermissionCheck = AudioPermissionCheckFlow(
-        onAcceptCall = incomingCallViewModel::acceptCall,
-        onPermissionDenied = {
-            micExplanationNeedsUnlock = context.keyguardLocked()
-            showMicExplanation = true
+        onAcceptCall = {
+            persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
+            incomingCallViewModel.acceptCall()
         },
-        onPermanentPermissionDecline = ::showPermanentMicDenial
+        onPermissionDenied = {
+            persistMicResult(MicrophoneStoredResult.Denied)
+            showMicSettingsHint()
+        },
+        onPermanentPermissionDecline = {
+            persistMicResult(MicrophoneStoredResult.Denied, permanentlyDenied = true)
+            showMicSettingsHint()
+        }
     )
 
     fun beginAccept() {
@@ -153,6 +168,7 @@ fun IncomingCallScreen(
                 isKeyguardLocked = context.keyguardLocked(),
                 hasPermission = hasPermission,
                 permanentlyDenied = microphonePermanentlyDenied,
+                storedResult = microphoneStoredResult,
             )
         ) {
             LockScreenAcceptDecision.Continue -> audioPermissionCheck.launch()
@@ -160,7 +176,7 @@ fun IncomingCallScreen(
                 micExplanationNeedsUnlock = true
                 showMicExplanation = true
             }
-            LockScreenAcceptDecision.ShowPermanentDenial -> showPermanentMicDenial()
+            LockScreenAcceptDecision.ShowPermanentDenial -> showMicSettingsHint()
         }
     }
 
@@ -219,9 +235,9 @@ fun IncomingCallScreen(
         }
     }
     LaunchedEffect(Unit) {
-        microphonePermanentlyDenied = context.microphonePromptStore()
-            ?.isMicrophonePromptPermanentlyDenied()
-            ?.first() == true
+        val store = context.microphonePromptStore()
+        microphonePermanentlyDenied = store?.isMicrophonePromptPermanentlyDenied()?.first() == true
+        microphoneStoredResult = store?.microphonePromptResult()?.first() ?: MicrophoneStoredResult.Undecided
         microphonePromptLoaded = true
     }
     LaunchedEffect(shouldTryToAnswerCallAutomatically, microphonePromptLoaded) {
@@ -279,7 +295,10 @@ fun IncomingCallScreen(
         WireDialog(
             title = stringResource(R.string.microphone_permission_prompt_title),
             text = stringResource(R.string.microphone_permission_prompt_message),
-            onDismiss = { showMicExplanation = false },
+            onDismiss = {
+                showMicExplanation = false
+                persistMicResult(MicrophoneStoredResult.Denied)
+            },
             optionButton1Properties = WireDialogButtonProperties(
                 text = stringResource(
                     if (micExplanationNeedsUnlock) {
@@ -293,7 +312,10 @@ fun IncomingCallScreen(
             ),
             dismissButtonProperties = WireDialogButtonProperties(
                 text = stringResource(R.string.microphone_permission_prompt_not_now),
-                onClick = { showMicExplanation = false },
+                onClick = {
+                    showMicExplanation = false
+                    persistMicResult(MicrophoneStoredResult.Denied)
+                },
             ),
         )
     }

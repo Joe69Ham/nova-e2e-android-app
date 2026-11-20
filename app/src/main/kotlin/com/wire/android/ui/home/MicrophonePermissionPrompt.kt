@@ -39,6 +39,7 @@ import com.wire.android.ui.common.WireDialogButtonProperties
 import com.wire.android.ui.common.WireDialogButtonType
 import com.wire.android.util.permission.MicrophonePermissionPolicy
 import com.wire.android.util.permission.MicrophonePromptDecision
+import com.wire.android.util.permission.MicrophoneStoredResult
 import com.wire.android.util.permission.rememberRecordAudioPermissionFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -50,8 +51,9 @@ internal fun Context.microphonePromptStore(): GlobalDataStore? {
 }
 
 /**
- * After login, and on the first start while already logged in, ask once for the microphone.
- * Home is only composed for a logged-in session.
+ * On the next start while logged in, ask once when the microphone is still undecided.
+ * Home is only composed for a logged-in session. A stored denial is not asked again.
+ * A legacy "completed" flag without a granted/denied result counts as undecided.
  */
 @Composable
 fun MicrophonePermissionPrompt() {
@@ -59,21 +61,21 @@ fun MicrophonePermissionPrompt() {
     val store = remember(context) { context.microphonePromptStore() } ?: return
     val scope = rememberCoroutineScope()
     var showExplanation by rememberSaveable { mutableStateOf(false) }
+
+    fun persist(result: MicrophoneStoredResult, permanentlyDenied: Boolean? = null) {
+        scope.launch {
+            store.setMicrophonePromptResult(result)
+            if (permanentlyDenied != null) {
+                store.setMicrophonePromptPermanentlyDenied(permanentlyDenied)
+            }
+        }
+    }
+
     val permissionFlow = rememberRecordAudioPermissionFlow(
-        onPermissionGranted = {
-            scope.launch {
-                store.setMicrophonePromptCompleted(true)
-                store.setMicrophonePromptPermanentlyDenied(false)
-            }
-        },
-        onPermissionDenied = {
-            scope.launch { store.setMicrophonePromptCompleted(true) }
-        },
+        onPermissionGranted = { persist(MicrophoneStoredResult.Granted, permanentlyDenied = false) },
+        onPermissionDenied = { persist(MicrophoneStoredResult.Denied) },
         onPermissionPermanentlyDenied = {
-            scope.launch {
-                store.setMicrophonePromptCompleted(true)
-                store.setMicrophonePromptPermanentlyDenied(true)
-            }
+            persist(MicrophoneStoredResult.Denied, permanentlyDenied = true)
         },
     )
 
@@ -82,11 +84,17 @@ fun MicrophonePermissionPrompt() {
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
+        val storedResult = store.microphonePromptResult().first()
+        val permanentlyDenied = store.isMicrophonePromptPermanentlyDenied().first()
+        if (hasPermission && (storedResult != MicrophoneStoredResult.Granted || permanentlyDenied)) {
+            store.setMicrophonePromptResult(MicrophoneStoredResult.Granted)
+            store.setMicrophonePromptPermanentlyDenied(false)
+        }
         val decision = MicrophonePermissionPolicy.proactivePrompt(
             isLoggedIn = true,
             hasPermission = hasPermission,
-            permanentlyDenied = store.isMicrophonePromptPermanentlyDenied().first(),
-            alreadyPrompted = store.isMicrophonePromptCompleted().first(),
+            permanentlyDenied = permanentlyDenied,
+            storedResult = storedResult,
         )
         if (decision == MicrophonePromptDecision.Ask) {
             showExplanation = true
@@ -100,13 +108,12 @@ fun MicrophonePermissionPrompt() {
         text = stringResource(R.string.microphone_permission_prompt_message),
         onDismiss = {
             showExplanation = false
-            scope.launch { store.setMicrophonePromptCompleted(true) }
+            persist(MicrophoneStoredResult.Denied)
         },
         optionButton1Properties = WireDialogButtonProperties(
             text = stringResource(R.string.microphone_permission_prompt_allow),
             onClick = {
                 showExplanation = false
-                scope.launch { store.setMicrophonePromptCompleted(true) }
                 permissionFlow.launch()
             },
             type = WireDialogButtonType.Primary,
@@ -115,7 +122,7 @@ fun MicrophonePermissionPrompt() {
             text = stringResource(R.string.microphone_permission_prompt_not_now),
             onClick = {
                 showExplanation = false
-                scope.launch { store.setMicrophonePromptCompleted(true) }
+                persist(MicrophoneStoredResult.Denied)
             },
         ),
     )

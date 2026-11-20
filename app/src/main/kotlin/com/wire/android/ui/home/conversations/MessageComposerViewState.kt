@@ -81,5 +81,9 @@ sealed class SureAboutMessagingDialogState {
 
 sealed class PermissionPermanentlyDeniedDialogState {
     data object Hidden : PermissionPermanentlyDeniedDialogState()
-    data class Visible(val title: Int, val description: Int) : PermissionPermanentlyDeniedDialogState()
+    data class Visible(
+        val title: Int,
+        val description: Int,
+        val positiveButton: Int? = null,
+    ) : PermissionPermanentlyDeniedDialogState()
 }

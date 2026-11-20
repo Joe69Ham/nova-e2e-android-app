@@ -30,7 +30,20 @@ class MicrophonePermissionPolicyTest {
                 isLoggedIn = true,
                 hasPermission = false,
                 permanentlyDenied = false,
-                alreadyPrompted = false,
+                storedResult = MicrophoneStoredResult.Undecided,
+            )
+        )
+    }
+
+    @Test
+    fun `asks on the next start for an already logged-in user when nothing was stored`() {
+        assertEquals(
+            MicrophonePromptDecision.Ask,
+            MicrophonePermissionPolicy.proactivePrompt(
+                isLoggedIn = true,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Undecided,
             )
         )
     }
@@ -43,7 +56,7 @@ class MicrophonePermissionPolicyTest {
                 isLoggedIn = false,
                 hasPermission = false,
                 permanentlyDenied = false,
-                alreadyPrompted = false,
+                storedResult = MicrophoneStoredResult.Undecided,
             )
         )
     }
@@ -56,7 +69,7 @@ class MicrophonePermissionPolicyTest {
                 isLoggedIn = true,
                 hasPermission = true,
                 permanentlyDenied = false,
-                alreadyPrompted = false,
+                storedResult = MicrophoneStoredResult.Undecided,
             )
         )
     }
@@ -69,20 +82,74 @@ class MicrophonePermissionPolicyTest {
                 isLoggedIn = true,
                 hasPermission = false,
                 permanentlyDenied = true,
-                alreadyPrompted = false,
+                storedResult = MicrophoneStoredResult.Undecided,
             )
         )
     }
 
     @Test
-    fun `does not ask again after the one-time prompt was already shown`() {
+    fun `does not ask again after the user denied`() {
         assertEquals(
-            MicrophonePromptDecision.SkipAlreadyPrompted,
+            MicrophonePromptDecision.SkipAlreadyDenied,
             MicrophonePermissionPolicy.proactivePrompt(
                 isLoggedIn = true,
                 hasPermission = false,
                 permanentlyDenied = false,
-                alreadyPrompted = true,
+                storedResult = MicrophoneStoredResult.Denied,
+            )
+        )
+    }
+
+    @Test
+    fun `legacy completed without a granted or denied result asks again`() {
+        assertEquals(MicrophoneStoredResult.Undecided, MicrophoneStoredResult.fromStored(null))
+        assertEquals(MicrophoneStoredResult.Undecided, MicrophoneStoredResult.fromStored("completed"))
+        assertEquals(
+            MicrophonePromptDecision.Ask,
+            MicrophonePermissionPolicy.proactivePrompt(
+                isLoggedIn = true,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.fromStored(null),
+            )
+        )
+    }
+
+    @Test
+    fun `legacy completed with a permanent denial does not ask`() {
+        assertEquals(
+            MicrophonePromptDecision.SkipPermanentlyDenied,
+            MicrophonePermissionPolicy.proactivePrompt(
+                isLoggedIn = true,
+                hasPermission = false,
+                permanentlyDenied = true,
+                storedResult = MicrophoneStoredResult.fromStored(null),
+            )
+        )
+    }
+
+    @Test
+    fun `asks again when a granted permission was reset and is missing`() {
+        assertEquals(
+            MicrophonePromptDecision.Ask,
+            MicrophonePermissionPolicy.proactivePrompt(
+                isLoggedIn = true,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Granted,
+            )
+        )
+    }
+
+    @Test
+    fun `does not ask when a stored grant still has the permission`() {
+        assertEquals(
+            MicrophonePromptDecision.SkipAlreadyGranted,
+            MicrophonePermissionPolicy.proactivePrompt(
+                isLoggedIn = true,
+                hasPermission = true,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Granted,
             )
         )
     }
@@ -95,9 +162,18 @@ class MicrophonePermissionPolicyTest {
                 isLoggedIn = true,
                 hasPermission = true,
                 permanentlyDenied = true,
-                alreadyPrompted = true,
+                storedResult = MicrophoneStoredResult.Denied,
             )
         )
+    }
+
+    @Test
+    fun `stored result round trip keeps granted and denied`() {
+        assertEquals("granted", MicrophoneStoredResult.Granted.toStored())
+        assertEquals("denied", MicrophoneStoredResult.Denied.toStored())
+        assertEquals(null, MicrophoneStoredResult.Undecided.toStored())
+        assertEquals(MicrophoneStoredResult.Granted, MicrophoneStoredResult.fromStored("granted"))
+        assertEquals(MicrophoneStoredResult.Denied, MicrophoneStoredResult.fromStored("denied"))
     }
 
     @Test
@@ -152,6 +228,50 @@ class MicrophonePermissionPolicyTest {
                 isKeyguardLocked = false,
                 hasPermission = false,
                 permanentlyDenied = true,
+            )
+        )
+    }
+
+    @Test
+    fun `accept after a stored denial shows the settings hint on the lock screen and when unlocked`() {
+        assertEquals(
+            LockScreenAcceptDecision.ShowPermanentDenial,
+            MicrophonePermissionPolicy.lockScreenAccept(
+                isKeyguardLocked = true,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Denied,
+            )
+        )
+        assertEquals(
+            LockScreenAcceptDecision.ShowPermanentDenial,
+            MicrophonePermissionPolicy.lockScreenAccept(
+                isKeyguardLocked = false,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Denied,
+            )
+        )
+    }
+
+    @Test
+    fun `accept after a reset permission still asks instead of opening settings`() {
+        assertEquals(
+            LockScreenAcceptDecision.UnlockThenAsk,
+            MicrophonePermissionPolicy.lockScreenAccept(
+                isKeyguardLocked = true,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Granted,
+            )
+        )
+        assertEquals(
+            LockScreenAcceptDecision.Continue,
+            MicrophonePermissionPolicy.lockScreenAccept(
+                isKeyguardLocked = false,
+                hasPermission = false,
+                permanentlyDenied = false,
+                storedResult = MicrophoneStoredResult.Granted,
             )
         )
     }

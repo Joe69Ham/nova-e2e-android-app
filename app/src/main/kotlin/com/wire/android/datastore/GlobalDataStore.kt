@@ -29,6 +29,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.wire.android.BuildConfig
 import com.wire.android.feature.AppLockSource
 import com.wire.android.ui.theme.ThemeOption
+import com.wire.android.util.permission.MicrophoneStoredResult
 import com.wire.android.util.sha256
 import com.wire.android.di.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -61,6 +62,7 @@ class GlobalDataStore @Inject constructor(@ApplicationContext private val contex
         private val EXACT_ALARM_ACCESS_DIALOG_SEEN = booleanPreferencesKey("exact_alarm_access_dialog_seen")
         private val MICROPHONE_PROMPT_COMPLETED = booleanPreferencesKey("microphone_prompt_completed")
         private val MICROPHONE_PROMPT_PERMANENTLY_DENIED = booleanPreferencesKey("microphone_prompt_permanently_denied")
+        private val MICROPHONE_PROMPT_RESULT = stringPreferencesKey("microphone_prompt_result")
 
         val APP_THEME_OPTION = stringPreferencesKey("app_theme_option")
         val RECORD_AUDIO_EFFECTS_CHECKBOX = booleanPreferencesKey("record_audio_effects_checkbox")
@@ -111,6 +113,25 @@ class GlobalDataStore @Inject constructor(@ApplicationContext private val contex
 
     suspend fun setMicrophonePromptPermanentlyDenied(denied: Boolean) {
         context.dataStore.edit { it[MICROPHONE_PROMPT_PERMANENTLY_DENIED] = denied }
+    }
+
+    /**
+     * Granted or denied answer. Missing, and a legacy completed flag without this key, is undecided.
+     */
+    fun microphonePromptResult(): Flow<MicrophoneStoredResult> =
+        context.dataStore.data.map { prefs ->
+            MicrophoneStoredResult.fromStored(prefs[MICROPHONE_PROMPT_RESULT])
+        }
+
+    suspend fun setMicrophonePromptResult(result: MicrophoneStoredResult) {
+        context.dataStore.edit { prefs ->
+            val stored = result.toStored()
+            if (stored == null) {
+                prefs.remove(MICROPHONE_PROMPT_RESULT)
+            } else {
+                prefs[MICROPHONE_PROMPT_RESULT] = stored
+            }
+        }
     }
 
     fun isRecordAudioEffectsCheckboxEnabled(): Flow<Boolean> =

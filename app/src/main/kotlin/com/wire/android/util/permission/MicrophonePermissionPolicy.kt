@@ -18,20 +18,48 @@
 package com.wire.android.util.permission
 
 /**
- * When to show the one-time microphone explanation after login.
- * A permanent denial is remembered so the prompt is not shown again.
+ * When to show the one-time microphone explanation.
+ * Shown on the next start while logged in, not only right after a new login.
  */
 enum class MicrophonePromptDecision {
     Ask,
     SkipNotLoggedIn,
     SkipAlreadyGranted,
     SkipPermanentlyDenied,
-    SkipAlreadyPrompted,
+    SkipAlreadyDenied,
+}
+
+/**
+ * Last answer stored for the microphone prompt.
+ * A missing value, including a legacy "completed" flag with no granted/denied result, is [Undecided].
+ */
+enum class MicrophoneStoredResult {
+    Undecided,
+    Granted,
+    Denied;
+
+    fun toStored(): String? = when (this) {
+        Undecided -> null
+        Granted -> GRANTED
+        Denied -> DENIED
+    }
+
+    companion object {
+        const val GRANTED = "granted"
+        const val DENIED = "denied"
+
+        fun fromStored(value: String?): MicrophoneStoredResult = when (value) {
+            GRANTED -> Granted
+            DENIED -> Denied
+            else -> Undecided
+        }
+    }
 }
 
 /**
  * What to do when a call is accepted and the microphone may still be missing.
- * On the lock screen the system dialog cannot be shown, so the user is asked to unlock first.
+ * A denial shows the settings hint. On the lock screen an undecided permission cannot
+ * use the system dialog, so the user is asked to unlock first.
  */
 enum class LockScreenAcceptDecision {
     Continue,
@@ -41,16 +69,22 @@ enum class LockScreenAcceptDecision {
 
 object MicrophonePermissionPolicy {
 
+    /**
+     * Ask when the permission is missing and the last stored answer is not a denial.
+     * [MicrophoneStoredResult.Undecided] covers a legacy "completed" flag: that flag is not a denial,
+     * so the prompt is shown again unless [permanentlyDenied] is set.
+     * A stored [MicrophoneStoredResult.Granted] whose permission was reset asks once more.
+     */
     fun proactivePrompt(
         isLoggedIn: Boolean,
         hasPermission: Boolean,
         permanentlyDenied: Boolean,
-        alreadyPrompted: Boolean,
+        storedResult: MicrophoneStoredResult,
     ): MicrophonePromptDecision = when {
         !isLoggedIn -> MicrophonePromptDecision.SkipNotLoggedIn
         hasPermission -> MicrophonePromptDecision.SkipAlreadyGranted
         permanentlyDenied -> MicrophonePromptDecision.SkipPermanentlyDenied
-        alreadyPrompted -> MicrophonePromptDecision.SkipAlreadyPrompted
+        storedResult == MicrophoneStoredResult.Denied -> MicrophonePromptDecision.SkipAlreadyDenied
         else -> MicrophonePromptDecision.Ask
     }
 
@@ -58,9 +92,11 @@ object MicrophonePermissionPolicy {
         isKeyguardLocked: Boolean,
         hasPermission: Boolean,
         permanentlyDenied: Boolean,
+        storedResult: MicrophoneStoredResult = MicrophoneStoredResult.Undecided,
     ): LockScreenAcceptDecision = when {
         hasPermission -> LockScreenAcceptDecision.Continue
-        permanentlyDenied -> LockScreenAcceptDecision.ShowPermanentDenial
+        permanentlyDenied || storedResult == MicrophoneStoredResult.Denied ->
+            LockScreenAcceptDecision.ShowPermanentDenial
         isKeyguardLocked -> LockScreenAcceptDecision.UnlockThenAsk
         else -> LockScreenAcceptDecision.Continue
     }
