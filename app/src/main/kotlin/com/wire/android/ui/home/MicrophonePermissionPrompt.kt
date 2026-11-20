@@ -45,8 +45,8 @@ import kotlinx.coroutines.launch
 
 internal fun Context.microphonePromptStore(): GlobalDataStore? {
     val app = applicationContext as? WireApplication ?: return null
-    if (!app::globalDataStore.isInitialized) return null
-    return app.globalDataStore.value
+    // lateinit in WireApplication; isInitialized is not accessible from here
+    return runCatching { app.globalDataStore.value }.getOrNull()
 }
 
 /**
