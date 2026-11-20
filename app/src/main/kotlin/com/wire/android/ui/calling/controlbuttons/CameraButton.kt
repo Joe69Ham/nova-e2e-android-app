@@ -32,6 +32,7 @@ fun CameraButton(
     onPermissionPermanentlyDenied: () -> Unit,
     modifier: Modifier = Modifier,
     isCameraOn: Boolean = false,
+    label: String? = null,
 ) {
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
@@ -54,6 +55,7 @@ fun CameraButton(
         },
         onClick = cameraPermissionCheck::launch,
         modifier = modifier,
+        label = label,
     )
 }
 

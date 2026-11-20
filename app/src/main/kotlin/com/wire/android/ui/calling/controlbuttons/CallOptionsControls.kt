@@ -18,23 +18,18 @@
 
 package com.wire.android.ui.calling.controlbuttons
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.constraintlayout.compose.ConstrainedLayoutReference
-import androidx.constraintlayout.compose.ConstraintLayout
-import androidx.constraintlayout.compose.ConstraintLayoutScope
 import com.wire.android.R
-import com.wire.android.ui.common.colorsScheme
-import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.wireDimensions
-import com.wire.android.ui.theme.wireTypography
 
 @Composable
 fun CallOptionsControls(
@@ -48,86 +43,32 @@ fun CallOptionsControls(
     shouldShowSpeakerButton: Boolean = true,
     onCameraPermissionPermanentlyDenied: () -> Unit
 ) {
-    ConstraintLayout(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = MaterialTheme.wireDimensions.spacing32x)
+            .padding(top = MaterialTheme.wireDimensions.spacing32x),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.Top,
     ) {
-        val (microphoneIcon, microphoneText, cameraIcon, cameraText, speakerIcon, speakerText) = createRefs()
         MicrophoneButton(
-            modifier = Modifier
-                .size(dimensions().defaultCallingControlsSize)
-                .constrainAs(microphoneIcon) {
-                    start.linkTo(parent.start)
-                    end.linkTo(cameraIcon.start)
-                },
             isMuted = isMuted,
-            onMicrophoneButtonClicked = toggleMute
-        )
-        CallControlLabel(
-            stringResource(id = R.string.calling_button_label_microphone),
-            microphoneText,
-            microphoneIcon
+            onMicrophoneButtonClicked = toggleMute,
+            label = stringResource(id = R.string.calling_button_label_microphone).uppercase(),
         )
         CameraButton(
-            modifier = Modifier
-                .size(dimensions().defaultCallingControlsSize)
-                .constrainAs(cameraIcon) {
-                    val cameraEndLink = if (shouldShowSpeakerButton) {
-                        speakerIcon.start
-                    } else {
-                        parent.end
-                    }
-                    start.linkTo(microphoneIcon.end)
-                    end.linkTo(cameraEndLink)
-                },
             isCameraOn = isCameraOn,
             onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
-            onCameraButtonClicked = toggleVideo
-        )
-        CallControlLabel(
-            stringResource(id = R.string.calling_button_label_camera),
-            cameraText,
-            cameraIcon
+            onCameraButtonClicked = toggleVideo,
+            label = stringResource(id = R.string.calling_button_label_camera).uppercase(),
         )
         if (shouldShowSpeakerButton) {
             SpeakerButton(
-                modifier = Modifier
-                    .size(dimensions().defaultCallingControlsSize)
-                    .constrainAs(speakerIcon) {
-                        start.linkTo(cameraIcon.end)
-                        end.linkTo(parent.end)
-                    },
                 isSpeakerOn = isSpeakerOn,
-                onSpeakerButtonClicked = toggleSpeaker
-            )
-            CallControlLabel(
-                stringResource(id = R.string.calling_button_label_speaker),
-                speakerText,
-                speakerIcon
+                onSpeakerButtonClicked = toggleSpeaker,
+                label = stringResource(id = R.string.calling_button_label_speaker).uppercase(),
             )
         }
     }
-}
-
-@Composable
-private fun ConstraintLayoutScope.CallControlLabel(
-    stringResource: String,
-    constraints: ConstrainedLayoutReference,
-    linkedButton: ConstrainedLayoutReference
-) {
-    Text(
-        text = stringResource.uppercase(),
-        color = colorsScheme().onSurface,
-        style = MaterialTheme.wireTypography.label01,
-        modifier = Modifier
-            .padding(top = MaterialTheme.wireDimensions.spacing8x)
-            .constrainAs(constraints) {
-                start.linkTo(linkedButton.start)
-                end.linkTo(linkedButton.end)
-                top.linkTo(linkedButton.bottom)
-            },
-    )
 }
 
 @Preview
@@ -140,6 +81,21 @@ fun PreviewCallOptionsControls() {
         toggleSpeaker = { },
         toggleMute = { },
         toggleVideo = { },
+        onCameraPermissionPermanentlyDenied = {}
+    )
+}
+
+@Preview
+@Composable
+fun PreviewCallOptionsControlsWithoutSpeaker() {
+    CallOptionsControls(
+        isMuted = true,
+        isCameraOn = false,
+        isSpeakerOn = false,
+        toggleSpeaker = { },
+        toggleMute = { },
+        toggleVideo = { },
+        shouldShowSpeakerButton = false,
         onCameraPermissionPermanentlyDenied = {}
     )
 }

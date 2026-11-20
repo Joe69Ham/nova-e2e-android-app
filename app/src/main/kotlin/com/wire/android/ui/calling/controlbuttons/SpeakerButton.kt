@@ -29,6 +29,7 @@ fun SpeakerButton(
     isSpeakerOn: Boolean,
     onSpeakerButtonClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    label: String? = null,
 ) {
     WireCallControlButton(
         isSelected = isSpeakerOn,
@@ -42,6 +43,7 @@ fun SpeakerButton(
         },
         onClick = onSpeakerButtonClicked,
         modifier = modifier,
+        label = label,
     )
 }
 

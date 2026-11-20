@@ -25,14 +25,11 @@ import android.os.Build
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -78,7 +75,6 @@ import com.wire.android.ui.common.MembershipQualifierLabel
 import com.wire.android.ui.common.banner.SecurityClassificationBannerForConversation
 import com.wire.android.ui.common.bottomsheet.WireBottomSheetDefaults
 import com.wire.android.ui.common.bottomsheet.WireBottomSheetScaffold
-import com.wire.android.ui.common.colorsScheme
 import com.wire.android.ui.common.WireDialog
 import com.wire.android.ui.common.WireDialogButtonProperties
 import com.wire.android.ui.common.WireDialogButtonType
@@ -91,7 +87,6 @@ import com.wire.android.ui.home.microphonePromptStore
 import com.wire.android.ui.home.conversationslist.model.hasLabel
 import com.wire.android.ui.common.spacers.VerticalSpace
 import com.wire.android.ui.theme.WireTheme
-import com.wire.android.ui.theme.wireTypography
 import com.wire.android.util.permission.LockScreenAcceptDecision
 import com.wire.android.util.permission.MicrophonePermissionPolicy
 import com.wire.android.util.permission.rememberRecordAudioPermissionFlow
@@ -367,45 +362,24 @@ private fun IncomingCallContent(
                             end = dimensions().spacing40x
                         )
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.align(alignment = Alignment.CenterStart)
-                    ) {
-                        HangUpButton(
-                            size = dimensions().bigCallingControlsSize,
-                            iconSize = dimensions().bigCallingHangUpButtonIconSize,
-                            onHangUpButtonClicked = { declineCall() }
-                        )
-                        Text(
-                            text = stringResource(id = R.string.calling_button_label_decline),
-                            color = colorsScheme().onSurface,
-                            style = MaterialTheme.wireTypography.body03,
-                            modifier = Modifier.padding(
-                                top = dimensions().spacing8x,
-                                bottom = dimensions().spacing40x
-                            )
-                        )
-                    }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    HangUpButton(
+                        size = dimensions().bigCallingControlsSize,
+                        iconSize = dimensions().bigCallingHangUpButtonIconSize,
+                        onHangUpButtonClicked = { declineCall() },
+                        label = stringResource(id = R.string.calling_button_label_decline),
+                        modifier = Modifier
+                            .align(alignment = Alignment.CenterStart)
+                            .padding(bottom = dimensions().spacing40x)
+                    )
+                    AcceptButton(
+                        size = dimensions().bigCallingControlsSize,
+                        iconSize = dimensions().bigCallingAcceptButtonIconSize,
+                        buttonClicked = acceptCall,
+                        label = stringResource(id = R.string.calling_button_label_accept),
                         modifier = Modifier
                             .align(alignment = Alignment.CenterEnd)
-                    ) {
-                        AcceptButton(
-                            size = dimensions().bigCallingControlsSize,
-                            iconSize = dimensions().bigCallingAcceptButtonIconSize,
-                            buttonClicked = acceptCall
-                        )
-                        Text(
-                            text = stringResource(id = R.string.calling_button_label_accept),
-                            color = colorsScheme().onSurface,
-                            style = MaterialTheme.wireTypography.body03,
-                            modifier = Modifier.padding(
-                                top = dimensions().spacing8x,
-                                bottom = dimensions().spacing40x
-                            )
-                        )
-                    }
+                            .padding(bottom = dimensions().spacing40x)
+                    )
                 }
             },
         ) { padding ->

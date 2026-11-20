@@ -19,8 +19,11 @@
 package com.wire.android.ui.calling.controlbuttons
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -31,6 +34,7 @@ import com.wire.android.ui.common.button.WireButtonState
 import com.wire.android.ui.common.button.WirePrimaryIconButton
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
+import com.wire.android.ui.theme.wireTypography
 import com.wire.android.util.ui.PreviewMultipleThemes
 
 @Composable
@@ -39,21 +43,42 @@ fun AcceptButton(
     modifier: Modifier = Modifier,
     size: Dp = dimensions().bigCallingControlsSize,
     iconSize: Dp = dimensions().bigCallingAcceptButtonIconSize,
+    label: String? = null,
+    labelStyle: TextStyle = MaterialTheme.wireTypography.body03,
 ) {
     val side = size.coerceAtLeast(MIN_CALL_BUTTON_DP.dp)
-    WirePrimaryIconButton(
-        iconResource = R.drawable.ic_call_accept,
-        contentDescription = R.string.content_description_calling_accept_call,
-        state = WireButtonState.Positive,
-        shape = CircleShape,
-        colors = glassAcceptCallButtonColors(),
-        borderWidth = CallGlassBorderWidth,
-        minSize = DpSize(side, side),
-        minClickableSize = DpSize(side, side),
-        iconSize = iconSize,
-        onButtonClicked = buttonClicked,
-        modifier = modifier,
-    )
+    val colors = glassAcceptCallButtonColors()
+    if (label == null) {
+        WirePrimaryIconButton(
+            iconResource = R.drawable.ic_call_accept,
+            contentDescription = R.string.content_description_calling_accept_call,
+            state = WireButtonState.Positive,
+            shape = CircleShape,
+            colors = colors,
+            borderWidth = CallGlassBorderWidth,
+            minSize = DpSize(side, side),
+            minClickableSize = DpSize(side, side),
+            iconSize = iconSize,
+            onButtonClicked = buttonClicked,
+            modifier = modifier,
+        )
+    } else {
+        CallLabeledControl(
+            label = label,
+            contentDescription = stringResource(R.string.content_description_calling_accept_call),
+            onClick = buttonClicked,
+            modifier = modifier,
+            labelStyle = labelStyle,
+        ) {
+            CallGlassIcon(
+                iconResId = R.drawable.ic_call_accept,
+                colors = colors,
+                state = WireButtonState.Positive,
+                size = side,
+                iconSize = iconSize,
+            )
+        }
+    }
 }
 
 private const val MIN_CALL_BUTTON_DP = 48
@@ -62,4 +87,13 @@ private const val MIN_CALL_BUTTON_DP = 48
 @Composable
 fun PreviewAcceptButton() = WireTheme {
     AcceptButton(buttonClicked = { })
+}
+
+@PreviewMultipleThemes
+@Composable
+fun PreviewAcceptButtonWithLabel() = WireTheme {
+    AcceptButton(
+        buttonClicked = { },
+        label = "Accept",
+    )
 }

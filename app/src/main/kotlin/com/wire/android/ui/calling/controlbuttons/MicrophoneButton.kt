@@ -29,6 +29,7 @@ fun MicrophoneButton(
     isMuted: Boolean,
     onMicrophoneButtonClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    label: String? = null,
 ) {
     WireCallControlButton(
         isSelected = !isMuted,
@@ -41,7 +42,8 @@ fun MicrophoneButton(
             false -> R.string.content_description_calling_mute_call
         },
         onClick = onMicrophoneButtonClicked,
-        modifier = modifier
+        modifier = modifier,
+        label = label,
     )
 }
 
@@ -55,4 +57,14 @@ fun PreviewComposableMicrophoneButtonOn() = WireTheme {
 @Composable
 fun PreviewComposableMicrophoneButtonOff() = WireTheme {
     MicrophoneButton(isMuted = false, onMicrophoneButtonClicked = { })
+}
+
+@PreviewMultipleThemes
+@Composable
+fun PreviewComposableMicrophoneButtonWithLabel() = WireTheme {
+    MicrophoneButton(
+        isMuted = true,
+        onMicrophoneButtonClicked = { },
+        label = "MICROPHONE",
+    )
 }

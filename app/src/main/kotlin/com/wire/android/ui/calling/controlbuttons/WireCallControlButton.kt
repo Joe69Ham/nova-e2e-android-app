@@ -21,8 +21,11 @@ package com.wire.android.ui.calling.controlbuttons
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,7 @@ import com.wire.android.ui.common.button.WireButtonState
 import com.wire.android.ui.common.button.WireSecondaryIconButton
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
+import com.wire.android.ui.theme.wireTypography
 import com.wire.android.util.ui.PreviewMultipleThemes
 
 @Composable
@@ -45,26 +49,48 @@ fun WireCallControlButton(
     isEnabled: Boolean = true,
     width: Dp = dimensions().defaultCallingControlsWidth,
     height: Dp = dimensions().defaultCallingControlsHeight,
-    iconSize: Dp = dimensions().defaultCallingControlsIconSize
+    iconSize: Dp = dimensions().defaultCallingControlsIconSize,
+    label: String? = null,
+    labelStyle: TextStyle = MaterialTheme.wireTypography.label01,
 ) {
     val side = maxOf(width, height).coerceAtLeast(MIN_CALL_BUTTON_DP.dp)
-    WireSecondaryIconButton(
-        onButtonClicked = onClick,
-        iconResource = iconResId,
-        shape = CircleShape,
-        colors = glassNeutralCallButtonColors(),
-        borderWidth = CallGlassBorderWidth,
-        contentDescription = contentDescription,
-        state = when {
-            !isEnabled -> WireButtonState.Disabled
-            isSelected -> WireButtonState.Selected
-            else -> WireButtonState.Default
-        },
-        minSize = DpSize(side, side),
-        minClickableSize = DpSize(side, side),
-        iconSize = iconSize,
-        modifier = modifier,
-    )
+    val state = when {
+        !isEnabled -> WireButtonState.Disabled
+        isSelected -> WireButtonState.Selected
+        else -> WireButtonState.Default
+    }
+    if (label == null) {
+        WireSecondaryIconButton(
+            onButtonClicked = onClick,
+            iconResource = iconResId,
+            shape = CircleShape,
+            colors = glassNeutralCallButtonColors(),
+            borderWidth = CallGlassBorderWidth,
+            contentDescription = contentDescription,
+            state = state,
+            minSize = DpSize(side, side),
+            minClickableSize = DpSize(side, side),
+            iconSize = iconSize,
+            modifier = modifier,
+        )
+    } else {
+        CallLabeledControl(
+            label = label,
+            contentDescription = stringResource(contentDescription),
+            onClick = onClick,
+            modifier = modifier,
+            enabled = isEnabled,
+            labelStyle = labelStyle,
+        ) {
+            CallGlassIcon(
+                iconResId = iconResId,
+                colors = glassNeutralCallButtonColors(),
+                state = state,
+                size = side,
+                iconSize = iconSize,
+            )
+        }
+    }
 }
 
 private const val MIN_CALL_BUTTON_DP = 48
@@ -100,5 +126,17 @@ fun PreviewWireCallControlButtonDisabled() = WireTheme {
         iconResId = R.drawable.ic_camera_on,
         contentDescription = 0,
         onClick = { }
+    )
+}
+
+@PreviewMultipleThemes
+@Composable
+fun PreviewWireCallControlButtonWithLabel() = WireTheme {
+    WireCallControlButton(
+        isSelected = false,
+        iconResId = R.drawable.ic_microphone_off,
+        contentDescription = R.string.content_description_calling_unmute_call,
+        onClick = { },
+        label = "MICROPHONE",
     )
 }
