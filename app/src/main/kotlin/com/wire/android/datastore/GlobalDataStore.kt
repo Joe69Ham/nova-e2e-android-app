@@ -59,6 +59,8 @@ class GlobalDataStore @Inject constructor(@ApplicationContext private val contex
         private val IS_ANONYMOUS_REGISTRATION_ENABLED = booleanPreferencesKey("is_anonymous_registration_enabled")
         private val PERSISTENT_WEBSOCKET_ENFORCED_BY_MDM = booleanPreferencesKey("persistent_websocket_enforced_by_mdm")
         private val EXACT_ALARM_ACCESS_DIALOG_SEEN = booleanPreferencesKey("exact_alarm_access_dialog_seen")
+        private val MICROPHONE_PROMPT_COMPLETED = booleanPreferencesKey("microphone_prompt_completed")
+        private val MICROPHONE_PROMPT_PERMANENTLY_DENIED = booleanPreferencesKey("microphone_prompt_permanently_denied")
 
         val APP_THEME_OPTION = stringPreferencesKey("app_theme_option")
         val RECORD_AUDIO_EFFECTS_CHECKBOX = booleanPreferencesKey("record_audio_effects_checkbox")
@@ -96,6 +98,19 @@ class GlobalDataStore @Inject constructor(@ApplicationContext private val contex
 
     suspend fun setExactAlarmAccessDialogSeen(seen: Boolean) {
         context.dataStore.edit { it[EXACT_ALARM_ACCESS_DIALOG_SEEN] = seen }
+    }
+
+    fun isMicrophonePromptCompleted(): Flow<Boolean> = getBooleanPreference(MICROPHONE_PROMPT_COMPLETED, false)
+
+    suspend fun setMicrophonePromptCompleted(completed: Boolean) {
+        context.dataStore.edit { it[MICROPHONE_PROMPT_COMPLETED] = completed }
+    }
+
+    fun isMicrophonePromptPermanentlyDenied(): Flow<Boolean> =
+        getBooleanPreference(MICROPHONE_PROMPT_PERMANENTLY_DENIED, false)
+
+    suspend fun setMicrophonePromptPermanentlyDenied(denied: Boolean) {
+        context.dataStore.edit { it[MICROPHONE_PROMPT_PERMANENTLY_DENIED] = denied }
     }
 
     fun isRecordAudioEffectsCheckboxEnabled(): Flow<Boolean> =

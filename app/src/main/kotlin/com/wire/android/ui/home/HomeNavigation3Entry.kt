@@ -237,6 +237,7 @@ private fun HomeNavigation3Entry(
     LaunchedEffect(route.entryId.value) {
         showNotificationsFlow.launch()
     }
+    MicrophonePermissionPrompt()
     val currentEntryId = runtime.navigator.currentRoute?.entryId
     LaunchedEffect(
         currentEntryId,

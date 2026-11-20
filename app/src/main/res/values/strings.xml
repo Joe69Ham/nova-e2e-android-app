@@ -1143,6 +1143,12 @@
     <string name="calling_hang_up_call">Hang up call</string>
     <string name="calling_accept_call">Accept call</string>
     <string name="calling_label_ringing_call">Ringing…</string>
+    <string name="calling_end_to_end_encrypted">End-to-end encrypted</string>
+    <string name="microphone_permission_prompt_title">Microphone</string>
+    <string name="microphone_permission_prompt_message">Nova E²E needs the microphone so you can answer calls, also from the lock screen.</string>
+    <string name="microphone_permission_prompt_allow">Allow</string>
+    <string name="microphone_permission_prompt_not_now">Not now</string>
+    <string name="microphone_permission_unlock_button">Unlock</string>
     <string name="calling_label_incoming_call">Calling…</string>
     <string name="calling_label_incoming_call_someone_calling">is calling…</string>
     <string name="calling_label_default_caller_name">Incoming call</string>

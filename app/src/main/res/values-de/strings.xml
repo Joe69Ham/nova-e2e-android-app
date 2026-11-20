@@ -1086,6 +1086,12 @@
     <string name="calling_hang_up_call">Auflegen</string>
     <string name="calling_accept_call">Anruf annehmen</string>
     <string name="calling_label_ringing_call">Klingeln…</string>
+    <string name="calling_end_to_end_encrypted">Ende-zu-Ende verschlüsselt</string>
+    <string name="microphone_permission_prompt_title">Mikrofon</string>
+    <string name="microphone_permission_prompt_message">Nova E²E braucht das Mikrofon, damit du Anrufe annehmen kannst, auch vom Sperrbildschirm.</string>
+    <string name="microphone_permission_prompt_allow">Erlauben</string>
+    <string name="microphone_permission_prompt_not_now">Nicht jetzt</string>
+    <string name="microphone_permission_unlock_button">Entsperren</string>
     <string name="calling_label_incoming_call">Ruft an…</string>
     <string name="calling_label_incoming_call_someone_calling">ruft an…</string>
     <string name="calling_label_default_caller_name">Eingehender Anruf</string>
