@@ -21,6 +21,7 @@ package com.wire.android.calling.telecom
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.telecom.Connection
@@ -187,6 +188,22 @@ object NovaTelecom {
         connection.setDisconnected(DisconnectCause(cause))
         connection.destroy()
         action?.fire()
+        connection.releaseCallPayload()
+    }
+
+    /**
+     * Telecom can mark a connection disconnected from [ConnectionService.onUnbind] without
+     * going through [close]. Drop those entries and their notification actions. Ringing and
+     * active connections stay as they are: an in-flight call must still answer, reject, and hang up.
+     */
+    @Synchronized
+    internal fun releaseUnboundConnections() {
+        val staleKeys = connections.filterValues { it.state == Connection.STATE_DISCONNECTED }.keys.toList()
+        staleKeys.forEach { key ->
+            val connection = connections.remove(key) ?: return@forEach
+            connection.releaseCallPayload()
+            runCatching { connection.destroy() }
+        }
     }
 
     @Synchronized
@@ -200,41 +217,49 @@ object NovaTelecom {
 
     private fun PendingIntent.fire() = runCatching { send() }.onFailure { appLogger.w("$TAG: action failed: ${it.message}") }
 
-    internal class NovaConnection(internal val key: String, private var call: IncomingCall) : Connection() {
+    internal class NovaConnection(internal val key: String, incoming: IncomingCall) : Connection() {
+        private var call: IncomingCall? = incoming
         private var hasShownIncomingCallUi = false
 
         init {
             connectionProperties = PROPERTY_SELF_MANAGED
             audioModeIsVoip = true
             setAddress(addressUri(key), TelecomManager.PRESENTATION_ALLOWED)
-            setCallerDisplayName(call.displayName, TelecomManager.PRESENTATION_ALLOWED)
+            setCallerDisplayName(incoming.displayName, TelecomManager.PRESENTATION_ALLOWED)
             setInitializing()
             setRinging()
         }
 
         internal fun updateIncomingCall(updatedCall: IncomingCall) {
             call = updatedCall
-            setCallerDisplayName(call.displayName, TelecomManager.PRESENTATION_ALLOWED)
-            if (hasShownIncomingCallUi) call.showIncomingCallUi()
+            setCallerDisplayName(updatedCall.displayName, TelecomManager.PRESENTATION_ALLOWED)
+            if (hasShownIncomingCallUi) updatedCall.showIncomingCallUi()
+        }
+
+        /** Drops notification actions and the UI lambda once the connection is gone. */
+        internal fun releaseCallPayload() {
+            call = null
         }
 
         override fun onShowIncomingCallUi() = whileRinging(this) {
             hasShownIncomingCallUi = true
-            call.showIncomingCallUi()
+            call?.showIncomingCallUi()
         }
 
         override fun onAnswer() = whileRinging(this) {
             setActive()
-            call.answer.fire()
+            call?.answer?.fire()
         }
 
         override fun onAnswer(videoState: Int) = onAnswer()
 
-        override fun onReject() = whileRinging(this) { close(key, this, DisconnectCause.REJECTED, call.decline) }
+        override fun onReject() = whileRinging(this) {
+            call?.decline?.let { close(key, this, DisconnectCause.REJECTED, it) }
+        }
 
         override fun onDisconnect() = disconnect(this)
 
-        internal fun disconnectAction() = if (state == STATE_RINGING) call.decline else call.hangUp
+        internal fun disconnectAction() = call?.let { if (state == STATE_RINGING) it.decline else it.hangUp }
 
         override fun onAbort() = close(key, this, DisconnectCause.OTHER)
     }
@@ -246,4 +271,16 @@ class NovaCallConnectionService : ConnectionService() {
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) =
         NovaTelecom.failed(request)
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        val unbound = super.onUnbind(intent)
+        NovaTelecom.releaseUnboundConnections()
+        return unbound
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        NovaTelecom.releaseUnboundConnections()
+        // Framework-Binder hält den leeren Dienst bis zur GC im Systemprozess, die App hält ihn nicht.
+    }
 }

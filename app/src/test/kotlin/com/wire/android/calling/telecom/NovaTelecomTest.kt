@@ -26,6 +26,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
+import android.telecom.DisconnectCause
 import android.telecom.TelecomManager
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
@@ -33,9 +34,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -182,6 +185,54 @@ class NovaTelecomTest {
         assertNull(NovaTelecom.createConnection(request))
     }
 
+    @Test
+    fun `endCall drops the notification actions held by the connection`() {
+        val connection = createIncomingConnection()
+        NovaTelecom.activate(key)
+        NovaTelecom.endCall(key)
+
+        assertEquals(Connection.STATE_DISCONNECTED, connection.state)
+        assertNull(callPayload(connection))
+        verify(exactly = 0) { answer.send() }
+        verify(exactly = 0) { decline.send() }
+        verify(exactly = 0) { hangUp.send() }
+        verify(exactly = 0) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `unbind cleanup drops a disconnected connection and leaves a ringing call answerable`() {
+        val disconnected = createIncomingConnection()
+        disconnected.setDisconnected(DisconnectCause(DisconnectCause.LOCAL))
+        NovaTelecom.releaseUnboundConnections()
+        assertNull(callPayload(disconnected))
+        assertNull(NovaTelecom.activate(key))
+        verify(exactly = 0) { decline.send() }
+        verify(exactly = 0) { hangUp.send() }
+
+        report()
+        val ringing = NovaTelecom.createConnection(request(requests.last())) as NovaTelecom.NovaConnection
+        createdConnection = ringing
+        NovaTelecom.releaseUnboundConnections()
+        ringing.onAnswer()
+        verify(exactly = 1) { answer.send() }
+        assertEquals(Connection.STATE_ACTIVE, ringing.state)
+        assertNotNull(callPayload(ringing))
+    }
+
+    @Test
+    fun `destroyed connection service leaves a ringing call answerable`() {
+        val connection = createIncomingConnection()
+        val service = Robolectric.buildService(NovaCallConnectionService::class.java).create().get()
+
+        service.onDestroy()
+
+        assertEquals(Connection.STATE_RINGING, connection.state)
+        assertNotNull(callPayload(connection))
+        connection.onAnswer()
+        verify(exactly = 1) { answer.send() }
+        assertEquals(Connection.STATE_ACTIVE, connection.state)
+    }
+
     private fun report() =
         NovaTelecom.reportIncomingCall(context, key, NovaTelecom.IncomingCall("Caller", showIncomingCallUi, answer, decline, hangUp))
 
@@ -193,4 +244,7 @@ class NovaTelecomTest {
     }
 
     private fun request(extras: Bundle) = ConnectionRequest(null, null, extras)
+
+    private fun callPayload(connection: NovaTelecom.NovaConnection): Any? =
+        connection.javaClass.getDeclaredField("call").apply { isAccessible = true }.get(connection)
 }
