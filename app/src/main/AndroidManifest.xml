@@ -373,7 +373,11 @@
         <service
             android:name=".services.PersistentWebSocketService"
             android:exported="false"
-            android:foregroundServiceType="specialUse" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps one encrypted connection to the Nova E2E server so end-to-end encrypted messages and incoming calls arrive in real time while the app is in the background, on devices without push services or when the user keeps the connection switched on. Can be turned off in Settings, Network Settings." />
+        </service>
 
         <service
             android:name=".services.PendingMessagesForegroundService"
