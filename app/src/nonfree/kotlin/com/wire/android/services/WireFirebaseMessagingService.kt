@@ -19,7 +19,6 @@
 package com.wire.android.services
 
 import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
@@ -41,6 +40,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.util.Locale
 import dev.zacsweers.metro.Inject
 
@@ -59,6 +59,14 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
     private val scope by lazy {
         // There's no UI, no need to run anything using the Main/UI Dispatcher
         CoroutineScope(SupervisorJob() + dispatcherProvider.default())
+    }
+
+    private val notificationFetchPlanner by lazy {
+        // allSessions() ist GetSessionsUseCase und liefert nur gültige Sitzungen
+        // (kalium/logic/src/commonMain/kotlin/com/wire/kalium/logic/feature/session/GetSessionsUseCase.kt).
+        FcmNotificationFetchPlanner(
+            allSessions = { coreLogic.getGlobalScope().session.allSessions() }
+        )
     }
 
     override fun onCreate() {
@@ -87,15 +95,33 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
                 networkUtil.getNetworkStatus()
             )
         )
-        enqueueNotificationFetchWorker(extractUserId(message))
+        // Nova E2E: inhaltsloses Wecksignal (v=1, kein user) reiht für jede gültige Sitzung denselben Abruf ein.
+        // Das alte Format (data["user"] gesetzt) bleibt der bisherige einzelne Job.
+        // runBlocking: die Jobs müssen stehen, bevor dieser Callback zurückkehrt.
+        if (notificationFetchPlanner.isContentlessWakeSignal(message.data)) {
+            runBlocking { enqueueWakeSignalForValidSessions() }
+        } else {
+            enqueueNotificationFetchWorker(notificationFetchPlanner.planLegacyUser(message.data))
+        }
 
         appLogger.i("$TAG: onMessageReceived End")
     }
 
-    private fun enqueueNotificationFetchWorker(userId: String) {
+    private suspend fun enqueueWakeSignalForValidSessions() {
+        when (val plan = notificationFetchPlanner.planWakeSignal()) {
+            is WakeSignalPlan.Ready -> {
+                appLogger.i("$TAG: contentless wake signal, scheduling sync for ${plan.works.size} sessions")
+                plan.works.forEach { enqueueNotificationFetchWorker(it) }
+            }
+            WakeSignalPlan.SessionsUnavailable ->
+                appLogger.w("$TAG: contentless wake signal, sessions unavailable")
+        }
+    }
+
+    private fun enqueueNotificationFetchWorker(plan: PlannedNotificationFetch) {
         val requestBuilder = OneTimeWorkRequestBuilder<NotificationFetchWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setInputData(workDataOf(NotificationFetchWorker.USER_ID_INPUT_DATA to userId))
+            .setInputData(workDataOf(NotificationFetchWorker.USER_ID_INPUT_DATA to plan.userId))
 
         // Only add network constraints if background notification retry feature is enabled
         if (BuildConfig.BACKGROUND_NOTIFICATION_RETRY_ENABLED) {
@@ -112,23 +138,10 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
         val workManager = WorkManager.getInstance(applicationContext)
 
         workManager.enqueueUniqueWork(
-            NotificationFetchWorker.WORK_NAME_PREFIX_PER_USER + userId,
-            ExistingWorkPolicy.KEEP,
+            plan.uniqueWorkName,
+            plan.existingWorkPolicy,
             request
         )
-    }
-
-    private fun extractUserId(message: RemoteMessage): String {
-        var userIdValue = ""
-
-        for (items in message.data) {
-            if (items.key == "user") {
-                userIdValue = items.value
-                break
-            }
-        }
-
-        return userIdValue
     }
 
     override fun onNewToken(token: String) {
