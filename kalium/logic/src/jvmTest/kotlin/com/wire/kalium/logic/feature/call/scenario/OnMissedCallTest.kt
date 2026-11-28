@@ -33,6 +33,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import kotlin.test.assertEquals
 import kotlin.time.Instant
 import org.junit.Test
 
@@ -43,10 +44,13 @@ class OnMissedCallTest {
     @Test
     fun givenLateIncomingCall_whenMissedHandlerRuns_thenPersistMissedCallWithCallerAndTime() = testScope.runTest {
         val (arrangement, onMissedCall) = Arrangement(testScope).withMissedCallAlreadyStored(false).arrange()
+        val messageTime = nativeMessageTime()
+        assertEquals(0L, messageTime.value)
+        assertEquals(EPOCH_SECONDS, messageTime.toLong())
 
         onMissedCall.onMissedCall(
             conversationId = TestConversation.ID.toString(),
-            messageTime = MESSAGE_TIME,
+            messageTime = messageTime,
             userId = TestUser.OTHER_USER_ID.toString(),
             isVideoCall = false,
             arg = null,
@@ -68,7 +72,7 @@ class OnMissedCallTest {
 
         onMissedCall.onMissedCall(
             conversationId = TestConversation.ID.toString(),
-            messageTime = MESSAGE_TIME,
+            messageTime = nativeMessageTime(),
             userId = TestUser.SELF.id.toString(),
             isVideoCall = true,
             arg = null,
@@ -87,7 +91,7 @@ class OnMissedCallTest {
 
         onMissedCall.onMissedCall(
             conversationId = TestConversation.ID.toString(),
-            messageTime = MESSAGE_TIME,
+            messageTime = nativeMessageTime(),
             userId = TestUser.OTHER_USER_ID.toString(),
             isVideoCall = false,
             arg = null,
@@ -125,7 +129,11 @@ class OnMissedCallTest {
     }
 
     private companion object {
-        val MESSAGE_TIME = Uint32_t(value = 1_700_000_000)
-        val MISSED_AT: Instant = Instant.fromEpochSeconds(MESSAGE_TIME.value)
+        const val EPOCH_SECONDS = 1_700_000_000L
+        val MISSED_AT: Instant = Instant.fromEpochSeconds(EPOCH_SECONDS)
+
+        /** Same path JNA uses for a callback argument: no-arg constructor, then setValue. */
+        fun nativeMessageTime(epochSeconds: Long = EPOCH_SECONDS): Uint32_t =
+            Uint32_t().fromNative(epochSeconds, null) as Uint32_t
     }
 }
