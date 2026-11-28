@@ -1,0 +1,134 @@
+/*
+ * Nova E2E
+ * Copyright (C) 2026 Avegando AI Labs LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+package com.wire.kalium.logic.data.call
+
+import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+/**
+ * Remembers which incoming calls this user already answered or rejected on another own client,
+ * so a late AVS "missed" report for exactly that call is not shown as a missed call.
+ *
+ * A call is identified by conversation, caller and the second of the caller's SETUP. That second is
+ * what AVS hands back to the missed handler, because kalium passes `message.date.epochSeconds` as
+ * `msg_time` to `wcall_recv_msg`.
+ *
+ * An answer (own SETUP with `resp: true`) or REJECT from another own client at time `T` is attributed
+ * to the newest incoming SETUP in the same conversation that is not later than `T` and at most
+ * [answerWindow] older. A 1:1 call only rings for about a minute, so an answer or reject outside
+ * that window cannot belong to that call; older calls in the same conversation are never touched.
+ *
+ * Pure in-memory state, updated lock-free by compare-and-set and bounded to [maxEntries] calls,
+ * so it is safe to call from the event pipeline and from the AVS callback thread.
+ */
+internal class MissedCallsHandledElsewhere(
+    private val maxEntries: Int = MAX_ENTRIES,
+    private val answerWindow: Duration = ANSWER_WINDOW,
+) {
+
+    data class CallKey(
+        val conversationId: ConversationId,
+        val callerId: UserId,
+        val setupEpochSeconds: Long,
+    )
+
+    private sealed interface Status {
+        data object Handled : Status
+        data object Persisting : Status
+        data class Persisted(val messageId: String) : Status
+    }
+
+    private data class Setup(val key: CallKey, val time: Instant)
+
+    private data class State(
+        val setups: List<Setup> = emptyList(),
+        val statuses: Map<CallKey, Status> = emptyMap(),
+    )
+
+    private val state = MutableStateFlow(State())
+
+    /** An incoming SETUP offer from [callerId] (never the self user) in [conversationId]. */
+    fun onIncomingSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
+        val setup = Setup(CallKey(conversationId, callerId, time.epochSeconds), time)
+        mutate { current ->
+            val setups = (current.setups.filterNot { it.key == setup.key } + setup).takeLast(maxEntries)
+            current.copy(setups = setups) to Unit
+        }
+    }
+
+    /**
+     * Another own client answered or rejected a call in [conversationId] at [time].
+     * Returns the id of a missed-call message this tracker already persisted for exactly that call,
+     * which the caller should delete; null otherwise.
+     */
+    fun onHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant): String? = mutate { current ->
+        val setup = current.setups
+            .filter { it.key.conversationId == conversationId && it.time <= time && time - it.time <= answerWindow }
+            .maxByOrNull { it.time }
+            ?: return@mutate current to null
+        val previous = current.statuses[setup.key]
+        val next = current.copy(statuses = current.statuses.withStatus(setup.key, Status.Handled))
+        next to (previous as? Status.Persisted)?.messageId
+    }
+
+    /** False when that call was handled on another own client, so it must not be stored as missed. */
+    fun tryClaimForPersisting(key: CallKey): Boolean = mutate { current ->
+        when (current.statuses[key]) {
+            Status.Handled -> current to false
+            null -> current.copy(statuses = current.statuses.withStatus(key, Status.Persisting)) to true
+            else -> current to true
+        }
+    }
+
+    /**
+     * Records the id of the stored missed call. Returns true when that call was handled on another own
+     * client while it was being stored, so the caller should delete exactly that message.
+     */
+    fun onPersisted(key: CallKey, messageId: String): Boolean = mutate { current ->
+        if (current.statuses[key] == Status.Handled) {
+            current to true
+        } else {
+            current.copy(statuses = current.statuses.withStatus(key, Status.Persisted(messageId))) to false
+        }
+    }
+
+    private fun Map<CallKey, Status>.withStatus(key: CallKey, status: Status): Map<CallKey, Status> {
+        val updated = LinkedHashMap<CallKey, Status>(this)
+        updated.remove(key)
+        updated[key] = status
+        return if (updated.size <= maxEntries) updated else updated.entries.toList().takeLast(maxEntries)
+            .associateTo(LinkedHashMap()) { it.key to it.value }
+    }
+
+    private inline fun <R> mutate(transform: (State) -> Pair<State, R>): R {
+        while (true) {
+            val current = state.value
+            val (next, result) = transform(current)
+            if (next === current || state.compareAndSet(current, next)) return result
+        }
+    }
+
+    internal companion object {
+        const val MAX_ENTRIES = 32
+        val ANSWER_WINDOW: Duration = 2.minutes
+    }
+}
