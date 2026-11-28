@@ -185,6 +185,27 @@ class ServicesManagerTest {
         }
 
     @Test
+    fun `given incoming call screen answers, when starting service for answering, then start foreground with answering action`() =
+        runTest(dispatcherProvider.main()) {
+            // given
+            val userId = UserId("userId", "domain")
+            val conversationId = ConversationId("conversationId", "domain")
+            val action = CallService.Action.Start.Answering(userId, conversationId)
+            val intentForAction = mockk<Intent>()
+            val (arrangement, servicesManager) = Arrangement()
+                .withServiceState(CallService.ServiceState.NOT_STARTED)
+                .callServiceIntentForAction(action, intentForAction)
+                .arrange()
+            advanceUntilIdle()
+            // when
+            servicesManager.startCallServiceForAnswering(userId, conversationId)
+            // then
+            verify(exactly = 1) { arrangement.context.startService(intentForAction) }
+            verify(exactly = 0) { arrangement.context.startService(arrangement.callServiceIntent) }
+            verify(exactly = 0) { arrangement.context.stopService(arrangement.callServiceIntent) }
+        }
+
+    @Test
     fun `given ongoing call service already started, when answering different call, then start again with proper action`() =
         runTest(dispatcherProvider.main()) {
             // given
