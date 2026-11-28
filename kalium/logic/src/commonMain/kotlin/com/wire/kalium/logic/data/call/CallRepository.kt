@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -58,6 +59,7 @@ import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.id.SubconversationId
 import com.wire.kalium.logic.data.id.toCrypto
+import com.wire.kalium.logic.data.id.toDao
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.PersistMessageUseCase
@@ -73,6 +75,8 @@ import com.wire.kalium.network.utils.isSuccessful
 import com.wire.kalium.persistence.dao.call.CallDAO
 import com.wire.kalium.persistence.dao.call.CallEntity
 import com.wire.kalium.persistence.dao.conversation.ConversationEntity
+import com.wire.kalium.persistence.dao.message.MessageDAO
+import com.wire.kalium.persistence.dao.message.MessageEntity
 import com.wire.kalium.util.DateTimeUtil
 import com.wire.kalium.util.KaliumDispatcher
 import com.wire.kalium.util.KaliumDispatcherImpl
@@ -153,6 +157,15 @@ internal interface CallRepository {
     fun observeStaleOpenCallsCleanupFinished(): Flow<Boolean>
     suspend fun leaveStaleMlsConferenceIfNeeded(conversationId: ConversationId)
     suspend fun persistMissedCall(conversationId: ConversationId)
+
+    /** True when this conversation already has a MISSED_CALL from [callerId] at [messageTime]. */
+    suspend fun hasPersistedMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant): Boolean
+
+    /**
+     * Stores a missed-call system message for a caller known from AVS.
+     * Does nothing when the same conversation, caller and instant are already stored.
+     */
+    suspend fun persistMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant)
     suspend fun joinMlsConference(
         conversationId: ConversationId,
         onJoined: suspend () -> Unit,
@@ -178,6 +191,7 @@ internal class CallDataSource(
     private val serverTimeApi: ServerTimeApi,
     private val qualifiedIdMapper: QualifiedIdMapper,
     private val persistMessage: PersistMessageUseCase,
+    private val messageDAO: MessageDAO,
     private val callDAO: CallDAO,
     private val conversationRepository: ConversationRepository,
     private val mlsConversationRepository: MLSConversationRepository,
@@ -462,6 +476,41 @@ internal class CallDataSource(
             )
             persistMessage(message)
         } ?: callingLogger.i("[CallRepository] -> Unable to persist Missed Call due to missing Caller ID")
+    }
+
+    override suspend fun hasPersistedMissedCall(
+        conversationId: ConversationId,
+        callerId: UserId,
+        messageTime: Instant,
+    ): Boolean = messageDAO.hasMessageFromSenderAtTime(
+        conversationId = conversationId.toDao(),
+        senderUserId = callerId.toDao(),
+        date = messageTime,
+        contentType = MessageEntity.ContentType.MISSED_CALL,
+    )
+
+    override suspend fun persistMissedCall(
+        conversationId: ConversationId,
+        callerId: UserId,
+        messageTime: Instant,
+    ) = mutexProvider.withLock(conversationId) {
+        if (hasPersistedMissedCall(conversationId, callerId, messageTime)) {
+            callingLogger.i("[CallRepository] -> Missed call already stored, skipping")
+            return@withLock
+        }
+        callingLogger.i("[CallRepository] -> Persisting missed call reported by AVS")
+        persistMessage(
+            Message.System(
+                id = Uuid.random().toString(),
+                content = MessageContent.MissedCall,
+                conversationId = conversationId,
+                date = messageTime,
+                senderUserId = callerId,
+                status = Message.Status.Sent,
+                visibility = Message.Visibility.VISIBLE,
+                expirationData = null,
+            )
+        )
     }
 
     override suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId) {

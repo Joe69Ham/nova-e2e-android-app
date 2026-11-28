@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,10 +24,40 @@ import com.wire.kalium.calling.callbacks.MissedCallHandler
 import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logger.obfuscateId
+import com.wire.kalium.logic.data.call.CallRepository
+import com.wire.kalium.logic.data.id.QualifiedIdMapper
+import com.wire.kalium.logic.data.user.UserId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.time.Instant
 
-internal object OnMissedCall : MissedCallHandler {
-    override fun onMissedCall(conversationId: String, messageTime: Uint32_t, userId: String, isVideoCall: Boolean, arg: Pointer?) {
-        // NOTHING TO DO | This callback is not triggered by AVS
-        callingLogger.i("[onMissedCall] - conversationId: ${conversationId.obfuscateId()} | userId: ${userId.obfuscateId()}")
+/**
+ * AVS calls this on the calling thread when a 1:1 SETUP is older than the setup timeout.
+ * It does not ring. The missed call is stored locally; the existing message pipeline notifies.
+ */
+internal class OnMissedCall(
+    private val callRepository: CallRepository,
+    private val scope: CoroutineScope,
+    private val qualifiedIdMapper: QualifiedIdMapper,
+    private val selfUserId: UserId,
+) : MissedCallHandler {
+    override fun onMissedCall(
+        conversationId: String,
+        messageTime: Uint32_t,
+        userId: String,
+        isVideoCall: Boolean,
+        arg: Pointer?
+    ) {
+        callingLogger.i(
+            "[onMissedCall] -> conversationId: ${conversationId.obfuscateId()} | userId: ${userId.obfuscateId()} | video: $isVideoCall"
+        )
+        val qualifiedConversationId = qualifiedIdMapper.fromStringToQualifiedID(conversationId)
+        val callerId = qualifiedIdMapper.fromStringToQualifiedID(userId)
+        if (callerId == selfUserId) return
+        val missedAt = Instant.fromEpochSeconds(messageTime.value)
+        scope.launch {
+            if (callRepository.hasPersistedMissedCall(qualifiedConversationId, callerId, missedAt)) return@launch
+            callRepository.persistMissedCall(qualifiedConversationId, callerId, missedAt)
+        }
     }
 }

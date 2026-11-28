@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -222,7 +223,12 @@ internal class CallManagerImpl internal constructor(
                     .keepingStrongReference(),
                 incomingCallHandler = OnIncomingCall(callRepository, callMapper, qualifiedIdMapper, scope, kaliumConfigs)
                     .keepingStrongReference(),
-                missedCallHandler = OnMissedCall,
+                missedCallHandler = OnMissedCall(
+                    callRepository = callRepository,
+                    scope = scope,
+                    qualifiedIdMapper = qualifiedIdMapper,
+                    selfUserId = this@CallManagerImpl.selfUserId,
+                ).keepingStrongReference(),
                 answeredCallHandler = OnAnsweredCall(callRepository, scope, qualifiedIdMapper)
                     .keepingStrongReference(),
                 establishedCallHandler = OnEstablishedCall(callRepository, scope, qualifiedIdMapper)

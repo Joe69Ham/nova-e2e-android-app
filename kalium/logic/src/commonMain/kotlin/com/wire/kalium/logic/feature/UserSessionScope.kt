@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1278,6 +1279,7 @@ public class UserSessionScope internal constructor(
             epochChangesObserver = epochChangesObserver,
             teamRepository = teamRepository,
             persistMessage = persistMessage,
+            messageDAO = userStorage.database.messageDAO,
             callMapper = callMapper,
             federatedIdMapper = federatedIdMapper,
             transactionProvider = cryptoTransactionProvider

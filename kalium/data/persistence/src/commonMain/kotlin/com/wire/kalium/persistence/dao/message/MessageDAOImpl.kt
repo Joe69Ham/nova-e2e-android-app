@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -378,6 +379,20 @@ internal class MessageDAOImpl internal constructor(
         queries.transaction {
             id.forEach { queries.updateMessageStatus(status, it, conversationId) }
         }
+    }
+
+    override suspend fun hasMessageFromSenderAtTime(
+        conversationId: QualifiedIDEntity,
+        senderUserId: UserIDEntity,
+        date: Instant,
+        contentType: MessageEntity.ContentType,
+    ): Boolean = withContext(readDispatcher.value) {
+        queries.selectByConversationIdAndSenderIdAndTimeAndType(
+            conversationId,
+            senderUserId,
+            date,
+            contentType,
+        ).awaitAsList().isNotEmpty()
     }
 
     override suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity? = withContext(readDispatcher.value) {

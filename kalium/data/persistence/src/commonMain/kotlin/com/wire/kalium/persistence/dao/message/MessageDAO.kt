@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -96,6 +97,15 @@ interface MessageDAO {
     )
 
     suspend fun updateMessagesStatus(status: MessageEntity.Status, id: List<String>, conversationId: QualifiedIDEntity)
+
+    /** True when a message with this conversation, sender, instant and content type is already stored. */
+    suspend fun hasMessageFromSenderAtTime(
+        conversationId: QualifiedIDEntity,
+        senderUserId: UserIDEntity,
+        date: Instant,
+        contentType: MessageEntity.ContentType,
+    ): Boolean
+
     suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity?
 
     suspend fun getConversationIdsWithMessage(id: String): List<ConversationIDEntity>
