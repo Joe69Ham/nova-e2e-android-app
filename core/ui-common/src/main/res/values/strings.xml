@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!--
   ~ Wire
   ~ Copyright (C) 2024 Wire Swiss GmbH
+  ~ Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
   ~
   ~ This program is free software: you can redistribute it and/or modify
   ~ it under the terms of the GNU General Public License as published by
@@ -50,7 +51,7 @@
     <string name="url_how_to_add_folders" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_create_channel_learn_more" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_change_email" translatable="false">https://novaos.cloud/e2e</string>
-    <string name="url_delete_personal_account" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_delete_personal_account" translatable="false">https://novaos.cloud/e2e/delete-account</string>
     <string name="url_system_message_learn_more_about_e2ee" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_e2ee_id_shield" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_how_to_add_apps" translatable="false">https://novaos.cloud/e2e</string>

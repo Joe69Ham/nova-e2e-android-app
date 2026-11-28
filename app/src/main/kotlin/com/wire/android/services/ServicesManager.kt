@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -151,7 +152,13 @@ class ServicesManager @Inject constructor(
 
     // Pending messages foreground sync
     fun startPendingMessagesForegroundService() {
-        startService(PendingMessagesForegroundService.newIntent(context))
+        val intent = PendingMessagesForegroundService.newIntent(context)
+        // Nova E2E: the prod (Google Play) build does not declare this dataSync service (app/src/prod/AndroidManifest.xml).
+        if (context.packageManager.resolveService(intent, 0) == null) {
+            appLogger.w("$TAG: PendingMessagesForegroundService is not declared in this build, not starting it")
+            return
+        }
+        startService(intent)
     }
 
     fun stopPendingMessagesForegroundService() {
