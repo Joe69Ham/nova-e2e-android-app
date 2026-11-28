@@ -135,10 +135,10 @@ class FcmHighPriorityStatsTest {
     }
 
     private fun stats(clock: FakeClock, log: (String) -> Unit = {}) =
-        FcmHighPriorityStats(clock = clock::now, store = MemoryStore(), log = log)
+        FcmHighPriorityStats(clock = clock::read, store = MemoryStore(), log = log)
 
     private class FakeClock(var now: Long = 0L) {
-        fun now(): Long = now
+        fun read(): Long = now
         fun advance(ms: Long) {
             now += ms
         }
