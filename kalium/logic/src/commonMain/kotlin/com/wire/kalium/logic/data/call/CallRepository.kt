@@ -166,18 +166,6 @@ internal interface CallRepository {
      * Does nothing when the same conversation, caller and instant are already stored.
      */
     suspend fun persistMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant)
-
-    /**
-     * Remembers a missed call before its insert runs.
-     * [retractMissedCallHandledOnAnotherClient] can still drop that exact call.
-     */
-    fun notePendingMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant)
-
-    /**
-     * Removes the latest remembered missed call in [conversationId] at or before [until].
-     * The delete key is that call's conversation, caller and instant.
-     */
-    suspend fun retractMissedCallHandledOnAnotherClient(conversationId: ConversationId, until: Instant)
     suspend fun joinMlsConference(
         conversationId: ConversationId,
         onJoined: suspend () -> Unit,
@@ -223,16 +211,6 @@ internal class CallDataSource(
 
     private var _callMetadataProfile: MutableStateFlow<CallMetadataProfile> = MutableStateFlow(initialCallMetadataProfile)
     private var _callQualityDataProfile: MutableStateFlow<CallQualityDataProfile> = MutableStateFlow(CallQualityDataProfile())
-
-    private data class OpenMissedCall(
-        val conversationId: ConversationId,
-        val callerId: UserId,
-        val messageTime: Instant,
-    )
-
-    private val openMissedCalls = mutableSetOf<OpenMissedCall>()
-    private val suppressedMissedCalls = mutableSetOf<OpenMissedCall>()
-    private val missedCallTracking = Any()
 
     private val job = SupervisorJob() // TODO(calling): clear job method
     private val scope = CoroutineScope(job + kaliumDispatchers.io)
@@ -511,45 +489,11 @@ internal class CallDataSource(
         contentType = MessageEntity.ContentType.MISSED_CALL,
     )
 
-    override fun notePendingMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant) {
-        val key = OpenMissedCall(conversationId, callerId, messageTime)
-        synchronized(missedCallTracking) {
-            if (key !in suppressedMissedCalls) openMissedCalls.add(key)
-        }
-    }
-
-    override suspend fun retractMissedCallHandledOnAnotherClient(
-        conversationId: ConversationId,
-        until: Instant,
-    ) = mutexProvider.withLock(conversationId) {
-        val chosen = synchronized(missedCallTracking) {
-            openMissedCalls
-                .filter { it.conversationId == conversationId && it.messageTime <= until }
-                .maxByOrNull { it.messageTime }
-                ?.also { match ->
-                    openMissedCalls.remove(match)
-                    suppressedMissedCalls.add(match)
-                }
-        }
-        if (chosen == null) {
-            callingLogger.i("[CallRepository] -> No local missed call matches an answer or reject from another client")
-            return@withLock
-        }
-        messageDAO.deleteMissedCall(chosen.conversationId.toDao(), chosen.callerId.toDao(), chosen.messageTime)
-        callingLogger.i("[CallRepository] -> Cleared missed call handled on another client")
-    }
-
     override suspend fun persistMissedCall(
         conversationId: ConversationId,
         callerId: UserId,
         messageTime: Instant,
     ) = mutexProvider.withLock(conversationId) {
-        val key = OpenMissedCall(conversationId, callerId, messageTime)
-        val handledOnAnotherClient = synchronized(missedCallTracking) { key in suppressedMissedCalls }
-        if (handledOnAnotherClient) {
-            callingLogger.i("[CallRepository] -> Missed call was handled on another client, skipping")
-            return@withLock
-        }
         if (hasPersistedMissedCall(conversationId, callerId, messageTime)) {
             callingLogger.i("[CallRepository] -> Missed call already stored, skipping")
             return@withLock

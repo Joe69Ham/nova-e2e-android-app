@@ -27,7 +27,6 @@ import com.wire.kalium.logic.framework.TestUser
 import dev.mokkery.MockMode
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
-import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,13 +58,6 @@ class OnMissedCallTest {
         )
         advanceUntilIdle()
 
-        verify(VerifyMode.exactly(1)) {
-            arrangement.callRepository.notePendingMissedCall(
-                TestConversation.ID,
-                TestUser.OTHER_USER_ID,
-                MISSED_AT,
-            )
-        }
         verifySuspend(VerifyMode.exactly(1)) {
             arrangement.callRepository.persistMissedCall(
                 TestConversation.ID,
@@ -89,9 +81,6 @@ class OnMissedCallTest {
         )
         advanceUntilIdle()
 
-        verify(VerifyMode.not) {
-            arrangement.callRepository.notePendingMissedCall(any(), any(), any())
-        }
         verifySuspend(VerifyMode.not) {
             arrangement.callRepository.hasPersistedMissedCall(any(), any(), any())
             arrangement.callRepository.persistMissedCall(any(), any(), any())

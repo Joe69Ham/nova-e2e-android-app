@@ -702,18 +702,6 @@ SELECT * FROM MessageDetailsView WHERE senderUserId = ? AND status = ?;
 selectByConversationIdAndSenderIdAndTimeAndType:
 SELECT * FROM MessageDetailsView WHERE conversationId = ? AND senderUserId = ? AND date = ? AND contentType = ?;
 
-deleteMissedCallFromSenderAtTime {
--- @NotifyCustomKey message_list_:conversationId
--- @NotifyCustomKey conversation_list_last_message
--- @NotifyCustomKey Message
--- @NotifyCustomKey UnreadEvent
-DELETE FROM Message
-WHERE conversation_id = :conversationId
-  AND sender_user_id = :senderUserId
-  AND creation_date = :date
-  AND content_type = :contentType;
-}
-
 selectMessageIdsThatExpectReadConfirmationWithinDates:
 SELECT Message.id, Message.sender_user_id
 FROM Message

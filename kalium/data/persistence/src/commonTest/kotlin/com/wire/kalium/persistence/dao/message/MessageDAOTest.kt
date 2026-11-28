@@ -1,7 +1,6 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
- * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -864,41 +863,6 @@ class MessageDAOTest : BaseDatabaseTest() {
             .first()
         // then
         assertContains(messageTypes, UnreadEventTypeEntity.MISSED_CALL)
-    }
-
-    @Test
-    fun givenSeveralMissedCalls_whenDeletingOneByConversationCallerAndTime_thenLeaveTheOthers() = runTest {
-        insertInitialData()
-        val older = Instant.fromEpochSeconds(1_700_000_000)
-        val matched = Instant.fromEpochSeconds(1_700_000_100)
-        val later = Instant.fromEpochSeconds(1_700_000_200)
-        fun missed(id: String, conversationId: QualifiedIDEntity, sender: UserIDEntity, date: Instant) = newSystemMessageEntity(
-            id = id,
-            content = MessageEntityContent.MissedCall,
-            conversationId = conversationId,
-            senderUserId = sender,
-            date = date,
-            status = MessageEntity.Status.SENT,
-        )
-        messageDAO.insertOrIgnoreMessages(
-            listOf(
-                missed("older", conversationEntity1.id, userEntity1.id, older),
-                missed("matched", conversationEntity1.id, userEntity1.id, matched),
-                missed("other-caller", conversationEntity1.id, userEntity2.id, matched),
-                missed("other-conversation", conversationEntity2.id, userEntity1.id, matched),
-                missed("later", conversationEntity1.id, userEntity1.id, later),
-                createMessage("text-at-same-time", conversationEntity1.id, matched),
-            )
-        )
-
-        messageDAO.deleteMissedCall(conversationEntity1.id, userEntity1.id, matched)
-
-        assertNull(messageDAO.getMessageById("matched", conversationEntity1.id))
-        assertNotNull(messageDAO.getMessageById("older", conversationEntity1.id))
-        assertNotNull(messageDAO.getMessageById("other-caller", conversationEntity1.id))
-        assertNotNull(messageDAO.getMessageById("other-conversation", conversationEntity2.id))
-        assertNotNull(messageDAO.getMessageById("later", conversationEntity1.id))
-        assertNotNull(messageDAO.getMessageById("text-at-same-time", conversationEntity1.id))
     }
 
     @Test
