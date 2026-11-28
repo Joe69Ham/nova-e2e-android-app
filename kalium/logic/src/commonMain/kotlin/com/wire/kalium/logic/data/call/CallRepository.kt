@@ -172,16 +172,17 @@ internal interface CallRepository {
 
     /**
      * Remembers an incoming SETUP offer from [callerId] at [time], so a later own answer or reject on another
-     * client can be tied to exactly this call. In-memory only; never suspends or touches the database.
+     * client can be tied to exactly this call. [sessionId] is the raw econn `sessid`, if any.
+     * In-memory only; never suspends or touches the database.
      */
-    fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant)
+    fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?)
 
     /**
      * Another own client answered or rejected the call ringing in [conversationId] at [time].
      * That call is then not stored as missed. If it was already stored by this process, exactly that one
      * message is deleted in the background. Never suspends and never waits for the database.
      */
-    fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant)
+    fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant, sessionId: String?)
     suspend fun joinMlsConference(
         conversationId: ConversationId,
         onJoined: suspend () -> Unit,
@@ -531,12 +532,12 @@ internal class CallDataSource(
         Unit
     }
 
-    override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
-        missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time)
+    override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?) {
+        missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time, sessionId)
     }
 
-    override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
-        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { stored ->
+    override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant, sessionId: String?) {
+        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time, sessionId)?.let { stored ->
             val message = missedCallMessage(
                 id = stored.messageId,
                 conversationId = stored.key.conversationId,

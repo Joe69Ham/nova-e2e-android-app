@@ -33,9 +33,12 @@ import kotlin.time.Instant
  * `msg_time` to `wcall_recv_msg`.
  *
  * An answer (own SETUP with `resp: true`) or REJECT from another own client at time `T` is attributed
- * to the newest incoming SETUP in the same conversation that is not later than `T` and at most
- * [answerWindow] older. A 1:1 call only rings for about a minute, so an answer or reject outside
- * that window cannot belong to that call; older calls in the same conversation are never touched.
+ * to an incoming SETUP in the same conversation that is not later than `T` and at most [answerWindow]
+ * older. A 1:1 call only rings for about a minute, so an answer or reject outside that window cannot
+ * belong to that call. Among those, a SETUP with the same econn `sessid` wins; only when no SETUP shares
+ * the sessid (or a side has none) the newest one is taken. The sessid is not required to match, because
+ * in 1:1 econn the answering client may send its own session id, and requiring it would then never
+ * recognise an answer.
  *
  * Pure in-memory state, updated lock-free by compare-and-set and bounded to [maxEntries] calls,
  * so it is safe to call from the event pipeline and from the AVS callback thread.
@@ -60,7 +63,7 @@ internal class MissedCallsHandledElsewhere(
         data class Persisted(val messageId: String) : Status
     }
 
-    private data class Setup(val key: CallKey, val time: Instant)
+    private data class Setup(val key: CallKey, val time: Instant, val sessionId: String?)
 
     private data class State(
         val setups: List<Setup> = emptyList(),
@@ -70,8 +73,8 @@ internal class MissedCallsHandledElsewhere(
     private val state = MutableStateFlow(State())
 
     /** An incoming SETUP offer from [callerId] (never the self user) in [conversationId]. */
-    fun onIncomingSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
-        val setup = Setup(CallKey(conversationId, callerId, time.epochSeconds), time)
+    fun onIncomingSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?) {
+        val setup = Setup(CallKey(conversationId, callerId, time.epochSeconds), time, sessionId?.takeIf { it.isNotBlank() })
         mutate { current ->
             val setups = (current.setups.filterNot { it.key == setup.key } + setup).takeLast(maxEntries)
             current.copy(setups = setups) to Unit
@@ -83,10 +86,16 @@ internal class MissedCallsHandledElsewhere(
      * Returns the missed call this process already stored for exactly that call, which the caller should
      * delete; null otherwise.
      */
-    fun onHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant): StoredMissedCall? = mutate { current ->
-        val setup = current.setups
+    fun onHandledOnAnotherSelfClient(
+        conversationId: ConversationId,
+        time: Instant,
+        sessionId: String?,
+    ): StoredMissedCall? = mutate { current ->
+        val candidates = current.setups
             .filter { it.key.conversationId == conversationId && it.time <= time && time - it.time <= answerWindow }
-            .maxByOrNull { it.time }
+        val session = sessionId?.takeIf { it.isNotBlank() }
+        val setup = candidates.filter { session != null && it.sessionId == session }.maxByOrNull { it.time }
+            ?: candidates.maxByOrNull { it.time }
             ?: return@mutate current to null
         val previous = current.statuses[setup.key]
         val next = current.copy(statuses = current.statuses.withStatus(setup.key, Status.Handled))

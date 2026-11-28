@@ -170,9 +170,9 @@ class CallingMessageHandlerTest {
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
         verify(VerifyMode.exactly(1)) {
-            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, message.date)
+            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, message.date, "s")
         }
-        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any()) }
     }
 
     @Test
@@ -185,9 +185,9 @@ class CallingMessageHandlerTest {
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
         verify(VerifyMode.exactly(1)) {
-            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(TestCall.CONVERSATION_ID, message.date)
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(TestCall.CONVERSATION_ID, message.date, "s")
         }
-        verify(VerifyMode.not) { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any(), any()) }
     }
 
     @Test
@@ -201,7 +201,7 @@ class CallingMessageHandlerTest {
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
         verify(VerifyMode.exactly(1)) {
-            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(target, message.date)
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(target, message.date, "s")
         }
     }
 
@@ -214,7 +214,7 @@ class CallingMessageHandlerTest {
         }
 
         verifySuspend(VerifyMode.exactly(2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any()) }
     }
 
     @Test
@@ -227,8 +227,8 @@ class CallingMessageHandlerTest {
 
         verifySuspend(VerifyMode.exactly(2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
         verify(VerifyMode.not) {
-            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any())
-            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any())
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any())
+            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any(), any())
         }
     }
 
@@ -240,8 +240,8 @@ class CallingMessageHandlerTest {
         handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = content), content)
 
         verify(VerifyMode.not) {
-            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any())
-            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any())
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any())
+            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any(), any())
         }
     }
 
@@ -264,9 +264,9 @@ class CallingMessageHandlerTest {
         }
 
         verifySuspend(VerifyMode.exactly(values.size * 2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any()) }
         verify(VerifyMode.exactly(values.size)) {
-            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, any())
+            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, any(), any())
         }
     }
 
@@ -284,10 +284,29 @@ class CallingMessageHandlerTest {
     }
 
     @Test
+    fun givenSessidMissingNullOrNotAString_whenHandling_thenForwardToAvsAndPassNoSession() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        listOf(
+            """{"type":"SETUP","resp":true}""",
+            """{"type":"SETUP","resp":true,"sessid":null}""",
+            """{"type":"SETUP","resp":true,"sessid":42}""",
+            """{"type":"SETUP","resp":true,"sessid":{"x":1}}""",
+        ).forEach { value ->
+            val content = callingContent(value)
+            handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = content), content)
+        }
+
+        verifySuspend(VerifyMode.exactly(4)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        verify(VerifyMode.exactly(4)) {
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(TestCall.CONVERSATION_ID, any(), null)
+        }
+    }
+
+    @Test
     fun givenRememberingFails_whenHandling_thenAvsStillGetsThisAndTheNextMessage() = runTest {
         val (arrangement, handler) = Arrangement().arrange()
-        every { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any()) } throws IllegalStateException("boom")
-        every { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) } throws IllegalStateException("boom")
+        every { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any(), any()) } throws IllegalStateException("boom")
+        every { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any()) } throws IllegalStateException("boom")
         val offer = callingContent(SETUP_OFFER)
         val answer = callingContent(SETUP_ANSWER)
 
@@ -306,7 +325,7 @@ class CallingMessageHandlerTest {
         handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = answer), answer)
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any(), any()) }
     }
 
     private inner class Arrangement {

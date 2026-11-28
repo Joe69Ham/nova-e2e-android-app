@@ -34,9 +34,9 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerOnAnotherClientBeforeMissedReport_thenClaimIsRefused() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
 
-        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds))
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null))
 
         assertFalse(tracker.tryClaimForPersisting(KEY))
     }
@@ -44,25 +44,25 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerOnAnotherClientAfterMissedCallWasStored_thenThatMessageIdIsReturnedOnce() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
         assertTrue(tracker.tryClaimForPersisting(KEY))
         assertFalse(tracker.onPersisted(KEY, MESSAGE_ID))
 
         assertEquals(
             MissedCallsHandledElsewhere.StoredMissedCall(KEY, MESSAGE_ID),
-            tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds)
+            tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null)
         )
         // A second REJECT copy (the other self conversation) must not delete anything again.
-        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds))
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null))
     }
 
     @Test
     fun givenAnswerWhileMissedCallIsBeingStored_thenOnPersistedAsksToDeleteIt() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
         assertTrue(tracker.tryClaimForPersisting(KEY))
 
-        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds))
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null))
 
         assertTrue(tracker.onPersisted(KEY, MESSAGE_ID))
     }
@@ -70,7 +70,7 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenNoAnswerOrReject_thenMissedCallIsClaimed() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
@@ -78,9 +78,9 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerOutsideTheWindow_thenMissedCallStays() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
 
-        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + MissedCallsHandledElsewhere.ANSWER_WINDOW + 1.seconds)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + MissedCallsHandledElsewhere.ANSWER_WINDOW + 1.seconds, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
@@ -88,9 +88,9 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerBeforeTheSetup_thenMissedCallStays() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
 
-        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT - 1.milliseconds)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT - 1.milliseconds, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
@@ -98,9 +98,9 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerInAnotherConversation_thenMissedCallStays() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
 
-        tracker.onHandledOnAnotherSelfClient(ConversationId("other", "wire.com"), SETUP_AT + 5.seconds)
+        tracker.onHandledOnAnotherSelfClient(ConversationId("other", "wire.com"), SETUP_AT + 5.seconds, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
@@ -110,10 +110,10 @@ class MissedCallsHandledElsewhereTest {
         val tracker = MissedCallsHandledElsewhere()
         val secondSetup = SETUP_AT + 40.seconds
         val secondKey = KEY.copy(setupEpochSeconds = secondSetup.epochSeconds)
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
-        tracker.onIncomingSetup(CONVERSATION, CALLER, secondSetup)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, secondSetup, null)
 
-        tracker.onHandledOnAnotherSelfClient(CONVERSATION, secondSetup + 5.seconds)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, secondSetup + 5.seconds, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
         assertFalse(tracker.tryClaimForPersisting(secondKey))
@@ -122,8 +122,8 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenAnswerAndMissedReportForAnotherCaller_thenMissedCallStays() {
         val tracker = MissedCallsHandledElsewhere()
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
-        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 5.seconds)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 5.seconds, null)
 
         assertTrue(tracker.tryClaimForPersisting(KEY.copy(callerId = UserId("someone-else", "wire.com"))))
     }
@@ -132,7 +132,7 @@ class MissedCallsHandledElsewhereTest {
     fun givenAnswerWithoutAnyKnownSetup_thenNothingIsSuppressed() {
         val tracker = MissedCallsHandledElsewhere()
 
-        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 5.seconds))
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 5.seconds, null))
 
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
@@ -140,15 +140,57 @@ class MissedCallsHandledElsewhereTest {
     @Test
     fun givenMoreCallsThanTheLimit_thenOnlyTheNewestAreKept() {
         val tracker = MissedCallsHandledElsewhere(maxEntries = 2)
-        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
-        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 1.seconds)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 1.seconds, null)
         repeat(3) { index ->
             val time = SETUP_AT + (index + 1).minutes * 10
-            tracker.onIncomingSetup(CONVERSATION, CALLER, time)
-            tracker.onHandledOnAnotherSelfClient(CONVERSATION, time + 1.seconds)
+            tracker.onIncomingSetup(CONVERSATION, CALLER, time, null)
+            tracker.onHandledOnAnotherSelfClient(CONVERSATION, time + 1.seconds, null)
         }
 
         // The oldest handled call was evicted, so in doubt it is shown as missed.
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+    }
+
+    @Test
+    fun givenAnswerCarriesTheSessionOfAnOlderSetup_thenThatSetupIsHandledAndTheNewerStaysMissed() {
+        val tracker = MissedCallsHandledElsewhere()
+        val secondSetup = SETUP_AT + 20.seconds
+        val secondKey = KEY.copy(setupEpochSeconds = secondSetup.epochSeconds)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, "session-a")
+        tracker.onIncomingSetup(CONVERSATION, CALLER, secondSetup, "session-b")
+
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 40.seconds, "session-a")
+
+        assertFalse(tracker.tryClaimForPersisting(KEY))
+        assertTrue(tracker.tryClaimForPersisting(secondKey))
+    }
+
+    @Test
+    fun givenAnswerWithAnUnknownOrMissingSession_thenTheNewestSetupInTheWindowIsTaken() {
+        listOf("answering-client-session", null, "").forEach { answerSession ->
+            val tracker = MissedCallsHandledElsewhere()
+            val secondSetup = SETUP_AT + 20.seconds
+            val secondKey = KEY.copy(setupEpochSeconds = secondSetup.epochSeconds)
+            tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, "session-a")
+            tracker.onIncomingSetup(CONVERSATION, CALLER, secondSetup, null)
+
+            tracker.onHandledOnAnotherSelfClient(CONVERSATION, secondSetup + 5.seconds, answerSession)
+
+            assertTrue(tracker.tryClaimForPersisting(KEY), "answer session: $answerSession")
+            assertFalse(tracker.tryClaimForPersisting(secondKey), "answer session: $answerSession")
+        }
+    }
+
+    @Test
+    fun givenMatchingSessionOutsideTheWindow_thenItIsNotUsed() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, "session-a")
+
+        tracker.onHandledOnAnotherSelfClient(
+            CONVERSATION, SETUP_AT + MissedCallsHandledElsewhere.ANSWER_WINDOW + 1.seconds, "session-a"
+        )
+
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
 
