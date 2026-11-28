@@ -25,12 +25,15 @@ import com.wire.kalium.logic.feature.session.GetAllSessionsResult
 /**
  * Decides which notification-fetch jobs an FCM data payload schedules.
  *
- * Valid sessions are loaded through [allSessions], which must be
- * `coreLogic.getGlobalScope().session.allSessions()` ([com.wire.kalium.logic.feature.session.GetSessionsUseCase]).
- * That use case reads only valid sessions (`SessionRepository.allValidSessions()`).
+ * Valid sessions come from [allSessions], which the fan-out worker must set to
+ * `coreLogic.getGlobalScope().session.allSessions()`
+ * ([com.wire.kalium.logic.feature.session.GetSessionsUseCase]). That use case reads only valid
+ * sessions (`SessionRepository.allValidSessions()`). The FCM callback itself does not call it.
  */
 internal class FcmNotificationFetchPlanner(
-    private val allSessions: suspend () -> GetAllSessionsResult,
+    private val allSessions: suspend () -> GetAllSessionsResult = {
+        error("sessions are read by FcmWakeFanoutWorker, not on the FCM thread")
+    }
 ) {
     fun isContentlessWakeSignal(data: Map<String, String>): Boolean =
         data[KEY_VERSION] == WAKE_VERSION && data[KEY_USER].isNullOrEmpty()
@@ -38,6 +41,21 @@ internal class FcmNotificationFetchPlanner(
     /** Old payload: `data["user"]` is passed through unchanged. Missing user becomes an empty id, as before. */
     fun planLegacyUser(data: Map<String, String>): PlannedNotificationFetch =
         planned(data[KEY_USER].orEmpty())
+
+    /**
+     * One unique fan-out job. The FCM callback only enqueues this and returns.
+     *
+     * [ExistingWorkPolicy.APPEND_OR_REPLACE] keeps a second wake that arrives while this
+     * fan-out is still unfinished: the new run is chained after the current one. Unlike
+     * [ExistingWorkPolicy.APPEND], that chained run still starts when the earlier one
+     * retries or fails, which is what a database error does. [ExistingWorkPolicy.REPLACE]
+     * would cancel a fan-out that is already reading sessions. [ExistingWorkPolicy.KEEP]
+     * would drop the second wake.
+     */
+    fun planWakeFanout(): PlannedWakeFanout = PlannedWakeFanout(
+        uniqueWorkName = FANOUT_WORK_NAME,
+        existingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE
+    )
 
     suspend fun planWakeSignal(): WakeSignalPlan = when (val result = allSessions()) {
         is GetAllSessionsResult.Success -> WakeSignalPlan.Ready(
@@ -48,7 +66,8 @@ internal class FcmNotificationFetchPlanner(
                 .distinct()
                 .map { planned(it) }
         )
-        is GetAllSessionsResult.Failure -> WakeSignalPlan.SessionsUnavailable
+        GetAllSessionsResult.Failure.NoSessionFound -> WakeSignalPlan.NoSessionFound
+        is GetAllSessionsResult.Failure.Generic -> WakeSignalPlan.Retry
     }
 
     private fun planned(userId: String) = PlannedNotificationFetch(
@@ -57,20 +76,27 @@ internal class FcmNotificationFetchPlanner(
         existingWorkPolicy = ExistingWorkPolicy.KEEP,
     )
 
-    private companion object {
-        const val KEY_USER = "user"
-        const val KEY_VERSION = "v"
-        const val WAKE_VERSION = "1"
+    internal companion object {
+        const val FANOUT_WORK_NAME = "fcm-wake-fanout"
+        private const val KEY_USER = "user"
+        private const val KEY_VERSION = "v"
+        private const val WAKE_VERSION = "1"
     }
 }
+
+internal data class PlannedWakeFanout(
+    val uniqueWorkName: String,
+    val existingWorkPolicy: ExistingWorkPolicy
+)
 
 internal data class PlannedNotificationFetch(
     val uniqueWorkName: String,
     val userId: String,
-    val existingWorkPolicy: ExistingWorkPolicy,
+    val existingWorkPolicy: ExistingWorkPolicy
 )
 
 internal sealed interface WakeSignalPlan {
     data class Ready(val works: List<PlannedNotificationFetch>) : WakeSignalPlan
-    data object SessionsUnavailable : WakeSignalPlan
+    data object NoSessionFound : WakeSignalPlan
+    data object Retry : WakeSignalPlan
 }

@@ -90,10 +90,26 @@ class FcmNotificationFetchPlannerTest {
     }
 
     @Test
-    fun `given contentless wake signal and sessions unavailable when planning then schedules nothing`() = runTest {
+    fun `given contentless wake signal when scheduling then enqueues one fan-out without reading sessions`() = runTest {
+        var sessionReads = 0
+        val planner = planner {
+            sessionReads++
+            GetAllSessionsResult.Failure.NoSessionFound
+        }
+
+        val fanout = planner.planWakeFanout()
+
+        assertEquals(0, sessionReads)
+        assertEquals(FcmNotificationFetchPlanner.FANOUT_WORK_NAME, fanout.uniqueWorkName)
+        assertEquals("fcm-wake-fanout", fanout.uniqueWorkName)
+        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, fanout.existingWorkPolicy)
+    }
+
+    @Test
+    fun `given contentless wake signal and no session when planning then there is nothing to do`() = runTest {
         val planner = planner { GetAllSessionsResult.Failure.NoSessionFound }
 
-        assertEquals(WakeSignalPlan.SessionsUnavailable, planner.planWakeSignal())
+        assertEquals(WakeSignalPlan.NoSessionFound, planner.planWakeSignal())
     }
 
     private fun planner(allSessions: suspend () -> GetAllSessionsResult) = FcmNotificationFetchPlanner(allSessions)
