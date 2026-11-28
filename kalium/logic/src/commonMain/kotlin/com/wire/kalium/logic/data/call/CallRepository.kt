@@ -520,6 +520,7 @@ internal class CallDataSource(
         }
         if (hasPersistedMissedCall(conversationId, callerId, messageTime)) {
             callingLogger.i("[CallRepository] -> Missed call already stored, skipping")
+            missedCallsHandledElsewhere.onNotStored(key)
             return@withLock
         }
         callingLogger.i("[CallRepository] -> Persisting missed call reported by AVS")
@@ -528,6 +529,8 @@ internal class CallDataSource(
             if (missedCallsHandledElsewhere.onPersisted(key, message.id)) {
                 scope.launch { removeMissedCallHandledElsewhere(message) }
             }
+        }.onFailure {
+            missedCallsHandledElsewhere.onNotStored(key)
         }
         Unit
     }

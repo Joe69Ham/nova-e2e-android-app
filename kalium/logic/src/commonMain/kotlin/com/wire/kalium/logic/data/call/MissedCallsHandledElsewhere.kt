@@ -61,6 +61,9 @@ internal class MissedCallsHandledElsewhere(
         data object Handled : Status
         data object Persisting : Status
         data class Persisted(val messageId: String) : Status
+
+        /** Claimed, but this process stored nothing for it: an existing row is kept, never deleted. */
+        data object Kept : Status
     }
 
     private data class Setup(val key: CallKey, val time: Instant, val sessionId: String?)
@@ -120,6 +123,22 @@ internal class MissedCallsHandledElsewhere(
             current to true
         } else {
             current.copy(statuses = current.statuses.withStatus(key, Status.Persisted(messageId))) to false
+        }
+    }
+
+    /**
+     * The claimed call was not stored by this process: the row already existed (from an earlier run) or the
+     * insert failed. A pending claim ends as [Status.Kept], so a later answer or reject deletes nothing.
+     * A call already [Status.Persisted] by this process keeps its id: a duplicate report found exactly that
+     * row, so it is still the one to delete. [Status.Handled] stays as it is.
+     */
+    fun onNotStored(key: CallKey) {
+        mutate { current ->
+            if (current.statuses[key] == Status.Persisting) {
+                current.copy(statuses = current.statuses.withStatus(key, Status.Kept)) to Unit
+            } else {
+                current to Unit
+            }
         }
     }
 

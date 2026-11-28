@@ -194,6 +194,44 @@ class MissedCallsHandledElsewhereTest {
         assertTrue(tracker.tryClaimForPersisting(KEY))
     }
 
+    @Test
+    fun givenRowAlreadyExisted_whenAnswerArrivesLater_thenNothingIsDeletedAndTheStateEnds() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+        tracker.onNotStored(KEY)
+
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null))
+        // The state is final: a repeated report is refused instead of staying half-claimed.
+        assertFalse(tracker.tryClaimForPersisting(KEY))
+    }
+
+    @Test
+    fun givenDuplicateReportAfterThisProcessStoredIt_thenTheStoredIdIsKept() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+        assertFalse(tracker.onPersisted(KEY, MESSAGE_ID))
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+        tracker.onNotStored(KEY)
+
+        assertEquals(
+            MissedCallsHandledElsewhere.StoredMissedCall(KEY, MESSAGE_ID),
+            tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null)
+        )
+    }
+
+    @Test
+    fun givenAnswerAlreadyKnown_whenNotStoredIsReported_thenTheCallStaysHandled() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds, null)
+
+        tracker.onNotStored(KEY)
+
+        assertFalse(tracker.tryClaimForPersisting(KEY))
+    }
+
     private companion object {
         val CONVERSATION = ConversationId("one-to-one", "wire.com")
         val CALLER = UserId("caller", "wire.com")

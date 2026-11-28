@@ -1641,6 +1641,35 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenMissedCallRowFromAnEarlierRun_whenAnotherSelfClientAnswersLater_thenKeepItAndDeleteNothing() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(true)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        // A repeated AVS report for the same call is now refused, not left half-claimed.
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.hasMessageFromSenderAtTime(any(), any(), any(), any())
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+            arrangement.messageDAO.deleteMessage(any(), any())
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
