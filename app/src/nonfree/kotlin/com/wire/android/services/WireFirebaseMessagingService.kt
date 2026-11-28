@@ -85,6 +85,8 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Abruf, kein core-crypto
+        // Nova E2E: originalPriority (nicht die von FCM abgesenkte priority). Nur lokale Zähler, nichts nach außen.
+        FcmHighPriorityStatsAccess.onWake(applicationContext, fcmOriginalPriority(message.originalPriority))
         appLogger.i(
             String.format(
                 Locale.US,
@@ -106,6 +108,12 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
         }
 
         appLogger.i("$TAG: onMessageReceived End")
+    }
+
+    private fun fcmOriginalPriority(priority: Int): FcmOriginalPriority = when (priority) {
+        RemoteMessage.PRIORITY_HIGH -> FcmOriginalPriority.HIGH
+        RemoteMessage.PRIORITY_NORMAL -> FcmOriginalPriority.NORMAL
+        else -> FcmOriginalPriority.OTHER
     }
 
     private suspend fun enqueueWakeSignalForValidSessions() {
