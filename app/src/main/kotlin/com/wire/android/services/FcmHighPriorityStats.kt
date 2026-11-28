@@ -19,6 +19,7 @@ package com.wire.android.services
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
 import com.wire.android.appLogger
 
 /**
@@ -30,6 +31,9 @@ import com.wire.android.appLogger
  * Benachrichtigungen ändern die Zähler dann nicht. Ohne Benachrichtigung
  * bis zum Fensterende zählt es als "ohne".
  *
+ * Das Fenster misst [SystemClock.elapsedRealtime], nicht die Wanduhr.
+ * Eine Änderung der Uhrzeit verschiebt es nicht.
+ *
  * Dauerhaft liegen nur vier Zahlen in den SharedPreferences: HIGH gesamt,
  * mit Benachrichtigung, ohne, NORMAL gesamt. Zeitpunkte offener Signale
  * bleiben nur im Speicher und fallen mit dem Fenster weg. Stirbt der Prozess
@@ -37,7 +41,7 @@ import com.wire.android.appLogger
  * verlässt das Gerät.
  */
 internal class FcmHighPriorityStats(
-    private val clock: () -> Long,
+    private val clock: FcmMonotonicClock,
     private val store: FcmHighPriorityStatsStore,
     private val windowMs: Long = WINDOW_MS,
     private val logEvery: Long = LOG_EVERY,
@@ -65,7 +69,7 @@ internal class FcmHighPriorityStats(
                         high = counters.high + 1,
                         withoutNotification = counters.withoutNotification + expired,
                     )
-                    pendingWakeAt.addLast(clock())
+                    pendingWakeAt.addLast(clock.now())
                     store.write(counters)
                     if (counters.high % logEvery == 0L) log(logLine())
                 }
@@ -113,7 +117,7 @@ internal class FcmHighPriorityStats(
 
     /** Entfernt abgelaufene Wecksignale. Der Zähler steigt erst in [persistExpired]. */
     private fun dropExpired(): Long {
-        val now = clock()
+        val now = clock.now()
         var expired = 0L
         while (pendingWakeAt.isNotEmpty() && now - pendingWakeAt.first() > windowMs) {
             pendingWakeAt.removeFirst()
@@ -135,6 +139,15 @@ internal class FcmHighPriorityStats(
         const val LOG_TAG = "NovaFcmStats"
         private const val PERCENT_SCALE = 100L
     }
+}
+
+/** Milliseconds since boot. Production uses [ElapsedRealtimeClock], not the wall clock. */
+internal fun interface FcmMonotonicClock {
+    fun now(): Long
+}
+
+internal object ElapsedRealtimeClock : FcmMonotonicClock {
+    override fun now(): Long = SystemClock.elapsedRealtime()
 }
 
 internal enum class FcmOriginalPriority {
@@ -192,6 +205,8 @@ internal class SharedPreferencesFcmHighPriorityStatsStore(
  * auch dann auf, wenn in diesem Prozess noch kein Wecksignal ankam: dann ist nichts offen.
  */
 internal object FcmHighPriorityStatsAccess {
+    internal val clock: FcmMonotonicClock = ElapsedRealtimeClock
+
     private val lock = Any()
 
     @Volatile
@@ -209,7 +224,7 @@ internal object FcmHighPriorityStatsAccess {
         stats?.let { return it }
         return synchronized(lock) {
             stats ?: FcmHighPriorityStats(
-                clock = System::currentTimeMillis,
+                clock = clock,
                 store = SharedPreferencesFcmHighPriorityStatsStore(context.applicationContext),
             ).also { stats = it }
         }

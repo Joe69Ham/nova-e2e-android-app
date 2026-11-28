@@ -18,6 +18,7 @@
 package com.wire.android.services
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 
 class FcmHighPriorityStatsTest {
@@ -80,9 +81,10 @@ class FcmHighPriorityStatsTest {
     @Test
     fun `given an open high wake when a new instance loads the same store then it counts as without`() {
         val store = MemoryStore()
-        FcmHighPriorityStats(clock = { 0L }, store = store, log = {}).onWakeSignal(FcmOriginalPriority.HIGH)
+        val clock = FcmMonotonicClock { 0L }
+        FcmHighPriorityStats(clock = clock, store = store, log = {}).onWakeSignal(FcmOriginalPriority.HIGH)
 
-        val reloaded = FcmHighPriorityStats(clock = { 0L }, store = store, log = {})
+        val reloaded = FcmHighPriorityStats(clock = clock, store = store, log = {})
         reloaded.onVisibleNotification()
 
         assertEquals(1L, reloaded.snapshot().high)
@@ -134,11 +136,16 @@ class FcmHighPriorityStatsTest {
         )
     }
 
-    private fun stats(clock: FakeClock, log: (String) -> Unit = {}) =
-        FcmHighPriorityStats(clock = clock::now, store = MemoryStore(), log = log)
+    @Test
+    fun `given the production clock when wiring stats then it is elapsed realtime`() {
+        assertSame(ElapsedRealtimeClock, FcmHighPriorityStatsAccess.clock)
+    }
 
-    private class FakeClock(var now: Long = 0L) {
-        fun now(): Long = now
+    private fun stats(clock: FakeClock, log: (String) -> Unit = {}) =
+        FcmHighPriorityStats(clock = clock, store = MemoryStore(), log = log)
+
+    private class FakeClock(var now: Long = 0L) : FcmMonotonicClock {
+        override fun now(): Long = now
         fun advance(ms: Long) {
             now += ms
         }
