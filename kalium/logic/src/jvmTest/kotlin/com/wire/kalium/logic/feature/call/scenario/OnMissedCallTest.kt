@@ -31,9 +31,12 @@ import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import org.junit.Test
 
@@ -64,6 +67,33 @@ class OnMissedCallTest {
                 TestUser.OTHER_USER_ID,
                 MISSED_AT,
             )
+        }
+    }
+
+    @Test
+    fun givenLateIncomingCall_whenMissedHandlerRuns_thenWaitTheGraceDelayBeforePersisting() = testScope.runTest {
+        val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
+
+        onMissedCall.onMissedCall(
+            conversationId = TestConversation.ID.toString(),
+            messageTime = nativeMessageTime(),
+            userId = TestUser.OTHER_USER_ID.toString(),
+            clientId = "caller-client",
+            isVideoCall = false,
+            arg = null,
+        )
+        advanceTimeBy(OnMissedCall.GRACE_DELAY - 1.milliseconds)
+        runCurrent()
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.callRepository.persistMissedCall(any(), any(), any())
+        }
+
+        advanceTimeBy(2.milliseconds)
+        runCurrent()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.persistMissedCall(TestConversation.ID, TestUser.OTHER_USER_ID, MISSED_AT)
         }
     }
 
