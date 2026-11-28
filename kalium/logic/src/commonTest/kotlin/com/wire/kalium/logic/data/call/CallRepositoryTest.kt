@@ -1670,6 +1670,35 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenTwoCallersInTheSameConversation_whenOnlyTheSecondCallIsAnswered_thenTheFirstIsStoredAsMissed() = runTest {
+        val firstSetup = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val secondSetup = firstSetup + 20.seconds
+        val secondCaller = UserId(value = "secondCaller", domain = "domain")
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, secondCaller, secondSetup, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 4.seconds, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(firstSetup.epochSeconds)
+        )
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, secondCaller, Instant.fromEpochSeconds(secondSetup.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.persistMessage.invoke(matches { it.senderUserId == Arrangement.callerId })
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())

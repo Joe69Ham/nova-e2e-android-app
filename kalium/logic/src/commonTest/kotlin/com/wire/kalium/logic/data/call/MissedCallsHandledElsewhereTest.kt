@@ -232,9 +232,37 @@ class MissedCallsHandledElsewhereTest {
         assertFalse(tracker.tryClaimForPersisting(KEY))
     }
 
+    @Test
+    fun givenTwoCallersWithOneSetupEach_whenTheLaterCallIsAnswered_thenOnlyTheEarlierCallerStaysMissed() {
+        val tracker = MissedCallsHandledElsewhere()
+        val secondSetup = SETUP_AT + 20.seconds
+        val secondKey = MissedCallsHandledElsewhere.CallKey(CONVERSATION, OTHER_CALLER, secondSetup.epochSeconds)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onIncomingSetup(CONVERSATION, OTHER_CALLER, secondSetup, null)
+
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, secondSetup + 5.seconds, null)
+
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+        assertFalse(tracker.tryClaimForPersisting(secondKey))
+    }
+
+    @Test
+    fun givenTwoCallersWithOneSetupEach_whenTheEarlierCallIsAnsweredBeforeTheSecondSetup_thenTheLaterStaysMissed() {
+        val tracker = MissedCallsHandledElsewhere()
+        val secondSetup = SETUP_AT + 20.seconds
+        val secondKey = MissedCallsHandledElsewhere.CallKey(CONVERSATION, OTHER_CALLER, secondSetup.epochSeconds)
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 5.seconds, null)
+        tracker.onIncomingSetup(CONVERSATION, OTHER_CALLER, secondSetup, null)
+
+        assertFalse(tracker.tryClaimForPersisting(KEY))
+        assertTrue(tracker.tryClaimForPersisting(secondKey))
+    }
+
     private companion object {
         val CONVERSATION = ConversationId("one-to-one", "wire.com")
         val CALLER = UserId("caller", "wire.com")
+        val OTHER_CALLER = UserId("second-caller", "wire.com")
         val SETUP_AT: Instant = Instant.fromEpochMilliseconds(1_700_000_000_250)
         val KEY = MissedCallsHandledElsewhere.CallKey(CONVERSATION, CALLER, SETUP_AT.epochSeconds)
         const val MESSAGE_ID = "missed-call-message"
