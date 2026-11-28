@@ -131,6 +131,13 @@ class MessageNotificationManager
         notificationManagerCompat.cancel(NotificationConstants.getMessagesSummaryId(userId))
     }
 
+    private fun recordVisibleWake() {
+        runCatching { FcmHighPriorityStatsAccess.onVisibleNotification() }
+            .onFailure { error ->
+                appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
+            }
+    }
+
     private fun showSummaryIfNeeded(userId: QualifiedID, activeNotifications: Array<StatusBarNotification>, userName: String) {
         if (activeNotifications.find { it.id == NotificationConstants.getMessagesSummaryId(userId) } != null) return
 
@@ -157,7 +164,7 @@ class MessageNotificationManager
         getConversationNotification(conversation, userId, activeNotifications)?.let { notification ->
             appLogger.i("$TAG adding ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            FcmHighPriorityStatsAccess.onVisibleNotification()
+            recordVisibleWake()
         }
     }
 
@@ -173,7 +180,7 @@ class MessageNotificationManager
         getUpdatedConversationNotification(notificationId, userId, updateMessages, activeNotifications)?.let { notification ->
             appLogger.i("$TAG updating ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            FcmHighPriorityStatsAccess.onVisibleNotification()
+            recordVisibleWake()
         } ?: notificationManagerCompat.cancel(notificationId)
     }
 

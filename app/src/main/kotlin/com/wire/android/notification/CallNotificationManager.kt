@@ -266,7 +266,10 @@ class CallNotificationManager @Inject constructor(
                     if (ringingCallKeys[id] == key && isStillIncoming(call)) {
                         val notification = builder.getIncomingCallNotification(data, asFullScreenIntent)
                         notificationManager.notify(tag, id, notification)
-                        FcmHighPriorityStatsAccess.onVisibleNotification()
+                        runCatching { FcmHighPriorityStatsAccess.onVisibleNotification() }
+                            .onFailure { error ->
+                                appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
+                            }
                     }
                 },
                 answer = answerCallPendingIntent(context, conversationId, userId),

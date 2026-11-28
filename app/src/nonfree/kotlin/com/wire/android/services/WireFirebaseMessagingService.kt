@@ -73,8 +73,6 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
         if (NovaDeviceSupport.isBlocked) return // Nova E2E: 32-Bit-Gerät – kein Abruf, kein core-crypto
-        // Nova E2E: originalPriority (nicht die von FCM abgesenkte priority). Nur lokale Zähler, nichts nach außen.
-        FcmHighPriorityStatsAccess.onWake(applicationContext, fcmOriginalPriority(message.originalPriority))
         appLogger.i(
             String.format(
                 Locale.US,
@@ -96,6 +94,14 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
             enqueueWakeFanout(applicationContext, fanout)
         } else {
             enqueueNotificationFetchWorker(notificationFetchPlanner.planLegacyUser(message.data))
+        }
+
+        // Nova E2E: originalPriority (nicht die von FCM abgesenkte priority). Nur lokale Zähler, nichts nach außen.
+        // Nach dem Einreihen: ein Fehler in der Statistik darf das Wecksignal nicht mehr verhindern.
+        runCatching {
+            FcmHighPriorityStatsAccess.onWake(applicationContext, fcmOriginalPriority(message.originalPriority))
+        }.onFailure { error ->
+            appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
         }
 
         appLogger.i("$TAG: onMessageReceived End")
