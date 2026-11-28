@@ -53,7 +53,8 @@ class FcmWakeFanoutWorker
     override suspend fun doWork(): ListenableWorker.Result = executeWakeFanout(
         blocked = NovaDeviceSupport.isBlocked,
         readSessions = { coreLogic.getGlobalScope().session.allSessions() },
-        enqueue = { plan -> enqueuePlannedNotificationFetch(applicationContext, plan) }
+        enqueue = { plan -> enqueuePlannedNotificationFetch(applicationContext, plan) },
+        runAttemptCount = this.runAttemptCount
     )
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -74,10 +75,28 @@ class FcmWakeFanoutWorker
     }
 }
 
+/**
+ * [ListenableWorker.getRunAttemptCount] is 0 on the first run.
+ * Attempts below this value may [ListenableWorker.Result.retry]. This value and above fail.
+ */
+internal const val MAX_WAKE_FANOUT_RUN_ATTEMPT = 5
+
+/**
+ * Maps [ListenableWorker.getRunAttemptCount] to retry or failure.
+ * The first run reports 0. [MAX_WAKE_FANOUT_RUN_ATTEMPT] and above fail.
+ */
+internal fun wakeFanoutRetryResult(runAttemptCount: Int): ListenableWorker.Result =
+    if (runAttemptCount >= MAX_WAKE_FANOUT_RUN_ATTEMPT) {
+        ListenableWorker.Result.failure()
+    } else {
+        ListenableWorker.Result.retry()
+    }
+
 internal suspend fun executeWakeFanout(
     blocked: Boolean,
     readSessions: suspend () -> GetAllSessionsResult,
-    enqueue: (PlannedNotificationFetch) -> Unit
+    enqueue: (PlannedNotificationFetch) -> Unit,
+    runAttemptCount: Int = 0,
 ): ListenableWorker.Result {
     if (blocked) return ListenableWorker.Result.success()
     return when (val plan = FcmNotificationFetchPlanner(readSessions).planWakeSignal()) {
@@ -91,8 +110,13 @@ internal suspend fun executeWakeFanout(
             ListenableWorker.Result.success()
         }
         WakeSignalPlan.Retry -> {
-            appLogger.w("$TAG: sessions unavailable, retrying")
-            ListenableWorker.Result.retry()
+            val result = wakeFanoutRetryResult(runAttemptCount)
+            if (runAttemptCount >= MAX_WAKE_FANOUT_RUN_ATTEMPT) {
+                appLogger.w("$TAG: sessions unavailable, giving up")
+            } else {
+                appLogger.w("$TAG: sessions unavailable, retrying")
+            }
+            result
         }
     }
 }

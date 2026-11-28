@@ -56,7 +56,9 @@ internal fun enqueuePlannedNotificationFetch(context: Context, plan: PlannedNoti
 /**
  * [androidx.work.ListenableWorker.Result.retry] uses this request's backoff.
  * A database error while reading sessions waits at least [WorkRequest.MIN_BACKOFF_MILLIS]
- * and then grows exponentially.
+ * and then grows exponentially, until [wakeFanoutRetryResult] returns failure.
+ * [androidx.work.ExistingWorkPolicy.REPLACE] on this unique name drops an unfinished
+ * fan-out so the next wake is not blocked behind it.
  */
 internal fun enqueueWakeFanout(context: Context, plan: PlannedWakeFanout) {
     val request = OneTimeWorkRequestBuilder<FcmWakeFanoutWorker>()

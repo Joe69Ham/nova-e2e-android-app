@@ -102,7 +102,7 @@ class FcmNotificationFetchPlannerTest {
         assertEquals(0, sessionReads)
         assertEquals(FcmNotificationFetchPlanner.FANOUT_WORK_NAME, fanout.uniqueWorkName)
         assertEquals("fcm-wake-fanout", fanout.uniqueWorkName)
-        assertEquals(ExistingWorkPolicy.APPEND_OR_REPLACE, fanout.existingWorkPolicy)
+        assertEquals(ExistingWorkPolicy.REPLACE, fanout.existingWorkPolicy)
     }
 
     @Test

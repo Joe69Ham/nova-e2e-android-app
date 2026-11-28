@@ -45,16 +45,21 @@ internal class FcmNotificationFetchPlanner(
     /**
      * One unique fan-out job. The FCM callback only enqueues this and returns.
      *
-     * [ExistingWorkPolicy.APPEND_OR_REPLACE] keeps a second wake that arrives while this
-     * fan-out is still unfinished: the new run is chained after the current one. Unlike
-     * [ExistingWorkPolicy.APPEND], that chained run still starts when the earlier one
-     * retries or fails, which is what a database error does. [ExistingWorkPolicy.REPLACE]
-     * would cancel a fan-out that is already reading sessions. [ExistingWorkPolicy.KEEP]
-     * would drop the second wake.
+     * [ExistingWorkPolicy.REPLACE] because the fan-out is idempotent: it reads the valid
+     * sessions at run time and enqueues `message-sync-<userId>`. A second wake replaces
+     * an unfinished fan-out instead of waiting behind it.
+     *
+     * [ExistingWorkPolicy.APPEND_OR_REPLACE] does not do that on work-runtime 2.12.0.
+     * An unfinished leaf (RUNNING or backoff) becomes a prerequisite, so the new run
+     * stays BLOCKED until that leaf SUCCEEDED. The policy replaces the chain only when
+     * the previous work is FAILED or CANCELLED. [androidx.work.ListenableWorker.Result.retry]
+     * never reaches those states. From API 31 a retry after attempt 0 is also no longer
+     * expedited, so a database error would hold back every later wake.
+     * [ExistingWorkPolicy.KEEP] would drop the second wake.
      */
     fun planWakeFanout(): PlannedWakeFanout = PlannedWakeFanout(
         uniqueWorkName = FANOUT_WORK_NAME,
-        existingWorkPolicy = ExistingWorkPolicy.APPEND_OR_REPLACE
+        existingWorkPolicy = ExistingWorkPolicy.REPLACE
     )
 
     suspend fun planWakeSignal(): WakeSignalPlan = when (val result = allSessions()) {

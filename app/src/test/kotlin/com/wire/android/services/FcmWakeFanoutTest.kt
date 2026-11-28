@@ -18,7 +18,9 @@
 package com.wire.android.services
 
 import androidx.work.ListenableWorker
+import com.wire.android.workmanager.worker.MAX_WAKE_FANOUT_RUN_ATTEMPT
 import com.wire.android.workmanager.worker.executeWakeFanout
+import com.wire.android.workmanager.worker.wakeFanoutRetryResult
 import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.logic.data.auth.AccountInfo
 import com.wire.kalium.logic.data.logout.LogoutReason
@@ -83,6 +85,58 @@ class FcmWakeFanoutTest {
 
         assertEquals(ListenableWorker.Result.retry(), result)
         assertEquals(0, enqueued)
+    }
+
+    @Test
+    fun `given a database failure when the attempt reaches the cap then it fails without a job`() = runTest {
+        var enqueued = 0
+
+        val result = executeWakeFanout(
+            blocked = false,
+            readSessions = {
+                GetAllSessionsResult.Failure.Generic(StorageFailure.Generic(IllegalStateException("db")))
+            },
+            enqueue = { enqueued++ },
+            runAttemptCount = MAX_WAKE_FANOUT_RUN_ATTEMPT,
+        )
+
+        assertEquals(ListenableWorker.Result.failure(), result)
+        assertEquals(0, enqueued)
+    }
+
+    @Test
+    fun `given a database failure when the attempt is still below the cap then it retries`() = runTest {
+        val belowCap = executeWakeFanout(
+            blocked = false,
+            readSessions = {
+                GetAllSessionsResult.Failure.Generic(StorageFailure.Generic(IllegalStateException("db")))
+            },
+            enqueue = { error("must not enqueue") },
+            runAttemptCount = MAX_WAKE_FANOUT_RUN_ATTEMPT - 1,
+        )
+
+        assertEquals(ListenableWorker.Result.retry(), belowCap)
+        assertEquals(ListenableWorker.Result.retry(), wakeFanoutRetryResult(0))
+        assertEquals(ListenableWorker.Result.retry(), wakeFanoutRetryResult(MAX_WAKE_FANOUT_RUN_ATTEMPT - 1))
+        assertEquals(ListenableWorker.Result.failure(), wakeFanoutRetryResult(MAX_WAKE_FANOUT_RUN_ATTEMPT))
+        assertEquals(ListenableWorker.Result.failure(), wakeFanoutRetryResult(MAX_WAKE_FANOUT_RUN_ATTEMPT + 1))
+    }
+
+    @Test
+    fun `given valid sessions when the attempt is already at the cap then it still succeeds`() = runTest {
+        val enqueued = mutableListOf<PlannedNotificationFetch>()
+
+        val result = executeWakeFanout(
+            blocked = false,
+            readSessions = {
+                GetAllSessionsResult.Success(listOf(AccountInfo.Valid(UserId(USER_A, "wire.com"))))
+            },
+            enqueue = { enqueued += it },
+            runAttemptCount = MAX_WAKE_FANOUT_RUN_ATTEMPT,
+        )
+
+        assertEquals(ListenableWorker.Result.success(), result)
+        assertEquals(listOf(USER_A), enqueued.map { it.userId })
     }
 
     @Test
