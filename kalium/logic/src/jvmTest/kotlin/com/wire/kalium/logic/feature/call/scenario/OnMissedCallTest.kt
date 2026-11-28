@@ -19,7 +19,9 @@ package com.wire.kalium.logic.feature.call.scenario
 
 import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.logic.data.call.CallRepository
+import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
+import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.framework.TestConversation
 import com.wire.kalium.logic.framework.TestUser
 import dev.mokkery.MockMode
@@ -92,6 +94,52 @@ class OnMissedCallTest {
         }
         verifySuspend(VerifyMode.not) {
             arrangement.callRepository.hasPersistedMissedCall(any(), any(), any())
+            arrangement.callRepository.persistMissedCall(any(), any(), any())
+        }
+    }
+
+    @Test
+    fun givenUnqualifiedIds_whenMissedHandlerRuns_thenPersistWithTheSelfDomain() = testScope.runTest {
+        val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
+        val conversationId = ConversationId("bare-conversation", TestUser.SELF.id.domain)
+        val callerId = UserId("bare-caller", TestUser.SELF.id.domain)
+
+        onMissedCall.onMissedCall(
+            conversationId = "bare-conversation",
+            messageTime = nativeMessageTime(),
+            userId = "bare-caller",
+            clientId = null,
+            isVideoCall = false,
+            arg = null,
+        )
+        advanceUntilIdle()
+
+        verify(VerifyMode.exactly(1)) {
+            arrangement.callRepository.notePendingMissedCall(conversationId, callerId, MISSED_AT)
+        }
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.persistMissedCall(conversationId, callerId, MISSED_AT)
+        }
+    }
+
+    @Test
+    fun givenUnqualifiedSelfId_whenMissedHandlerRuns_thenDoNotPersist() = testScope.runTest {
+        val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
+
+        onMissedCall.onMissedCall(
+            conversationId = "bare-conversation",
+            messageTime = nativeMessageTime(),
+            userId = TestUser.SELF.id.value,
+            clientId = null,
+            isVideoCall = false,
+            arg = null,
+        )
+        advanceUntilIdle()
+
+        verify(VerifyMode.not) {
+            arrangement.callRepository.notePendingMissedCall(any(), any(), any())
+        }
+        verifySuspend(VerifyMode.not) {
             arrangement.callRepository.persistMissedCall(any(), any(), any())
         }
     }

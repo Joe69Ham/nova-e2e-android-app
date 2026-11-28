@@ -902,6 +902,62 @@ class MessageDAOTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun givenMissedCall_whenCheckingConversationCallerTimeAndType_thenOnlyTheExactRowMatches() = runTest {
+        insertInitialData()
+        val at = Instant.fromEpochSeconds(1_700_000_000)
+        val missed = newSystemMessageEntity(
+            id = "missed",
+            content = MessageEntityContent.MissedCall,
+            conversationId = conversationEntity1.id,
+            senderUserId = userEntity1.id,
+            date = at,
+            status = MessageEntity.Status.SENT,
+        )
+        messageDAO.insertOrIgnoreMessages(listOf(missed))
+
+        assertTrue(
+            messageDAO.hasMessageFromSenderAtTime(
+                conversationEntity1.id,
+                userEntity1.id,
+                at,
+                MessageEntity.ContentType.MISSED_CALL,
+            )
+        )
+        assertFalse(
+            messageDAO.hasMessageFromSenderAtTime(
+                conversationEntity2.id,
+                userEntity1.id,
+                at,
+                MessageEntity.ContentType.MISSED_CALL,
+            )
+        )
+        assertFalse(
+            messageDAO.hasMessageFromSenderAtTime(
+                conversationEntity1.id,
+                userEntity2.id,
+                at,
+                MessageEntity.ContentType.MISSED_CALL,
+            )
+        )
+        assertFalse(
+            messageDAO.hasMessageFromSenderAtTime(
+                conversationEntity1.id,
+                userEntity1.id,
+                Instant.fromEpochSeconds(1_700_000_100),
+                MessageEntity.ContentType.MISSED_CALL,
+            )
+        )
+        assertFalse(
+            messageDAO.hasMessageFromSenderAtTime(
+                conversationEntity1.id,
+                userEntity1.id,
+                at,
+                MessageEntity.ContentType.TEXT,
+            )
+        )
+    }
+
+    @Test
     fun givenMessagesArrivedBeforeUserSawTheConversation_whenGettingUnreadMessageCount_thenReturnZeroUnreadCount() = runTest {
         // given
         val conversationId = QualifiedIDEntity("1", "someDomain")
