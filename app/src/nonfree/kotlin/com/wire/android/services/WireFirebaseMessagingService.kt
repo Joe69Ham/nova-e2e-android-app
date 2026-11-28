@@ -86,7 +86,8 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
         )
         // Nova E2E: inhaltsloses Wecksignal (v=1, kein user) reiht nur den Fan-out-Worker ein.
         // Der liest die Sitzungen und reiht je gültiger Sitzung denselben Abruf ein.
-        // enqueueUniqueWork kehrt zurück, sobald der Job gespeichert ist; er wartet nicht auf den Lauf.
+        // enqueueUniqueWork speichert asynchron und kehrt sofort zurück.
+        // Es wartet weder auf das Speichern noch auf den Lauf.
         // Das alte Format (data["user"] gesetzt) bleibt der bisherige einzelne Job.
         if (notificationFetchPlanner.isContentlessWakeSignal(message.data)) {
             val fanout = notificationFetchPlanner.planWakeFanout()
