@@ -79,13 +79,13 @@ internal class FcmNotificationFetchPlanner(
      * KEEP stays for the legacy payload and for the per-user job the fan-out enqueues.
      *
      * A second `message-sync-<userId>` is dropped while that unique work is unfinished.
-     * `WireNotificationManager.fetchAndShowNotificationsOnce` joins an in-flight sync for
-     * the same user instead of starting another one. It cancels the one-shot observers
-     * only in `finally`, after `syncTemporarily` returns. Until then the observers are
-     * still up, so the open sync receives the events. The gap after they are cancelled
-     * and before WorkManager marks the work finished is only that `finally`; a worker
-     * started there would still join the same execution. APPEND_OR_REPLACE would change
-     * this coalescing for the legacy payload, which uses the same unique name.
+     * [com.wire.android.util.lifecycle.SyncLifecycleManager.syncTemporarily] releases the
+     * sync request when its `syncExecutor.request` block ends, after
+     * `delay(stayAliveExtraDuration)` (see `SyncLifecycleManager`, the request block).
+     * That is earlier than WorkManager marking the worker finished. The gap is
+     * milliseconds, not "the observers are still joined to the same run".
+     * KEEP still stays: the legacy payload uses the same unique name, so another
+     * policy would change that path too.
      */
     private fun planned(userId: String) = PlannedNotificationFetch(
         uniqueWorkName = NotificationFetchWorker.WORK_NAME_PREFIX_PER_USER + userId,
