@@ -195,6 +195,13 @@ class CallService : Service() {
 
             @Serializable
             data class AnswerCall(val userId: UserId, val conversationId: ConversationId) : Start
+
+            /**
+             * The app answers this call itself (incoming call screen). The service only goes to foreground with the
+             * microphone type before the media starts and keeps running while the call is still being answered.
+             */
+            @Serializable
+            data class Answering(val userId: UserId, val conversationId: ConversationId) : Start
         }
 
         @Serializable

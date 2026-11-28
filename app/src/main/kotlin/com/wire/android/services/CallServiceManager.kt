@@ -146,19 +146,21 @@ class CallServiceManager @Inject constructor(
      * Observes the call that is currently being answered, if any. If the action is of type AnswerCall, it checks if a valid session exists
      * for the userId and returns the call data if it does, otherwise returns an empty list.
      */
-    private suspend fun observeCallCurrentlyBeingAnswered(action: Action.Start) =
-        if (action is Action.Start.AnswerCall) {
-            getValidSessionIfExists(action.userId).fold({
-                flowOf(emptyList())
-            }, { userSessionScope ->
-                val userName = userSessionScope.getUserName()
-                userSessionScope.calls.getIncomingCalls()
-                    .map { it.filter { it.conversationId == action.conversationId } }
-                    .mapToCallNotificationData(action.userId, userName)
-            })
-        } else {
-            flowOf(emptyList())
+    private suspend fun observeCallCurrentlyBeingAnswered(action: Action.Start): Flow<List<CallNotificationData>> {
+        val (userId, conversationId) = when (action) {
+            is Action.Start.AnswerCall -> action.userId to action.conversationId
+            is Action.Start.Answering -> action.userId to action.conversationId
+            Action.Start.Default -> return flowOf(emptyList())
         }
+        return getValidSessionIfExists(userId).fold({
+            flowOf(emptyList())
+        }, { userSessionScope ->
+            val userName = userSessionScope.getUserName()
+            userSessionScope.calls.getIncomingCalls()
+                .map { it.filter { it.conversationId == conversationId } }
+                .mapToCallNotificationData(userId, userName)
+        })
+    }
 
     /** Maps a flow of lists of calls to a flow of lists of CallNotificationData with userId and userName. */
     private fun Flow<List<Call>>.mapToCallNotificationData(userId: UserId, userName: String) = this.map { listOfCalls ->

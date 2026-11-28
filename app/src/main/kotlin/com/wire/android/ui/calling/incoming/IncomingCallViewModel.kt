@@ -25,6 +25,7 @@ import androidx.lifecycle.viewModelScope
 import com.wire.android.di.CurrentAccount
 import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.notification.CallNotificationManager
+import com.wire.android.services.ServicesManager
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 import com.wire.android.ui.common.ActionsViewModel
 import com.wire.kalium.logic.data.call.CallStatus
@@ -59,6 +60,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val muteCall: MuteCallUseCase,
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
+    private val servicesManager: ServicesManager,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -148,6 +150,9 @@ class IncomingCallViewModel @AssistedInject constructor(
                 dismissJoinCallAnywayDialog()
                 observeIncomingCallJob.cancel()
 
+                // Foreground service with the microphone type must run before the media starts, otherwise
+                // Android silences the microphone when the user leaves the app during the first seconds.
+                servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
                 acceptCall(conversationId = conversationId)
                 incomingCallState = incomingCallState.copy(

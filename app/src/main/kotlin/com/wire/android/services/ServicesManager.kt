@@ -113,6 +113,19 @@ class ServicesManager @Inject constructor(
         startService(CallService.newIntent(context, CallService.Action.Start.AnswerCall(userId, conversationId)))
     }
 
+    /**
+     * The incoming call screen answers the call itself. Start [CallService] (phoneCall|microphone) before that, so the
+     * microphone stays live when the user leaves the app while the media starts. Same service and notification as
+     * every other call path; it does not answer the call.
+     */
+    fun startCallServiceForAnswering(userId: UserId, conversationId: ConversationId) {
+        appLogger.i(
+            "$TAG: start CallService before answering call for user ${userId.toLogString()}" +
+                    " and conversation ${conversationId.toLogString()}"
+        )
+        startService(CallService.newIntent(context, CallService.Action.Start.Answering(userId, conversationId)))
+    }
+
     fun stopCallService() {
         appLogger.i("$TAG: stop CallService event")
         scope.launch {

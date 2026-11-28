@@ -22,6 +22,7 @@ import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.CallNotificationManager
+import com.wire.android.services.ServicesManager
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
@@ -80,6 +81,9 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var callNotificationManager: CallNotificationManager
 
+        @MockK
+        lateinit var servicesManager: ServicesManager
+
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
 
@@ -109,6 +113,7 @@ class IncomingCallViewModelTest {
             endCall = endCall,
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
+            servicesManager = servicesManager,
         )
     }
 
@@ -140,6 +145,7 @@ class IncomingCallViewModelTest {
         advanceUntilIdle()
 
         coVerifyOrder {
+            arrangement.servicesManager.startCallServiceForAnswering(TestUser.SELF_USER_ID, dummyConversationId)
             arrangement.callNotificationManager.markIncomingCallAnswered(TestUser.SELF_USER_ID, dummyConversationId)
             arrangement.acceptCall(conversationId = dummyConversationId)
         }
@@ -266,6 +272,7 @@ class IncomingCallViewModelTest {
         verify(exactly = 1) {
             arrangement.callNotificationManager.markIncomingCallAnswered(TestUser.SELF_USER_ID, dummyConversationId)
         }
+        verify(exactly = 1) { arrangement.servicesManager.startCallServiceForAnswering(TestUser.SELF_USER_ID, dummyConversationId) }
     }
 
     @Test

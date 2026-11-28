@@ -276,6 +276,46 @@ class CallServiceManagerTest {
     }
 
     @Test
+    fun `given action answering & incoming call, when handling, then emit call data without answering again`() = runTest {
+        val incomingCall = call.copy(status = CallStatus.INCOMING)
+        val (arrangement, callServiceManager) = Arrangement()
+            .withCurrentSession(flowOf(CurrentSessionResult.Success(AccountInfo.Valid(selfUser.id))))
+            .withSpecificUserSession(selfUser = selfUser, incoming = flowOf(listOf(incomingCall)))
+            .arrange()
+        callServiceManager.handleAction(CallService.Action.Start.Answering(selfUser.id, conversationId))
+        callServiceManager.handleActionsFlow().test {
+            assertIsUpdate(awaitItem()).also {
+                assertEquals(CallNotificationData(selfUser.id, incomingCall, selfUser.name()), it)
+            }
+        }
+        coVerify(exactly = 0) { arrangement.answerCallForUser(selfUser.id)(any()) }
+        verify(exactly = 0) { arrangement.callNotificationManager.markIncomingCallAnswered(any(), any()) }
+    }
+
+    @Test
+    fun `given action answering, when call goes from incoming to answered, then keep emitting call data`() = runTest {
+        val incomingCall = call.copy(status = CallStatus.INCOMING)
+        val answeredCall = call.copy(status = CallStatus.ANSWERED)
+        val incomingCallsFlow = MutableStateFlow(listOf(incomingCall))
+        val establishedCallsFlow = MutableStateFlow(emptyList<Call>())
+        val (_, callServiceManager) = Arrangement()
+            .withCurrentSession(flowOf(CurrentSessionResult.Success(AccountInfo.Valid(selfUser.id))))
+            .withSpecificUserSession(selfUser = selfUser, incoming = incomingCallsFlow, established = establishedCallsFlow)
+            .arrange()
+        callServiceManager.handleAction(CallService.Action.Start.Answering(selfUser.id, conversationId))
+        callServiceManager.handleActionsFlow().test {
+            assertIsUpdate(awaitItem()).also {
+                assertEquals(CallNotificationData(selfUser.id, incomingCall, selfUser.name()), it)
+            }
+            establishedCallsFlow.emit(listOf(answeredCall))
+            incomingCallsFlow.emit(emptyList())
+            assertIsUpdate(awaitItem()).also {
+                assertEquals(CallNotificationData(selfUser.id, answeredCall, selfUser.name()), it)
+            }
+        }
+    }
+
+    @Test
     fun `given action answer & incoming call, when handling & call becomes established, then emit changed call data`() = runTest {
         val incomingCall = call.copy(status = CallStatus.INCOMING)
         val establishedCall = call.copy(status = CallStatus.ESTABLISHED)
