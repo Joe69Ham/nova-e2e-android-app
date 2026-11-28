@@ -63,6 +63,7 @@ import com.wire.kalium.logic.data.id.toDao
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.PersistMessageUseCase
+import com.wire.kalium.logic.data.notification.NotificationEventsManager
 import com.wire.kalium.logic.data.message.PendingSubconversationProposals
 import com.wire.kalium.logic.data.team.TeamRepository
 import com.wire.kalium.logic.data.user.UserId
@@ -222,6 +223,7 @@ internal class CallDataSource(
     private val federatedIdMapper: FederatedIdMapper,
     kaliumDispatchers: KaliumDispatcher = KaliumDispatcherImpl,
     initialCallMetadataProfile: CallMetadataProfile = CallMetadataProfile(), // For testing purposes
+    private val notificationEventsManager: NotificationEventsManager,
     private val missedCallsHandledElsewhere: MissedCallsHandledElsewhere = MissedCallsHandledElsewhere(),
 ) : CallRepository {
 
@@ -520,21 +522,10 @@ internal class CallDataSource(
             return@withLock
         }
         callingLogger.i("[CallRepository] -> Persisting missed call reported by AVS")
-        val messageId = Uuid.random().toString()
-        persistMessage(
-            Message.System(
-                id = messageId,
-                content = MessageContent.MissedCall,
-                conversationId = conversationId,
-                date = messageTime,
-                senderUserId = callerId,
-                status = Message.Status.Sent,
-                visibility = Message.Visibility.VISIBLE,
-                expirationData = null,
-            )
-        ).onSuccess {
-            if (missedCallsHandledElsewhere.onPersisted(key, messageId)) {
-                deleteMissedCallHandledElsewhere(conversationId, messageId)
+        val message = missedCallMessage(Uuid.random().toString(), conversationId, callerId, messageTime)
+        persistMessage(message).onSuccess {
+            if (missedCallsHandledElsewhere.onPersisted(key, message.id)) {
+                scope.launch { removeMissedCallHandledElsewhere(message) }
             }
         }
         Unit
@@ -545,21 +536,51 @@ internal class CallDataSource(
     }
 
     override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
-        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { messageId ->
-            scope.launch { deleteMissedCallHandledElsewhere(conversationId, messageId) }
+        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { stored ->
+            val message = missedCallMessage(
+                id = stored.messageId,
+                conversationId = stored.key.conversationId,
+                callerId = stored.key.callerId,
+                messageTime = Instant.fromEpochSeconds(stored.key.setupEpochSeconds),
+            )
+            scope.launch { removeMissedCallHandledElsewhere(message) }
         }
     }
 
-    /** Deletes only the one MISSED_CALL message this process stored for that call, identified by its id. */
+    private fun missedCallMessage(id: String, conversationId: ConversationId, callerId: UserId, messageTime: Instant) =
+        Message.System(
+            id = id,
+            content = MessageContent.MissedCall,
+            conversationId = conversationId,
+            date = messageTime,
+            senderUserId = callerId,
+            status = Message.Status.Sent,
+            visibility = Message.Visibility.VISIBLE,
+            expirationData = null,
+        )
+
+    /**
+     * Deletes only the one MISSED_CALL message this process stored for that call, identified by its id, and
+     * withdraws its notification like a received deletion does. Always runs in the repository scope, never in
+     * the event batch or under a lock; failures are logged and ignored.
+     */
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun deleteMissedCallHandledElsewhere(conversationId: ConversationId, messageId: String) {
+    private suspend fun removeMissedCallHandledElsewhere(message: Message.System) {
         try {
-            messageDAO.deleteMessage(messageId, conversationId.toDao())
+            messageDAO.deleteMessage(message.id, message.conversationId.toDao())
             callingLogger.i("[CallRepository] -> Removed missed call answered or rejected on another own client")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             callingLogger.w("[CallRepository] -> Could not remove missed call handled elsewhere: ${e.message}")
+            return
+        }
+        try {
+            notificationEventsManager.scheduleDeleteMessageNotification(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            callingLogger.w("[CallRepository] -> Could not withdraw the missed call notification: ${e.message}")
         }
     }
 

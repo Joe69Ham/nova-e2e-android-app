@@ -51,6 +51,9 @@ internal class MissedCallsHandledElsewhere(
         val setupEpochSeconds: Long,
     )
 
+    /** A missed call this process stored, and the id of its message. */
+    data class StoredMissedCall(val key: CallKey, val messageId: String)
+
     private sealed interface Status {
         data object Handled : Status
         data object Persisting : Status
@@ -77,17 +80,17 @@ internal class MissedCallsHandledElsewhere(
 
     /**
      * Another own client answered or rejected a call in [conversationId] at [time].
-     * Returns the id of a missed-call message this tracker already persisted for exactly that call,
-     * which the caller should delete; null otherwise.
+     * Returns the missed call this process already stored for exactly that call, which the caller should
+     * delete; null otherwise.
      */
-    fun onHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant): String? = mutate { current ->
+    fun onHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant): StoredMissedCall? = mutate { current ->
         val setup = current.setups
             .filter { it.key.conversationId == conversationId && it.time <= time && time - it.time <= answerWindow }
             .maxByOrNull { it.time }
             ?: return@mutate current to null
         val previous = current.statuses[setup.key]
         val next = current.copy(statuses = current.statuses.withStatus(setup.key, Status.Handled))
-        next to (previous as? Status.Persisted)?.messageId
+        next to (previous as? Status.Persisted)?.let { StoredMissedCall(setup.key, it.messageId) }
     }
 
     /** False when that call was handled on another own client, so it must not be stored as missed. */

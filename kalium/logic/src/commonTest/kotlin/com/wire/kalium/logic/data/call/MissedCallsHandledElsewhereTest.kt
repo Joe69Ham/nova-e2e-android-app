@@ -48,7 +48,10 @@ class MissedCallsHandledElsewhereTest {
         assertTrue(tracker.tryClaimForPersisting(KEY))
         assertFalse(tracker.onPersisted(KEY, MESSAGE_ID))
 
-        assertEquals(MESSAGE_ID, tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds))
+        assertEquals(
+            MissedCallsHandledElsewhere.StoredMissedCall(KEY, MESSAGE_ID),
+            tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds)
+        )
         // A second REJECT copy (the other self conversation) must not delete anything again.
         assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 8.seconds))
     }

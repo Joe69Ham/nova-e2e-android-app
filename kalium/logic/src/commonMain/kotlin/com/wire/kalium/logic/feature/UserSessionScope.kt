@@ -1282,7 +1282,8 @@ public class UserSessionScope internal constructor(
             messageDAO = userStorage.database.messageDAO,
             callMapper = callMapper,
             federatedIdMapper = federatedIdMapper,
-            transactionProvider = cryptoTransactionProvider
+            transactionProvider = cryptoTransactionProvider,
+            notificationEventsManager = notificationEventsManager,
         )
     }
 
