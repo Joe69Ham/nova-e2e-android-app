@@ -28,28 +28,24 @@ import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.user.UserId
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
  * AVS calls this on the calling thread when a 1:1 SETUP is older than the setup timeout.
  * It does not ring. The missed call is stored locally; the existing message pipeline notifies.
  *
- * AVS reports this while the event batch is still being processed, so an answer or reject from another
- * own client for the same call may follow a moment later. Storing waits [graceDelay] so that common case
- * is decided before anything is stored or notified; a later answer removes exactly this one message
- * (see [CallRepository.noteCallHandledOnAnotherSelfClient]). The delay is short so a process that is
- * stopped soon after waking up still stores a real missed call.
+ * Stored right away: AVS does not report the call again and the event is already acknowledged, so any
+ * delay could lose a real missed call if the process or session ends. When another own client answered
+ * or rejected the call, that is known before (nothing is stored) or arrives later in the same backlog;
+ * then exactly this one message is removed (see [CallRepository.noteCallHandledOnAnotherSelfClient]).
+ * Notifications are only shown once sync is live, after that backlog.
  */
 internal class OnMissedCall(
     private val callRepository: CallRepository,
     private val scope: CoroutineScope,
     private val qualifiedIdMapper: QualifiedIdMapper,
     private val selfUserId: UserId,
-    private val graceDelay: Duration = GRACE_DELAY,
 ) : MissedCallHandler {
     override fun onMissedCall(
         conversationId: String,
@@ -68,12 +64,7 @@ internal class OnMissedCall(
         // JNA builds this argument with IntegerType.setValue. The Kotlin value property stays 0.
         val missedAt = Instant.fromEpochSeconds(messageTime.toLong())
         scope.launch {
-            delay(graceDelay)
             callRepository.persistMissedCall(qualifiedConversationId, callerId, missedAt)
         }
-    }
-
-    internal companion object {
-        val GRACE_DELAY: Duration = 3.seconds
     }
 }

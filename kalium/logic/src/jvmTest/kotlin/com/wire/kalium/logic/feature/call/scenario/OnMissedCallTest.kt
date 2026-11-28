@@ -31,12 +31,10 @@ import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import org.junit.Test
 
@@ -71,7 +69,7 @@ class OnMissedCallTest {
     }
 
     @Test
-    fun givenLateIncomingCall_whenMissedHandlerRuns_thenWaitTheGraceDelayBeforePersisting() = testScope.runTest {
+    fun givenLateIncomingCall_whenMissedHandlerRuns_thenPersistWithoutAnyDelay() = testScope.runTest {
         val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
 
         onMissedCall.onMissedCall(
@@ -82,14 +80,7 @@ class OnMissedCallTest {
             isVideoCall = false,
             arg = null,
         )
-        advanceTimeBy(OnMissedCall.GRACE_DELAY - 1.milliseconds)
-        runCurrent()
-
-        verifySuspend(VerifyMode.not) {
-            arrangement.callRepository.persistMissedCall(any(), any(), any())
-        }
-
-        advanceTimeBy(2.milliseconds)
+        // No virtual time passes: a process that ends right after this must already have stored it.
         runCurrent()
 
         verifySuspend(VerifyMode.exactly(1)) {
