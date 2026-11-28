@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,10 +24,12 @@ import com.sun.jna.Pointer
 import com.wire.kalium.calling.types.Uint32_t
 
 fun interface MissedCallHandler : Callback {
+    /** AVS order is convid, msg_time, userid, clientid, video, arg. clientid keeps video aligned. */
     fun onMissedCall(
         conversationId: String,
         messageTime: Uint32_t,
         userId: String,
+        clientId: String?,
         isVideoCall: Boolean,
         arg: Pointer?
     )

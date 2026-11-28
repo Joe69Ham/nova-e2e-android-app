@@ -45,6 +45,7 @@ internal class OnMissedCall(
         conversationId: String,
         messageTime: Uint32_t,
         userId: String,
+        clientId: String?,
         isVideoCall: Boolean,
         arg: Pointer?
     ) {

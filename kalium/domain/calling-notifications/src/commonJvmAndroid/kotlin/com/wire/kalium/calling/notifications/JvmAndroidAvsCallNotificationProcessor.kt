@@ -88,7 +88,7 @@ internal fun AvsCallNotificationCallbacks.incomingCallHandler(): IncomingCallHan
     }
 
 internal fun AvsCallNotificationCallbacks.missedCallHandler(): MissedCallHandler =
-    MissedCallHandler { conversationId, messageTime, userId, isVideoCall, _ ->
+    MissedCallHandler { conversationId, messageTime, userId, _, isVideoCall, _ ->
         onMissedCall(
             AvsMissedCallNotification(
                 conversationId = conversationId,
@@ -233,10 +233,12 @@ internal fun interface IncomingCallHandler : Callback {
 }
 
 internal fun interface MissedCallHandler : Callback {
+    /** AVS order is convid, msg_time, userid, clientid, video, arg. clientid keeps video aligned. */
     fun onMissedCall(
         conversationId: String,
         messageTime: UInt32,
         userId: String,
+        clientId: String?,
         isVideoCall: Boolean,
         arg: Pointer?
     )

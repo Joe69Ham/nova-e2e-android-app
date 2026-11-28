@@ -51,6 +51,7 @@ class OnMissedCallTest {
             conversationId = TestConversation.ID.toString(),
             messageTime = messageTime,
             userId = TestUser.OTHER_USER_ID.toString(),
+            clientId = "caller-client",
             isVideoCall = false,
             arg = null,
         )
@@ -80,6 +81,7 @@ class OnMissedCallTest {
             conversationId = TestConversation.ID.toString(),
             messageTime = nativeMessageTime(),
             userId = TestUser.SELF.id.toString(),
+            clientId = "caller-client",
             isVideoCall = true,
             arg = null,
         )
