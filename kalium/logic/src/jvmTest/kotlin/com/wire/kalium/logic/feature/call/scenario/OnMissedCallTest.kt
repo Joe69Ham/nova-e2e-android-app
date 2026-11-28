@@ -23,8 +23,6 @@ import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.framework.TestConversation
 import com.wire.kalium.logic.framework.TestUser
 import dev.mokkery.MockMode
-import dev.mokkery.answering.returns
-import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
 import dev.mokkery.verify.VerifyMode
@@ -43,7 +41,7 @@ class OnMissedCallTest {
 
     @Test
     fun givenLateIncomingCall_whenMissedHandlerRuns_thenPersistMissedCallWithCallerAndTime() = testScope.runTest {
-        val (arrangement, onMissedCall) = Arrangement(testScope).withMissedCallAlreadyStored(false).arrange()
+        val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
         val messageTime = nativeMessageTime()
         assertEquals(0L, messageTime.value)
         assertEquals(EPOCH_SECONDS, messageTime.toLong())
@@ -85,31 +83,6 @@ class OnMissedCallTest {
         }
     }
 
-    @Test
-    fun givenMissedCallAlreadyStored_whenMissedHandlerRuns_thenDoNotPersistAgain() = testScope.runTest {
-        val (arrangement, onMissedCall) = Arrangement(testScope).withMissedCallAlreadyStored(true).arrange()
-
-        onMissedCall.onMissedCall(
-            conversationId = TestConversation.ID.toString(),
-            messageTime = nativeMessageTime(),
-            userId = TestUser.OTHER_USER_ID.toString(),
-            isVideoCall = false,
-            arg = null,
-        )
-        advanceUntilIdle()
-
-        verifySuspend(VerifyMode.exactly(1)) {
-            arrangement.callRepository.hasPersistedMissedCall(
-                TestConversation.ID,
-                TestUser.OTHER_USER_ID,
-                MISSED_AT,
-            )
-        }
-        verifySuspend(VerifyMode.not) {
-            arrangement.callRepository.persistMissedCall(any(), any(), any())
-        }
-    }
-
     private class Arrangement(val testScope: TestScope) {
         val callRepository: CallRepository = mock<CallRepository>(mode = MockMode.autoUnit)
         val qualifiedIdMapper = QualifiedIdMapper(TestUser.SELF.id)
@@ -120,12 +93,6 @@ class OnMissedCallTest {
             qualifiedIdMapper = qualifiedIdMapper,
             selfUserId = TestUser.SELF.id,
         )
-
-        fun withMissedCallAlreadyStored(stored: Boolean): Arrangement = apply {
-            everySuspend {
-                callRepository.hasPersistedMissedCall(any(), any(), any())
-            } returns stored
-        }
     }
 
     private companion object {

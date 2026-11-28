@@ -57,7 +57,6 @@ internal class OnMissedCall(
         // JNA builds this argument with IntegerType.setValue. The Kotlin value property stays 0.
         val missedAt = Instant.fromEpochSeconds(messageTime.toLong())
         scope.launch {
-            if (callRepository.hasPersistedMissedCall(qualifiedConversationId, callerId, missedAt)) return@launch
             callRepository.persistMissedCall(qualifiedConversationId, callerId, missedAt)
         }
     }
