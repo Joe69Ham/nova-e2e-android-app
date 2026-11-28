@@ -18,13 +18,22 @@
 package com.wire.android.services
 
 import android.app.NotificationManager
+import android.content.Context
+import io.mockk.mockk
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.util.concurrent.Executor
 
 class FcmHighPriorityStatsTest {
+
+    @AfterEach
+    fun resetStatsAccess() {
+        FcmHighPriorityStatsAccess.resetForTest()
+    }
 
     @Test
     fun `given high wake when a notification arrives inside the window then it counts as with notification`() {
@@ -263,8 +272,62 @@ class FcmHighPriorityStatsTest {
         assertSame(ElapsedRealtimeClock, FcmHighPriorityStatsAccess.clock)
     }
 
+    @Test
+    fun `given a synchronous executor when wake and hook are posted then the caller sees both counters`() {
+        val stats = installedStats()
+        val context = mockk<Context>()
+        var runs = 0
+        FcmHighPriorityStatsAccess.replaceForTest(
+            installed = stats,
+            worker = Executor { command ->
+                runs += 1
+                command.run()
+            }
+        )
+        FcmHighPriorityStatsAccess.visibilityReader = { _, channelId ->
+            assertEquals("pings", channelId)
+            FcmChannelVisibility(
+                notificationsEnabled = true,
+                channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            )
+        }
+
+        FcmHighPriorityStatsAccess.onWake(context, FcmOriginalPriority.HIGH)
+        recordFcmVisibleNotification(context, "pings")
+
+        assertEquals(2, runs)
+        assertEquals(1L, stats.snapshot().high)
+        assertEquals(1L, stats.snapshot().withNotification)
+    }
+
+    @Test
+    fun `given an executor that only queues when a wake is posted then the caller does not run it`() {
+        val stats = installedStats()
+        val context = mockk<Context>()
+        val queued = ArrayDeque<Runnable>()
+        FcmHighPriorityStatsAccess.replaceForTest(
+            installed = stats,
+            worker = Executor { command -> queued.addLast(command) }
+        )
+
+        FcmHighPriorityStatsAccess.onWake(context, FcmOriginalPriority.HIGH)
+
+        assertEquals(0L, stats.snapshot().high)
+        assertEquals(1, queued.size)
+        queued.removeFirst().run()
+        assertEquals(1L, stats.snapshot().high)
+    }
+
     private fun stats(clock: FakeClock, log: (String) -> Unit = {}) =
         FcmHighPriorityStats(clock = clock, store = MemoryStore(), log = log)
+
+    private fun installedStats(): FcmHighPriorityStats =
+        FcmHighPriorityStats(
+            clock = FakeClock(),
+            store = MemoryStore(),
+            bootCount = FcmBootCount { BOOT },
+            log = {},
+        )
 
     private class FakeClock(var now: Long = 0L) : FcmMonotonicClock {
         override fun now(): Long = now

@@ -25,6 +25,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import com.wire.android.appLogger
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /**
  * Zählt auf dem Gerät, wie viele FCM-Wecksignale mit Original-Priorität HIGH
@@ -318,39 +320,101 @@ internal fun notificationChannelImportance(context: Context, channelId: String):
     return manager.getNotificationChannel(channelId)?.importance
 }
 
-/** Legt die Statistik bei Bedarf an. Ein Fehler hier ändert die Benachrichtigung nicht. */
+internal data class FcmChannelVisibility(
+    val notificationsEnabled: Boolean,
+    val channelImportance: Int?,
+)
+
+internal fun readPlatformNotificationVisibility(context: Context, channelId: String): FcmChannelVisibility {
+    val appContext = context.applicationContext
+    return FcmChannelVisibility(
+        notificationsEnabled = NotificationManagerCompat.from(appContext).areNotificationsEnabled(),
+        channelImportance = notificationChannelImportance(appContext, channelId),
+    )
+}
+
+/**
+ * Stellt die Prüfung und das Zählen nur in die Warteschlange.
+ * Binder-Aufrufe und commit() laufen auf [FcmHighPriorityStatsAccess.executor].
+ * Ein Fehler ändert die Benachrichtigung nicht, und der Aufrufer wartet nicht.
+ */
 internal fun recordFcmVisibleNotification(context: Context, channelId: String) {
-    runCatching {
-        val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        val importance = notificationChannelImportance(context, channelId)
-        if (!countsAsVisibleNotification(enabled, importance)) return@runCatching
-        FcmHighPriorityStatsAccess.onVisibleNotification(context.applicationContext)
-    }.onFailure { error ->
-        appLogger.w(
-            "visible notification was not counted (${error.javaClass.simpleName})",
-            tag = FcmHighPriorityStats.LOG_TAG
-        )
+    FcmHighPriorityStatsAccess.post {
+        runCatching {
+            val visibility = FcmHighPriorityStatsAccess.visibilityReader(context, channelId)
+            val visible = countsAsVisibleNotification(
+                notificationsEnabled = visibility.notificationsEnabled,
+                channelImportance = visibility.channelImportance,
+            )
+            if (!visible) return@runCatching
+            FcmHighPriorityStatsAccess.recordVisible(context)
+        }.onFailure { error ->
+            appLogger.w(
+                "visible notification was not counted (${error.javaClass.simpleName})",
+                tag = FcmHighPriorityStats.LOG_TAG
+            )
+        }
     }
 }
 
 /**
- * Eine Instanz pro Prozess. [onVisibleNotification] legt sie mit dem
- * applicationContext an, auch wenn dieser Prozess das Wecksignal nicht
- * selbst empfangen hat. Offene Zeitpunkte kommen dann aus den Preferences.
+ * Eine Instanz pro Prozess. [recordVisible] legt sie mit dem applicationContext an,
+ * auch wenn dieser Prozess das Wecksignal nicht selbst empfangen hat.
+ * Offene Zeitpunkte kommen dann aus den Preferences.
+ *
+ * [onWake] und [recordFcmVisibleNotification] stellen nur Arbeit auf [executor].
+ * Der Aufrufer blockiert nicht. commit() und die Binder-Abfragen
+ * (Benachrichtigungen, Kanal, [Settings.Global.BOOT_COUNT]) laufen auf diesem Thread.
  */
 internal object FcmHighPriorityStatsAccess {
     internal val clock: FcmMonotonicClock = ElapsedRealtimeClock
+
+    private val statsThread: Executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "nova-fcm-stats").apply { isDaemon = true }
+    }
+
+    @Volatile
+    internal var executor: Executor = statsThread
+
+    @Volatile
+    internal var visibilityReader: (Context, String) -> FcmChannelVisibility =
+        ::readPlatformNotificationVisibility
 
     private val lock = Any()
 
     @Volatile
     private var stats: FcmHighPriorityStats? = null
 
+    internal fun post(block: () -> Unit) {
+        executor.execute { block() }
+    }
+
     fun onWake(context: Context, priority: FcmOriginalPriority) {
-        instance(context).onWakeSignal(priority)
+        post {
+            runCatching { instance(context).onWakeSignal(priority) }
+                .onFailure { error ->
+                    appLogger.w(
+                        "wake stats failed (${error.javaClass.simpleName})",
+                        tag = FcmHighPriorityStats.LOG_TAG
+                    )
+                }
+        }
     }
 
     fun onVisibleNotification(context: Context) {
+        post {
+            runCatching { recordVisible(context) }
+                .onFailure { error ->
+                    appLogger.w(
+                        "visible notification was not counted (${error.javaClass.simpleName})",
+                        tag = FcmHighPriorityStats.LOG_TAG
+                    )
+                }
+        }
+    }
+
+    /** Läuft auf dem Aufrufer. [post] und die Hooks rufen das auf dem Stats-Thread auf. */
+    internal fun recordVisible(context: Context) {
         instance(context).onVisibleNotification()
     }
 
@@ -364,5 +428,20 @@ internal object FcmHighPriorityStatsAccess {
                 bootCount = SettingsGlobalBootCount(appContext),
             ).also { stats = it }
         }
+    }
+
+    internal fun replaceForTest(installed: FcmHighPriorityStats?, worker: Executor) {
+        synchronized(lock) {
+            stats = installed
+            executor = worker
+        }
+    }
+
+    internal fun resetForTest() {
+        synchronized(lock) {
+            stats = null
+            executor = statsThread
+        }
+        visibilityReader = ::readPlatformNotificationVisibility
     }
 }
