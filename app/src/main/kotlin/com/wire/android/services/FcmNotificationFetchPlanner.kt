@@ -70,6 +70,18 @@ internal class FcmNotificationFetchPlanner(
         is GetAllSessionsResult.Failure.Generic -> WakeSignalPlan.Retry
     }
 
+    /**
+     * KEEP stays for the legacy payload and for the per-user job the fan-out enqueues.
+     *
+     * A second `message-sync-<userId>` is dropped while that unique work is unfinished.
+     * `WireNotificationManager.fetchAndShowNotificationsOnce` joins an in-flight sync for
+     * the same user instead of starting another one. It cancels the one-shot observers
+     * only in `finally`, after `syncTemporarily` returns. Until then the observers are
+     * still up, so the open sync receives the events. The gap after they are cancelled
+     * and before WorkManager marks the work finished is only that `finally`; a worker
+     * started there would still join the same execution. APPEND_OR_REPLACE would change
+     * this coalescing for the legacy payload, which uses the same unique name.
+     */
     private fun planned(userId: String) = PlannedNotificationFetch(
         uniqueWorkName = NotificationFetchWorker.WORK_NAME_PREFIX_PER_USER + userId,
         userId = userId,
