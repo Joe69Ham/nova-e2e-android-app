@@ -17,32 +17,41 @@
  */
 package com.wire.android.services
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import com.wire.android.appLogger
 
 /**
  * Zählt auf dem Gerät, wie viele FCM-Wecksignale mit Original-Priorität HIGH
  * innerhalb von [WINDOW_MS] keine sichtbare Benachrichtigung bekommen.
  *
- * Eine sichtbare Benachrichtigung schließt jedes HIGH-Wecksignal, dessen
- * Fenster noch offen ist, und jedes Signal höchstens einmal. Weitere
- * Benachrichtigungen ändern die Zähler dann nicht. Ohne Benachrichtigung
- * bis zum Fensterende zählt es als "ohne".
+ * Eine sichtbare Benachrichtigung schließt nur das älteste noch offene
+ * HIGH-Signal, und jedes Signal höchstens einmal. Weitere offene Signale
+ * bleiben offen. Ohne Benachrichtigung bis zum Fensterende zählt es als "ohne".
  *
  * Das Fenster misst [SystemClock.elapsedRealtime], nicht die Wanduhr.
- * Eine Änderung der Uhrzeit verschiebt es nicht.
+ * Eine Änderung der Uhrzeit verschiebt es nicht. Weil elapsedRealtime mit
+ * dem Boot neu beginnt, gilt ein gespeicherter Zeitpunkt nur zusammen mit
+ * [Settings.Global.BOOT_COUNT].
  *
- * Dauerhaft liegen nur vier Zahlen in den SharedPreferences: HIGH gesamt,
- * mit Benachrichtigung, ohne, NORMAL gesamt. Zeitpunkte offener Signale
- * bleiben nur im Speicher und fallen mit dem Fenster weg. Stirbt der Prozess
- * vorher, zählt das offene Signal beim nächsten Start als ohne. Nichts
- * verlässt das Gerät.
+ * Dauerhaft liegen die vier Zähler, die Boot-Kennung und höchstens [MAX_OPEN]
+ * offene Zeitpunkte in denselben SharedPreferences. Nur Zahlen, keine Kennung,
+ * kein Name, kein Inhalt. Nichts verlässt das Gerät.
+ *
+ * Es gibt keinen Timer. Abgelaufene Signale werden beim nächsten
+ * [onWakeSignal], [onVisibleNotification], [snapshot] oder der Logzeile
+ * zuerst als "ohne" verbucht. Ein Ablauf ohne solchen Folgeaufruf bleibt
+ * offen, bis eine dieser Stellen läuft.
  */
 internal class FcmHighPriorityStats(
     private val clock: FcmMonotonicClock,
     private val store: FcmHighPriorityStatsStore,
+    private val bootCount: FcmBootCount = FcmBootCount { 0 },
     private val windowMs: Long = WINDOW_MS,
     private val logEvery: Long = LOG_EVERY,
     private val log: (String) -> Unit = { line -> appLogger.i(line, tag = LOG_TAG) },
@@ -52,11 +61,35 @@ internal class FcmHighPriorityStats(
 
     init {
         val stored = store.read()
-        val unfinished = stored.high - stored.withNotification - stored.withoutNotification
-        counters = if (unfinished > 0L) {
-            stored.copy(withoutNotification = stored.withoutNotification + unfinished).also(store::write)
+        val now = clock.now()
+        val boot = bootCount.current()
+        val kept = ArrayDeque<Long>()
+        var dropped = 0L
+        if (stored.bootCount == boot) {
+            for (at in stored.openWakeElapsed) {
+                if (now - at <= windowMs) kept.addLast(at) else dropped++
+            }
         } else {
-            stored
+            dropped += stored.openWakeElapsed.size.toLong()
+        }
+        val unfinished = (
+            stored.counters.high - stored.counters.withNotification - stored.counters.withoutNotification
+            ).coerceAtLeast(0L)
+        val untracked = (unfinished - stored.openWakeElapsed.size.toLong()).coerceAtLeast(0L)
+        while (kept.size > MAX_OPEN) {
+            kept.removeFirst()
+            dropped++
+        }
+        pendingWakeAt.addAll(kept)
+        counters = stored.counters.copy(
+            withoutNotification = stored.counters.withoutNotification + dropped + untracked
+        )
+        if (
+            dropped + untracked > 0L ||
+            stored.bootCount != boot ||
+            stored.openWakeElapsed != pendingWakeAt.toList()
+        ) {
+            persist()
         }
     }
 
@@ -65,12 +98,13 @@ internal class FcmHighPriorityStats(
             val expired = dropExpired()
             when (priority) {
                 FcmOriginalPriority.HIGH -> {
+                    pendingWakeAt.addLast(clock.now())
+                    val overflow = trimToCap()
                     counters = counters.copy(
                         high = counters.high + 1,
-                        withoutNotification = counters.withoutNotification + expired,
+                        withoutNotification = counters.withoutNotification + expired + overflow,
                     )
-                    pendingWakeAt.addLast(clock.now())
-                    store.write(counters)
+                    persist()
                     if (counters.high % logEvery == 0L) log(logLine())
                 }
                 FcmOriginalPriority.NORMAL -> {
@@ -78,27 +112,26 @@ internal class FcmHighPriorityStats(
                         normal = counters.normal + 1,
                         withoutNotification = counters.withoutNotification + expired,
                     )
-                    store.write(counters)
+                    persist()
                 }
                 FcmOriginalPriority.OTHER -> persistExpired(expired)
             }
         }
     }
 
+    /** Schließt nur das älteste offene HIGH-Signal. */
     fun onVisibleNotification() {
         synchronized(this) {
             val expired = dropExpired()
-            val matched = pendingWakeAt.size.toLong()
-            if (matched == 0L) {
+            if (pendingWakeAt.removeFirstOrNull() == null) {
                 persistExpired(expired)
                 return
             }
-            pendingWakeAt.clear()
             counters = counters.copy(
-                withNotification = counters.withNotification + matched,
+                withNotification = counters.withNotification + 1,
                 withoutNotification = counters.withoutNotification + expired,
             )
-            store.write(counters)
+            persist()
         }
     }
 
@@ -109,10 +142,20 @@ internal class FcmHighPriorityStats(
         }
     }
 
+    private fun persist() {
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = counters,
+                bootCount = bootCount.current(),
+                openWakeElapsed = pendingWakeAt.toList()
+            )
+        )
+    }
+
     private fun persistExpired(expired: Long) {
         if (expired == 0L) return
         counters = counters.copy(withoutNotification = counters.withoutNotification + expired)
-        store.write(counters)
+        persist()
     }
 
     /** Entfernt abgelaufene Wecksignale. Der Zähler steigt erst in [persistExpired]. */
@@ -126,6 +169,16 @@ internal class FcmHighPriorityStats(
         return expired
     }
 
+    /** Einträge über [MAX_OPEN] zählen als "ohne", damit die Liste nicht wächst. */
+    private fun trimToCap(): Long {
+        var dropped = 0L
+        while (pendingWakeAt.size > MAX_OPEN) {
+            pendingWakeAt.removeFirst()
+            dropped++
+        }
+        return dropped
+    }
+
     private fun logLine(): String {
         val percent = if (counters.high == 0L) 0L else counters.withoutNotification * PERCENT_SCALE / counters.high
         return "high=${counters.high} with=${counters.withNotification} " +
@@ -136,6 +189,7 @@ internal class FcmHighPriorityStats(
     internal companion object {
         const val WINDOW_MS = 60_000L
         const val LOG_EVERY = 20L
+        const val MAX_OPEN = 50
         const val LOG_TAG = "NovaFcmStats"
         private const val PERCENT_SCALE = 100L
     }
@@ -150,17 +204,41 @@ internal object ElapsedRealtimeClock : FcmMonotonicClock {
     override fun now(): Long = SystemClock.elapsedRealtime()
 }
 
+/** [Settings.Global.BOOT_COUNT]. Tests pass a fixed value. */
+internal fun interface FcmBootCount {
+    fun current(): Int
+}
+
+internal class SettingsGlobalBootCount(
+    context: Context
+) : FcmBootCount {
+    private val appContext = context.applicationContext
+
+    override fun current(): Int = runCatching {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, 0)
+    }.getOrDefault(0)
+}
+
 internal enum class FcmOriginalPriority {
     HIGH,
     NORMAL,
     OTHER,
 }
 
-/** Nur die vier Zähler. Keine Kennungen, Namen, Inhalte oder Zeitstempel. */
+/**
+ * Vier Zähler, die Boot-Kennung und die offenen elapsedRealtime-Zeitpunkte.
+ * Nur Zahlen.
+ */
 internal interface FcmHighPriorityStatsStore {
-    fun read(): FcmHighPriorityCounters
-    fun write(counters: FcmHighPriorityCounters)
+    fun read(): FcmHighPrioritySnapshot
+    fun write(snapshot: FcmHighPrioritySnapshot)
 }
+
+internal data class FcmHighPrioritySnapshot(
+    val counters: FcmHighPriorityCounters = FcmHighPriorityCounters(),
+    val bootCount: Int = 0,
+    val openWakeElapsed: List<Long> = emptyList()
+)
 
 internal data class FcmHighPriorityCounters(
     val high: Long = 0,
@@ -175,21 +253,44 @@ internal class SharedPreferencesFcmHighPriorityStatsStore(
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    override fun read(): FcmHighPriorityCounters = FcmHighPriorityCounters(
-        high = prefs.getLong(KEY_HIGH, 0L),
-        withNotification = prefs.getLong(KEY_WITH, 0L),
-        withoutNotification = prefs.getLong(KEY_WITHOUT, 0L),
-        normal = prefs.getLong(KEY_NORMAL, 0L),
-    )
-
-    override fun write(counters: FcmHighPriorityCounters) {
-        prefs.edit()
-            .putLong(KEY_HIGH, counters.high)
-            .putLong(KEY_WITH, counters.withNotification)
-            .putLong(KEY_WITHOUT, counters.withoutNotification)
-            .putLong(KEY_NORMAL, counters.normal)
-            .apply()
+    override fun read(): FcmHighPrioritySnapshot {
+        val count = prefs.getInt(KEY_OPEN_COUNT, 0).coerceIn(0, FcmHighPriorityStats.MAX_OPEN)
+        val open = ArrayList<Long>(count)
+        for (index in 0 until count) {
+            val key = openKey(index)
+            if (prefs.contains(key)) open.add(prefs.getLong(key, 0L))
+        }
+        return FcmHighPrioritySnapshot(
+            counters = FcmHighPriorityCounters(
+                high = prefs.getLong(KEY_HIGH, 0L),
+                withNotification = prefs.getLong(KEY_WITH, 0L),
+                withoutNotification = prefs.getLong(KEY_WITHOUT, 0L),
+                normal = prefs.getLong(KEY_NORMAL, 0L),
+            ),
+            bootCount = prefs.getInt(KEY_BOOT, 0),
+            openWakeElapsed = open
+        )
     }
+
+    override fun write(snapshot: FcmHighPrioritySnapshot) {
+        val open = snapshot.openWakeElapsed.take(FcmHighPriorityStats.MAX_OPEN)
+        val previous = prefs.getInt(KEY_OPEN_COUNT, 0)
+        val editor = prefs.edit()
+            .putLong(KEY_HIGH, snapshot.counters.high)
+            .putLong(KEY_WITH, snapshot.counters.withNotification)
+            .putLong(KEY_WITHOUT, snapshot.counters.withoutNotification)
+            .putLong(KEY_NORMAL, snapshot.counters.normal)
+            .putInt(KEY_BOOT, snapshot.bootCount)
+            .putInt(KEY_OPEN_COUNT, open.size)
+        open.forEachIndexed { index, at -> editor.putLong(openKey(index), at) }
+        val clearUntil = maxOf(previous, open.size)
+        for (index in open.size until clearUntil) {
+            editor.remove(openKey(index))
+        }
+        editor.commit()
+    }
+
+    private fun openKey(index: Int) = "open_$index"
 
     private companion object {
         const val PREFS_NAME = "nova_fcm_high_priority_stats"
@@ -197,12 +298,45 @@ internal class SharedPreferencesFcmHighPriorityStatsStore(
         const val KEY_WITH = "with"
         const val KEY_WITHOUT = "without"
         const val KEY_NORMAL = "normal"
+        const val KEY_BOOT = "boot"
+        const val KEY_OPEN_COUNT = "open_count"
     }
 }
 
 /**
- * Eine Instanz pro Prozess. Die Benachrichtigungs-Manager rufen [onVisibleNotification]
- * auch dann auf, wenn in diesem Prozess noch kein Wecksignal ankam: dann ist nichts offen.
+ * Sichtbar heißt: Benachrichtigungen sind an und der Kanal ist nicht [NotificationManager.IMPORTANCE_NONE].
+ * Ein noch nicht angelegter Kanal (importance null) gilt als sichtbar.
+ */
+internal fun countsAsVisibleNotification(notificationsEnabled: Boolean, channelImportance: Int?): Boolean {
+    if (!notificationsEnabled) return false
+    return channelImportance != NotificationManager.IMPORTANCE_NONE
+}
+
+internal fun notificationChannelImportance(context: Context, channelId: String): Int? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+    return manager.getNotificationChannel(channelId)?.importance
+}
+
+/** Legt die Statistik bei Bedarf an. Ein Fehler hier ändert die Benachrichtigung nicht. */
+internal fun recordFcmVisibleNotification(context: Context, channelId: String) {
+    runCatching {
+        val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        val importance = notificationChannelImportance(context, channelId)
+        if (!countsAsVisibleNotification(enabled, importance)) return@runCatching
+        FcmHighPriorityStatsAccess.onVisibleNotification(context.applicationContext)
+    }.onFailure { error ->
+        appLogger.w(
+            "visible notification was not counted (${error.javaClass.simpleName})",
+            tag = FcmHighPriorityStats.LOG_TAG
+        )
+    }
+}
+
+/**
+ * Eine Instanz pro Prozess. [onVisibleNotification] legt sie mit dem
+ * applicationContext an, auch wenn dieser Prozess das Wecksignal nicht
+ * selbst empfangen hat. Offene Zeitpunkte kommen dann aus den Preferences.
  */
 internal object FcmHighPriorityStatsAccess {
     internal val clock: FcmMonotonicClock = ElapsedRealtimeClock
@@ -216,16 +350,18 @@ internal object FcmHighPriorityStatsAccess {
         instance(context).onWakeSignal(priority)
     }
 
-    fun onVisibleNotification() {
-        stats?.onVisibleNotification()
+    fun onVisibleNotification(context: Context) {
+        instance(context).onVisibleNotification()
     }
 
     private fun instance(context: Context): FcmHighPriorityStats {
         stats?.let { return it }
         return synchronized(lock) {
+            val appContext = context.applicationContext
             stats ?: FcmHighPriorityStats(
                 clock = clock,
-                store = SharedPreferencesFcmHighPriorityStatsStore(context.applicationContext),
+                store = SharedPreferencesFcmHighPriorityStatsStore(appContext),
+                bootCount = SettingsGlobalBootCount(appContext),
             ).also { stats = it }
         }
     }

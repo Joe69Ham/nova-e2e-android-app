@@ -36,7 +36,7 @@ import androidx.core.text.toSpannable
 import com.wire.android.R
 import com.wire.android.appLogger
 import com.wire.android.notification.NotificationConstants.getConversationNotificationId
-import com.wire.android.services.FcmHighPriorityStatsAccess
+import com.wire.android.services.recordFcmVisibleNotification
 import com.wire.android.ui.home.appLock.LockCodeTimeManager
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedID
@@ -131,11 +131,8 @@ class MessageNotificationManager
         notificationManagerCompat.cancel(NotificationConstants.getMessagesSummaryId(userId))
     }
 
-    private fun recordVisibleWake() {
-        runCatching { FcmHighPriorityStatsAccess.onVisibleNotification() }
-            .onFailure { error ->
-                appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
-            }
+    private fun recordVisibleWake(userId: QualifiedID) {
+        recordFcmVisibleNotification(context, NotificationConstants.getMessagesChannelId(userId))
     }
 
     private fun showSummaryIfNeeded(userId: QualifiedID, activeNotifications: Array<StatusBarNotification>, userName: String) {
@@ -164,7 +161,7 @@ class MessageNotificationManager
         getConversationNotification(conversation, userId, activeNotifications)?.let { notification ->
             appLogger.i("$TAG adding ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            recordVisibleWake()
+            recordVisibleWake(userId)
         }
     }
 
@@ -180,7 +177,7 @@ class MessageNotificationManager
         getUpdatedConversationNotification(notificationId, userId, updateMessages, activeNotifications)?.let { notification ->
             appLogger.i("$TAG updating ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            recordVisibleWake()
+            recordVisibleWake(userId)
         } ?: notificationManagerCompat.cancel(notificationId)
     }
 

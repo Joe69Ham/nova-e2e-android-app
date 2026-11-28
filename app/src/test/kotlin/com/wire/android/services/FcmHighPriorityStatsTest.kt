@@ -17,8 +17,11 @@
  */
 package com.wire.android.services
 
+import android.app.NotificationManager
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FcmHighPriorityStatsTest {
@@ -52,7 +55,7 @@ class FcmHighPriorityStatsTest {
     }
 
     @Test
-    fun `given two high wakes when one notification arrives inside both windows then both count as with`() {
+    fun `given two high wakes when one notification arrives then only the oldest counts as with`() {
         val clock = FakeClock()
         val stats = stats(clock)
 
@@ -62,6 +65,11 @@ class FcmHighPriorityStatsTest {
         stats.onVisibleNotification()
 
         assertEquals(2L, stats.snapshot().high)
+        assertEquals(1L, stats.snapshot().withNotification)
+        assertEquals(0L, stats.snapshot().withoutNotification)
+
+        stats.onVisibleNotification()
+
         assertEquals(2L, stats.snapshot().withNotification)
         assertEquals(0L, stats.snapshot().withoutNotification)
     }
@@ -79,17 +87,91 @@ class FcmHighPriorityStatsTest {
     }
 
     @Test
-    fun `given an open high wake when a new instance loads the same store then it counts as without`() {
+    fun `given an open high wake when a new instance loads the same boot then a notification counts as with`() {
         val store = MemoryStore()
-        val clock = FcmMonotonicClock { 0L }
-        FcmHighPriorityStats(clock = clock, store = store, log = {}).onWakeSignal(FcmOriginalPriority.HIGH)
+        val clock = FakeClock()
+        val boot = FcmBootCount { BOOT }
 
-        val reloaded = FcmHighPriorityStats(clock = clock, store = store, log = {})
+        FcmHighPriorityStats(clock = clock, store = store, bootCount = boot, log = {})
+            .onWakeSignal(FcmOriginalPriority.HIGH)
+        assertEquals(BOOT, store.read().bootCount)
+        assertEquals(listOf(0L), store.read().openWakeElapsed)
+
+        val reloaded = FcmHighPriorityStats(clock = clock, store = store, bootCount = boot, log = {})
+        reloaded.onVisibleNotification()
+
+        assertEquals(1L, reloaded.snapshot().high)
+        assertEquals(1L, reloaded.snapshot().withNotification)
+        assertEquals(0L, reloaded.snapshot().withoutNotification)
+        assertEquals(emptyList<Long>(), store.read().openWakeElapsed)
+    }
+
+    @Test
+    fun `given an open high wake when the boot count changes then it counts as without`() {
+        val store = MemoryStore()
+        val clock = FakeClock()
+        var boot = BOOT
+        FcmHighPriorityStats(clock = clock, store = store, bootCount = FcmBootCount { boot }, log = {})
+            .onWakeSignal(FcmOriginalPriority.HIGH)
+
+        boot = BOOT + 1
+        val reloaded = FcmHighPriorityStats(clock = clock, store = store, bootCount = FcmBootCount { boot }, log = {})
         reloaded.onVisibleNotification()
 
         assertEquals(1L, reloaded.snapshot().high)
         assertEquals(0L, reloaded.snapshot().withNotification)
         assertEquals(1L, reloaded.snapshot().withoutNotification)
+    }
+
+    @Test
+    fun `given an open high wake when a new instance loads after the window then it counts as without`() {
+        val store = MemoryStore()
+        val clock = FakeClock()
+        val boot = FcmBootCount { BOOT }
+        FcmHighPriorityStats(clock = clock, store = store, bootCount = boot, log = {})
+            .onWakeSignal(FcmOriginalPriority.HIGH)
+
+        clock.advance(FcmHighPriorityStats.WINDOW_MS + 1)
+        val reloaded = FcmHighPriorityStats(clock = clock, store = store, bootCount = boot, log = {})
+
+        assertEquals(1L, reloaded.snapshot().withoutNotification)
+        assertEquals(0L, reloaded.snapshot().withNotification)
+        assertEquals(emptyList<Long>(), store.read().openWakeElapsed)
+    }
+
+    @Test
+    fun `given an open high wake when the window elapses before the next read then snapshot counts it as without`() {
+        val clock = FakeClock()
+        val stats = stats(clock)
+
+        stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        clock.advance(FcmHighPriorityStats.WINDOW_MS + 1)
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        assertEquals(0L, stats.snapshot().withNotification)
+    }
+
+    @Test
+    fun `given more open signals than the cap when another arrives then the oldest counts as without`() {
+        val store = MemoryStore()
+        val stats = FcmHighPriorityStats(clock = FakeClock(), store = store, bootCount = FcmBootCount { BOOT }, log = {})
+
+        repeat(FcmHighPriorityStats.MAX_OPEN + 1) {
+            stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        }
+
+        assertEquals(FcmHighPriorityStats.MAX_OPEN, store.read().openWakeElapsed.size)
+        assertEquals((FcmHighPriorityStats.MAX_OPEN + 1).toLong(), stats.snapshot().high)
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        assertEquals(0L, stats.snapshot().withNotification)
+    }
+
+    @Test
+    fun `given notifications disabled or a blocked channel when judging visibility then it does not count`() {
+        assertFalse(countsAsVisibleNotification(notificationsEnabled = false, channelImportance = NotificationManager.IMPORTANCE_HIGH))
+        assertFalse(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = NotificationManager.IMPORTANCE_NONE))
+        assertTrue(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = NotificationManager.IMPORTANCE_DEFAULT))
+        assertTrue(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = null))
     }
 
     @Test
@@ -137,6 +219,46 @@ class FcmHighPriorityStatsTest {
     }
 
     @Test
+    fun `given stored counters without timestamps when a new instance loads then the gap counts as without`() {
+        val store = MemoryStore()
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = FcmHighPriorityCounters(high = 2),
+                bootCount = BOOT,
+                openWakeElapsed = emptyList()
+            )
+        )
+
+        val stats = FcmHighPriorityStats(clock = FakeClock(), store = store, bootCount = FcmBootCount { BOOT }, log = {})
+
+        assertEquals(2L, stats.snapshot().withoutNotification)
+        assertEquals(0L, stats.snapshot().withNotification)
+    }
+
+    @Test
+    fun `given two stored wakes when only the older one is outside the window then the newer stays open`() {
+        val store = MemoryStore()
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = FcmHighPriorityCounters(high = 2),
+                bootCount = BOOT,
+                openWakeElapsed = listOf(0L, 1_000L)
+            )
+        )
+        val stats = FcmHighPriorityStats(
+            clock = FakeClock(now = FcmHighPriorityStats.WINDOW_MS + 1),
+            store = store,
+            bootCount = FcmBootCount { BOOT },
+            log = {}
+        )
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        stats.onVisibleNotification()
+        assertEquals(1L, stats.snapshot().withNotification)
+        assertEquals(1L, stats.snapshot().withoutNotification)
+    }
+
+    @Test
     fun `given the production clock when wiring stats then it is elapsed realtime`() {
         assertSame(ElapsedRealtimeClock, FcmHighPriorityStatsAccess.clock)
     }
@@ -152,10 +274,14 @@ class FcmHighPriorityStatsTest {
     }
 
     private class MemoryStore : FcmHighPriorityStatsStore {
-        private var counters = FcmHighPriorityCounters()
-        override fun read(): FcmHighPriorityCounters = counters
-        override fun write(counters: FcmHighPriorityCounters) {
-            this.counters = counters
+        private var snapshot = FcmHighPrioritySnapshot()
+        override fun read(): FcmHighPrioritySnapshot = snapshot
+        override fun write(snapshot: FcmHighPrioritySnapshot) {
+            this.snapshot = snapshot
         }
+    }
+
+    private companion object {
+        const val BOOT = 7
     }
 }

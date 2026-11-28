@@ -34,7 +34,7 @@ import com.wire.android.R
 import com.wire.android.feature.notification.R as NR
 import com.wire.android.appLogger
 import com.wire.android.calling.telecom.NovaTelecom
-import com.wire.android.services.FcmHighPriorityStatsAccess
+import com.wire.android.services.recordFcmVisibleNotification
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.di.NoSession
 import com.wire.android.notification.NotificationConstants.INCOMING_CALL_ID_PREFIX
@@ -266,10 +266,10 @@ class CallNotificationManager @Inject constructor(
                     if (ringingCallKeys[id] == key && isStillIncoming(call)) {
                         val notification = builder.getIncomingCallNotification(data, asFullScreenIntent)
                         notificationManager.notify(tag, id, notification)
-                        runCatching { FcmHighPriorityStatsAccess.onVisibleNotification() }
-                            .onFailure { error ->
-                                appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
-                            }
+                        recordFcmVisibleNotification(
+                            context,
+                            NotificationConstants.getIncomingChannelId(data.userId)
+                        )
                     }
                 },
                 answer = answerCallPendingIntent(context, conversationId, userId),
