@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +23,7 @@ import com.wire.kalium.common.functional.getOrNull
 import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
+import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
@@ -33,7 +35,12 @@ import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteCheckerImpl
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 internal interface CallingMessageHandler {
     suspend fun handle(message: Message.Signaling, content: MessageContent.Calling)
@@ -47,6 +54,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     private val conversationRepository: ConversationRepository,
     private val callModerationActionsRepository: CallModerationActionsRepository,
     private val muteCall: MuteCallUseCase,
+    private val callRepository: CallRepository,
     private val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = ShouldRemoteMuteCheckerImpl(),
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : CallingMessageHandler {
@@ -66,9 +74,53 @@ internal class CallingMessageHandlerImpl internal constructor(
                 callingValue = callingValue
             )
 
-            else -> callManager.value.onCallingMessageReceived(message = message, content = content)
+            else -> {
+                callManager.value.onCallingMessageReceived(message = message, content = content)
+                noteForMissedCallCheck(message, content, targetConversationId)
+            }
         }
     }
+
+    /**
+     * Feeds the missed-call check after the message already went to AVS, so it can neither delay nor block
+     * the call signal. Incoming SETUP offers are remembered; an answer (SETUP with resp true) or REJECT from
+     * another own client marks that call as handled, so a late AVS missed report for it is not shown.
+     * In-memory only, no database, no lock; any failure is logged and ignored.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun noteForMissedCallCheck(
+        message: Message.Signaling,
+        content: MessageContent.Calling,
+        conversationId: ConversationId,
+    ) {
+        try {
+            val signal = json.decodeFromString(CallSignal.serializer(), content.value)
+            val isAnswer = (signal.resp as? JsonPrimitive)?.booleanOrNull == true
+            val fromSelfUser = message.senderUserId == selfUserId
+            when {
+                !fromSelfUser && signal.type == SETUP_TYPE && !isAnswer ->
+                    callRepository.noteIncomingCallSetup(conversationId, message.senderUserId, message.date)
+
+                fromSelfUser && ((signal.type == SETUP_TYPE && isAnswer) || signal.type == REJECT_TYPE) -> {
+                    val selfClientId = currentClientIdProvider().getOrNull() ?: return
+                    if (message.senderClientId == selfClientId) return
+                    callingLogger.i("$tagWithUserId: Call answered or rejected on another own client")
+                    callRepository.noteCallHandledOnAnotherSelfClient(conversationId, message.date)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            callingLogger.w("$tagWithUserId: Missed-call check skipped for a calling message: ${e::class.simpleName}")
+        }
+    }
+
+    /** Only what the missed-call check needs; `resp` stays raw so no value of it can fail decoding. */
+    @Serializable
+    private data class CallSignal(
+        val type: String? = null,
+        val resp: JsonElement? = null,
+    )
 
     private suspend fun handleRemoteMuteMessage(
         message: Message.Signaling,
@@ -103,5 +155,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     internal companion object {
         internal const val TAG = "CallingMessageHandler"
         internal const val REMOTE_MUTE_TYPE = "REMOTEMUTE"
+        internal const val SETUP_TYPE = "SETUP"
+        internal const val REJECT_TYPE = "REJECT"
     }
 }

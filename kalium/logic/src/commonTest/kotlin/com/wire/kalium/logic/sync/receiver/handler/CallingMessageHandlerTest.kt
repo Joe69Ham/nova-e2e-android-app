@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2026 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,15 +18,18 @@
  */
 package com.wire.kalium.logic.sync.receiver.handler
 
+import com.wire.kalium.common.functional.getOrNull
 import com.wire.kalium.common.functional.right
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
+import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
+import com.wire.kalium.logic.data.message.decodeCallingValue
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
@@ -34,9 +38,12 @@ import com.wire.kalium.logic.framework.TestClient
 import com.wire.kalium.logic.framework.TestUser
 import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
+import dev.mokkery.answering.throws
+import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
+import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.test.runTest
@@ -153,6 +160,155 @@ class CallingMessageHandlerTest {
         }
     }
 
+    @Test
+    fun givenIncomingSetupFromCaller_whenHandling_thenForwardToAvsAndRememberTheSetup() = runTest {
+        val content = callingContent(SETUP_OFFER)
+        val message = CALLER_MESSAGE.copy(content = content)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
+        verify(VerifyMode.exactly(1)) {
+            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, message.date)
+        }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+    }
+
+    @Test
+    fun givenAnswerFromAnotherOwnClient_whenHandling_thenMarkTheCallAsHandledElsewhere() = runTest {
+        val content = callingContent(SETUP_ANSWER)
+        val message = OWN_OTHER_CLIENT_MESSAGE.copy(content = content)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
+        verify(VerifyMode.exactly(1)) {
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(TestCall.CONVERSATION_ID, message.date)
+        }
+        verify(VerifyMode.not) { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any()) }
+    }
+
+    @Test
+    fun givenRejectFromAnotherOwnClientInSelfConversation_whenHandling_thenMarkTheTargetCallAsHandledElsewhere() = runTest {
+        val target = ConversationId("one-to-one", "wire.com")
+        val content = callingContent(REJECT).copy(conversationId = target)
+        val message = OWN_OTHER_CLIENT_MESSAGE.copy(content = content, isSelfMessage = true)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(message, content) }
+        verify(VerifyMode.exactly(1)) {
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(target, message.date)
+        }
+    }
+
+    @Test
+    fun givenRejectOrAnswerFromThisSameClient_whenHandling_thenItDoesNotCount() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        listOf(REJECT, SETUP_ANSWER).forEach { value ->
+            val content = callingContent(value)
+            handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = content, senderClientId = TestClient.CLIENT_ID), content)
+        }
+
+        verifySuspend(VerifyMode.exactly(2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+    }
+
+    @Test
+    fun givenRejectOrAnswerFromAnotherUser_whenHandling_thenItDoesNotCount() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        listOf(REJECT, SETUP_ANSWER).forEach { value ->
+            val content = callingContent(value)
+            handler.handle(CALLER_MESSAGE.copy(content = content, senderClientId = OTHER_OWN_CLIENT), content)
+        }
+
+        verifySuspend(VerifyMode.exactly(2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        verify(VerifyMode.not) {
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any())
+            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any())
+        }
+    }
+
+    @Test
+    fun givenOwnOutgoingSetupOffer_whenHandling_thenItIsNeitherAnIncomingSetupNorAnAnswer() = runTest {
+        val content = callingContent(SETUP_OFFER)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = content), content)
+
+        verify(VerifyMode.not) {
+            arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any())
+            arrangement.callRepository.noteIncomingCallSetup(any(), any(), any())
+        }
+    }
+
+    @Test
+    fun givenRespNullMissingOrUnexpected_whenHandling_thenStillForwardToAvsAndNeverCountAsAnswer() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        val values = listOf(
+            """{"version":"3.0","type":"SETUP","resp":null,"sessid":"s"}""",
+            """{"version":"3.0","type":"SETUP","sessid":"s"}""",
+            """{"version":"3.0","type":"SETUP","resp":"yes","sessid":"s"}""",
+            """{"version":"3.0","type":"SETUP","resp":{"nested":true},"sessid":"s"}""",
+        )
+        values.forEach { value ->
+            val content = callingContent(value)
+            handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = content), content)
+        }
+        values.forEach { value ->
+            val content = callingContent(value)
+            handler.handle(CALLER_MESSAGE.copy(content = content), content)
+        }
+
+        verifySuspend(VerifyMode.exactly(values.size * 2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+        verify(VerifyMode.exactly(values.size)) {
+            arrangement.callRepository.noteIncomingCallSetup(TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, any())
+        }
+    }
+
+    @Test
+    fun givenRespNullOrMissing_whenDecodingCallingValue_thenDecodingSucceeds() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        listOf(
+            """{"type":"SETUP","resp":null}""",
+            """{"type":"SETUP"}""",
+            """{"type":"SETUP","resp":"yes"}""",
+        ).forEach { value ->
+            val decoded = callingContent(value).decodeCallingValue(json)
+            kotlin.test.assertEquals("SETUP", decoded.getOrNull()?.type, value)
+        }
+    }
+
+    @Test
+    fun givenRememberingFails_whenHandling_thenAvsStillGetsThisAndTheNextMessage() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        every { arrangement.callRepository.noteIncomingCallSetup(any(), any(), any()) } throws IllegalStateException("boom")
+        every { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) } throws IllegalStateException("boom")
+        val offer = callingContent(SETUP_OFFER)
+        val answer = callingContent(SETUP_ANSWER)
+
+        handler.handle(CALLER_MESSAGE.copy(content = offer), offer)
+        handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = answer), answer)
+
+        verifySuspend(VerifyMode.exactly(2)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+    }
+
+    @Test
+    fun givenClientIdLookupFails_whenHandlingAnOwnAnswer_thenAvsStillGetsItAndNothingIsSuppressed() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+        everySuspend { arrangement.currentClientIdProvider() } throws IllegalStateException("no client")
+        val answer = callingContent(SETUP_ANSWER)
+
+        handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = answer), answer)
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
+    }
+
     private inner class Arrangement {
 
         val currentClientIdProvider: CurrentClientIdProvider = mock(MockMode.autoUnit)
@@ -161,6 +317,7 @@ class CallingMessageHandlerTest {
         val callModerationActionsRepository: CallModerationActionsRepository = mock(MockMode.autoUnit)
         val muteCallUseCase: MuteCallUseCase = mock(MockMode.autoUnit)
         val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = mock(MockMode.autoUnit)
+        val callRepository: CallRepository = mock(MockMode.autoUnit)
 
         fun withShouldRemoteMuteCheckerReturning(shouldRemoteMute: Boolean) = apply {
             everySuspend {
@@ -192,11 +349,19 @@ class CallingMessageHandlerTest {
             conversationRepository = conversationRepository,
             callModerationActionsRepository = callModerationActionsRepository,
             muteCall = muteCallUseCase,
+            callRepository = callRepository,
             shouldRemoteMuteChecker = shouldRemoteMuteChecker,
         )
     }
 
     companion object {
+        const val SETUP_OFFER = """{"version":"3.0","type":"SETUP","resp":false,"sessid":"s"}"""
+        const val SETUP_ANSWER = """{"version":"3.0","type":"SETUP","resp":true,"sessid":"s"}"""
+        const val REJECT = """{"version":"3.0","type":"REJECT","resp":false,"sessid":"s"}"""
+        val OTHER_OWN_CLIENT = ClientId("other-own-client")
+
+        fun callingContent(value: String) = MessageContent.Calling(value = value, conversationId = null)
+
         val CALLING_CONTENT = MessageContent.Calling(
             value = """{"type":"TYPE","conversationId":"${TestCall.CONVERSATION_ID}"}""",
             conversationId = null
@@ -215,6 +380,12 @@ class CallingMessageHandlerTest {
             status = Message.Status.Read(0),
             isSelfMessage = false,
             expirationData = null,
+        )
+        /** TestUser.USER_ID is the self user, so the caller must be another user. */
+        val CALLER_MESSAGE = CALLING_MESSAGE.copy(senderUserId = TestUser.OTHER_USER_ID)
+        val OWN_OTHER_CLIENT_MESSAGE = CALLING_MESSAGE.copy(
+            senderUserId = TestUser.SELF.id,
+            senderClientId = OTHER_OWN_CLIENT,
         )
     }
 }

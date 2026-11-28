@@ -1,4 +1,5 @@
 /* Wire, Copyright (C) 2026 Wire Swiss GmbH, SPDX-License-Identifier: GPL-3.0-or-later */
+/* Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC */
 package com.wire.kalium.logic.sync.incremental
 
 import com.wire.kalium.common.functional.Either
@@ -78,6 +79,7 @@ class InvalidApplicationMessageSyncTest {
         val applications = mock<ApplicationMessageHandler>(MockMode.autoUnit)
         val calling = CallingMessageHandlerImpl(
             TestUser.SELF.id, mock(), lazy { mock(MockMode.autoUnit) }, conversationRepository, mock(), mock(),
+            mock(MockMode.autoUnit),
         )
         everySuspend { conversationRepository.getConversationProtocolInfo(any()) } returns Either.Right(TestConversation.MLS_PROTOCOL_INFO)
         everySuspend { mlsRepository.decryptMessage(any(), any(), any()) } calls { call ->
