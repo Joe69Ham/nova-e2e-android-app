@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -45,6 +46,8 @@ import com.wire.kalium.logic.data.id.QualifiedClientID
 import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.id.toDao
+import com.wire.kalium.logic.data.message.Message
+import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.PersistMessageUseCase
 import com.wire.kalium.logic.data.message.PendingSubconversationProposal
 import com.wire.kalium.logic.data.message.PendingSubconversationProposals
@@ -77,6 +80,8 @@ import com.wire.kalium.persistence.dao.conversation.PendingSubconversationPropos
 import com.wire.kalium.persistence.dao.call.CallDAO
 import com.wire.kalium.persistence.dao.call.CallEntity
 import com.wire.kalium.persistence.dao.conversation.ConversationEntity
+import com.wire.kalium.persistence.dao.message.MessageDAO
+import com.wire.kalium.persistence.dao.message.MessageEntity
 import com.wire.kalium.util.KaliumDispatcher
 import dev.mokkery.MockMode
 import dev.mokkery.answering.calls
@@ -85,6 +90,7 @@ import dev.mokkery.answering.sequentiallyReturns
 import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
+import dev.mokkery.matcher.matches
 import dev.mokkery.mock
 import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
@@ -1424,6 +1430,52 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenCallerAndMessageTime_whenPersistMissedCall_thenStoreMissedCallForThatCallerAndTime() = runTest {
+        val messageTime = Instant.fromEpochSeconds(1_700_000_000)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.persistMissedCall(Arrangement.conversationId, Arrangement.callerId, messageTime)
+
+        verifySuspend {
+            arrangement.messageDAO.hasMessageFromSenderAtTime(
+                Arrangement.conversationId.toDao(),
+                Arrangement.callerId.toDao(),
+                messageTime,
+                MessageEntity.ContentType.MISSED_CALL,
+            )
+        }
+        verifySuspend {
+            arrangement.persistMessage.invoke(matches { message ->
+                message is Message.System &&
+                    message.content == MessageContent.MissedCall &&
+                    message.conversationId == Arrangement.conversationId &&
+                    message.senderUserId == Arrangement.callerId &&
+                    message.date == messageTime &&
+                    message.status == Message.Status.Sent &&
+                    message.visibility == Message.Visibility.VISIBLE
+            })
+        }
+    }
+
+    @Test
+    fun givenMissedCallAlreadyStored_whenPersistMissedCallWithCaller_thenDoNotStoreAgain() = runTest {
+        val messageTime = Instant.fromEpochSeconds(1_700_000_000)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(true)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.persistMissedCall(Arrangement.conversationId, Arrangement.callerId, messageTime)
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
@@ -2421,6 +2473,7 @@ class CallRepositoryTest {
         val mlsConversationRepository = mock<MLSConversationRepository>()
         val epochChangesObserver = mock<EpochChangesObserver>()
         val callDAO = mock<CallDAO>(mode = MockMode.autoUnit)
+        val messageDAO = mock<MessageDAO>(mode = MockMode.autoUnit)
         val serverTimeApi: ServerTimeApi = mock<ServerTimeApi>()
 
         val callMapper = CallMapperImpl(qualifiedIdMapper)
@@ -2440,6 +2493,7 @@ class CallRepositoryTest {
             epochChangesObserver = epochChangesObserver,
             teamRepository = teamRepository,
             persistMessage = persistMessage,
+            messageDAO = messageDAO,
             joinSubconversation = joinSubconversationUseCase,
             leaveSubconversation = leaveSubconversationUseCase,
             subgroupProposals = subgroupProposals,
@@ -2544,6 +2598,12 @@ class CallRepositoryTest {
             everySuspend {
                 persistMessage.invoke(any())
             } returns Either.Right(Unit)
+        }
+
+        suspend fun givenMissedCallAlreadyStored(stored: Boolean) = apply {
+            everySuspend {
+                messageDAO.hasMessageFromSenderAtTime(any(), any(), any(), any())
+            } returns stored
         }
 
         suspend fun givenGetConversationProtocolInfoReturns(protocolInfo: Conversation.ProtocolInfo) = apply {

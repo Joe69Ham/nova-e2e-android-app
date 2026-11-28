@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -28,6 +29,7 @@ import com.wire.android.notification.NotificationChannelsManager
 import com.wire.android.notification.WireNotificationManager
 import com.wire.android.sync.InitialSyncWorker
 import com.wire.android.workmanager.worker.DeleteConversationLocallyWorker
+import com.wire.android.workmanager.worker.FcmWakeFanoutWorker
 import com.wire.android.workmanager.worker.NotificationFetchWorker
 import com.wire.android.workmanager.worker.PersistentWebsocketCheckWorker
 import com.wire.android.workmanager.worker.AssetUploadObserverWorker
@@ -52,6 +54,9 @@ class WireWorkerFactory @Inject constructor(
 
             NotificationFetchWorker::class.java.canonicalName ->
                 NotificationFetchWorker(appContext, workerParameters, wireNotificationManager, notificationChannelsManager)
+
+            FcmWakeFanoutWorker::class.java.canonicalName ->
+                FcmWakeFanoutWorker(appContext, workerParameters, coreLogic, notificationChannelsManager)
 
             PersistentWebsocketCheckWorker::class.java.canonicalName ->
                 PersistentWebsocketCheckWorker(

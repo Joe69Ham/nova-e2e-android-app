@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +26,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.wire.android.services.recordFcmVisibleNotification
 import com.wire.kalium.logic.data.meeting.MeetingReminder
 import com.wire.kalium.logic.data.notification.LocalNotification
 import com.wire.kalium.logic.data.user.UserId
@@ -49,11 +51,13 @@ class MeetingNotificationManager @Inject constructor(
                     NotificationIds.MEETING_NOTIFICATION_ID.ordinal,
                     builder.build(notification, userId)
                 )
+                recordFcmVisibleNotification(context, NotificationConstants.getMeetingsChannelId(userId))
             }
         }
     }
 
     fun showReminder(reminder: MeetingReminder, userId: UserId) {
+        // AlarmManager reminder, not a notification from the FCM sync. Do not count it.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {

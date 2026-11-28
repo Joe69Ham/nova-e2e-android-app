@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -33,6 +34,7 @@ import com.wire.android.R
 import com.wire.android.feature.notification.R as NR
 import com.wire.android.appLogger
 import com.wire.android.calling.telecom.NovaTelecom
+import com.wire.android.services.recordFcmVisibleNotification
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.di.NoSession
 import com.wire.android.notification.NotificationConstants.INCOMING_CALL_ID_PREFIX
@@ -264,6 +266,10 @@ class CallNotificationManager @Inject constructor(
                     if (ringingCallKeys[id] == key && isStillIncoming(call)) {
                         val notification = builder.getIncomingCallNotification(data, asFullScreenIntent)
                         notificationManager.notify(tag, id, notification)
+                        recordFcmVisibleNotification(
+                            context,
+                            NotificationConstants.getIncomingChannelId(data.userId)
+                        )
                     }
                 },
                 answer = answerCallPendingIntent(context, conversationId, userId),

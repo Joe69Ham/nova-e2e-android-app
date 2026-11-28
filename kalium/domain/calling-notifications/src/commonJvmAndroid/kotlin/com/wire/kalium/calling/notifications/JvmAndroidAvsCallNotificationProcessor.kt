@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2026 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -76,7 +77,7 @@ internal fun AvsCallNotificationCallbacks.incomingCallHandler(): IncomingCallHan
         onIncomingCall(
             AvsIncomingCallNotification(
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 callerClientId = clientId,
                 isVideoCall = isVideoCall,
@@ -87,11 +88,11 @@ internal fun AvsCallNotificationCallbacks.incomingCallHandler(): IncomingCallHan
     }
 
 internal fun AvsCallNotificationCallbacks.missedCallHandler(): MissedCallHandler =
-    MissedCallHandler { conversationId, messageTime, userId, isVideoCall, _ ->
+    MissedCallHandler { conversationId, messageTime, userId, _, isVideoCall, _ ->
         onMissedCall(
             AvsMissedCallNotification(
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 isVideoCall = isVideoCall
             )
@@ -104,7 +105,7 @@ internal fun AvsCallNotificationCallbacks.closeCallHandler(): CloseCallHandler =
             AvsClosedCallNotification(
                 reason = AvsCallNotificationClosedReason(reason),
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 callerClientId = clientId
             )
@@ -232,10 +233,12 @@ internal fun interface IncomingCallHandler : Callback {
 }
 
 internal fun interface MissedCallHandler : Callback {
+    /** AVS order is convid, msg_time, userid, clientid, video, arg. clientid keeps video aligned. */
     fun onMissedCall(
         conversationId: String,
         messageTime: UInt32,
         userId: String,
+        clientId: String?,
         isVideoCall: Boolean,
         arg: Pointer?
     )

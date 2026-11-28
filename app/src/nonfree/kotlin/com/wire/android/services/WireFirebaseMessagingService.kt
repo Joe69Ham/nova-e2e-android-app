@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,13 +19,6 @@
 
 package com.wire.android.services
 
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.OutOfQuotaPolicy
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.wire.android.BuildConfig
@@ -33,7 +27,8 @@ import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.util.NetworkUtil
 import com.wire.android.util.dispatchers.DispatcherProvider
-import com.wire.android.workmanager.worker.NotificationFetchWorker
+import com.wire.android.workmanager.worker.enqueuePlannedNotificationFetch
+import com.wire.android.workmanager.worker.enqueueWakeFanout
 import com.wire.android.ui.nova.NovaDeviceSupport
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.feature.notificationToken.Result
@@ -61,6 +56,8 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
         CoroutineScope(SupervisorJob() + dispatcherProvider.default())
     }
 
+    private val notificationFetchPlanner = FcmNotificationFetchPlanner()
+
     override fun onCreate() {
         if (NovaDeviceSupport.isBlocked) { // Nova E2E: 32-Bit-Gerät – Kalium nicht anfassen
             super.onCreate()
@@ -87,48 +84,38 @@ class WireFirebaseMessagingService : FirebaseMessagingService() {
                 networkUtil.getNetworkStatus()
             )
         )
-        enqueueNotificationFetchWorker(extractUserId(message))
+        // Nova E2E: inhaltsloses Wecksignal (v=1, kein user) reiht nur den Fan-out-Worker ein.
+        // Der liest die Sitzungen und reiht je gültiger Sitzung denselben Abruf ein.
+        // enqueueUniqueWork speichert asynchron und kehrt sofort zurück.
+        // Es wartet weder auf das Speichern noch auf den Lauf.
+        // Das alte Format (data["user"] gesetzt) bleibt der bisherige einzelne Job.
+        if (notificationFetchPlanner.isContentlessWakeSignal(message.data)) {
+            val fanout = notificationFetchPlanner.planWakeFanout()
+            appLogger.i("$TAG: contentless wake signal, scheduling fan-out")
+            enqueueWakeFanout(applicationContext, fanout)
+        } else {
+            enqueueNotificationFetchWorker(notificationFetchPlanner.planLegacyUser(message.data))
+        }
+
+        // Nova E2E: originalPriority (nicht die von FCM abgesenkte priority). Nur lokale Zähler, nichts nach außen.
+        // Nach dem Einreihen: ein Fehler in der Statistik darf das Wecksignal nicht mehr verhindern.
+        runCatching {
+            FcmHighPriorityStatsAccess.onWake(applicationContext, fcmOriginalPriority(message.originalPriority))
+        }.onFailure { error ->
+            appLogger.w("$TAG: wake stats failed (${error.javaClass.simpleName})")
+        }
 
         appLogger.i("$TAG: onMessageReceived End")
     }
 
-    private fun enqueueNotificationFetchWorker(userId: String) {
-        val requestBuilder = OneTimeWorkRequestBuilder<NotificationFetchWorker>()
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setInputData(workDataOf(NotificationFetchWorker.USER_ID_INPUT_DATA to userId))
-
-        // Only add network constraints if background notification retry feature is enabled
-        if (BuildConfig.BACKGROUND_NOTIFICATION_RETRY_ENABLED) {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-            requestBuilder.setConstraints(constraints)
-            appLogger.d("$TAG: Enqueued NotificationFetchWorker with network constraints")
-        } else {
-            appLogger.d("$TAG: Enqueued NotificationFetchWorker without network constraints")
-        }
-
-        val request = requestBuilder.build()
-        val workManager = WorkManager.getInstance(applicationContext)
-
-        workManager.enqueueUniqueWork(
-            NotificationFetchWorker.WORK_NAME_PREFIX_PER_USER + userId,
-            ExistingWorkPolicy.KEEP,
-            request
-        )
+    private fun fcmOriginalPriority(priority: Int): FcmOriginalPriority = when (priority) {
+        RemoteMessage.PRIORITY_HIGH -> FcmOriginalPriority.HIGH
+        RemoteMessage.PRIORITY_NORMAL -> FcmOriginalPriority.NORMAL
+        else -> FcmOriginalPriority.OTHER
     }
 
-    private fun extractUserId(message: RemoteMessage): String {
-        var userIdValue = ""
-
-        for (items in message.data) {
-            if (items.key == "user") {
-                userIdValue = items.value
-                break
-            }
-        }
-
-        return userIdValue
+    private fun enqueueNotificationFetchWorker(plan: PlannedNotificationFetch) {
+        enqueuePlannedNotificationFetch(applicationContext, plan)
     }
 
     override fun onNewToken(token: String) {

@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +36,7 @@ import androidx.core.text.toSpannable
 import com.wire.android.R
 import com.wire.android.appLogger
 import com.wire.android.notification.NotificationConstants.getConversationNotificationId
+import com.wire.android.services.recordFcmVisibleNotification
 import com.wire.android.ui.home.appLock.LockCodeTimeManager
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedID
@@ -129,6 +131,11 @@ class MessageNotificationManager
         notificationManagerCompat.cancel(NotificationConstants.getMessagesSummaryId(userId))
     }
 
+    private fun recordVisibleWake(notification: Notification) {
+        val channelId = NotificationCompat.getChannelId(notification) ?: return
+        recordFcmVisibleNotification(context, channelId)
+    }
+
     private fun showSummaryIfNeeded(userId: QualifiedID, activeNotifications: Array<StatusBarNotification>, userName: String) {
         if (activeNotifications.find { it.id == NotificationConstants.getMessagesSummaryId(userId) } != null) return
 
@@ -155,6 +162,7 @@ class MessageNotificationManager
         getConversationNotification(conversation, userId, activeNotifications)?.let { notification ->
             appLogger.i("$TAG adding ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
+            recordVisibleWake(notification)
         }
     }
 
@@ -170,6 +178,7 @@ class MessageNotificationManager
         getUpdatedConversationNotification(notificationId, userId, updateMessages, activeNotifications)?.let { notification ->
             appLogger.i("$TAG updating ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
+            recordVisibleWake(notification)
         } ?: notificationManagerCompat.cancel(notificationId)
     }
 
