@@ -32,6 +32,7 @@ import dev.mokkery.verifySuspend
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.time.Instant
@@ -64,6 +65,26 @@ class OnMissedCallTest {
                 TestUser.OTHER_USER_ID,
                 MISSED_AT,
             )
+        }
+    }
+
+    @Test
+    fun givenLateIncomingCall_whenMissedHandlerRuns_thenPersistWithoutAnyDelay() = testScope.runTest {
+        val (arrangement, onMissedCall) = Arrangement(testScope).arrange()
+
+        onMissedCall.onMissedCall(
+            conversationId = TestConversation.ID.toString(),
+            messageTime = nativeMessageTime(),
+            userId = TestUser.OTHER_USER_ID.toString(),
+            clientId = "caller-client",
+            isVideoCall = false,
+            arg = null,
+        )
+        // No virtual time passes: a process that ends right after this must already have stored it.
+        runCurrent()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.persistMissedCall(TestConversation.ID, TestUser.OTHER_USER_ID, MISSED_AT)
         }
     }
 

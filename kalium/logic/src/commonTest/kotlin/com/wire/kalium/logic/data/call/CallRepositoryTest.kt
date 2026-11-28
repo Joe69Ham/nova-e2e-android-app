@@ -47,6 +47,7 @@ import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.id.toDao
 import com.wire.kalium.logic.data.message.Message
+import com.wire.kalium.logic.data.notification.NotificationEventsManager
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.PersistMessageUseCase
 import com.wire.kalium.logic.data.message.PendingSubconversationProposal
@@ -128,6 +129,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
 
@@ -1476,6 +1478,227 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenCallAnsweredOnAnotherSelfClientFirst_whenPersistMissedCall_thenDoNotStoreIt() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+            arrangement.messageDAO.deleteMessage(any(), any())
+        }
+    }
+
+    @Test
+    fun givenMissedCallStoredFirst_whenAnotherSelfClientAnswered_thenDeleteExactlyThatMessage() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        var storedId: String? = null
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .arrange()
+        everySuspend { arrangement.persistMessage.invoke(any()) } calls {
+            storedId = (it.args[0] as Message).id
+            Either.Right(Unit)
+        }
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        // The duplicate REJECT from the second self conversation must not delete anything else.
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        advanceUntilIdle()
+
+        val id = assertNotNull(storedId)
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMessage(id, Arrangement.conversationId.toDao())
+        }
+        // Mokkery skips calls already verified above, so this proves there was no other delete.
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+        }
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(matches { message ->
+                message.id == id && message.conversationId == Arrangement.conversationId &&
+                    message.content == MessageContent.MissedCall
+            })
+        }
+    }
+
+    @Test
+    fun givenAnswerForALaterCall_whenPersistMissedCallForTheEarlierCall_thenStoreIt() = runTest {
+        val firstSetup = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val secondSetup = firstSetup + 45.seconds
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, secondSetup, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 3.seconds, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(firstSetup.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.persistMessage.invoke(any())
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+        }
+    }
+
+    @Test
+    fun givenDeleteFails_whenAnotherSelfClientAnswered_thenNothingCrashes() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+        everySuspend { arrangement.messageDAO.deleteMessage(any(), any()) } calls { error("database closed") }
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+        }
+        // The message is still there, so its notification must not be withdrawn.
+        verifySuspend(VerifyMode.not) {
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
+        }
+    }
+
+    @Test
+    fun givenAnswerWhileTheMissedCallIsBeingStored_thenDeleteItAndWithdrawItsNotification() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        var storedId: String? = null
+        lateinit var repository: CallRepository
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .arrange()
+        repository = callRepository
+        everySuspend { arrangement.persistMessage.invoke(any()) } calls {
+            storedId = (it.args[0] as Message).id
+            // The own answer is handled by the event pipeline while the insert is still running.
+            repository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+            Either.Right(Unit)
+        }
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        val id = assertNotNull(storedId)
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMessage(id, Arrangement.conversationId.toDao())
+        }
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(matches { it.id == id })
+        }
+    }
+
+    @Test
+    fun givenWithdrawingTheNotificationFails_whenAnotherSelfClientAnswered_thenNothingCrashes() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+        everySuspend { arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any()) } calls {
+            error("no collector")
+        }
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
+        }
+    }
+
+    @Test
+    fun givenMissedCallRowFromAnEarlierRun_whenAnotherSelfClientAnswersLater_thenKeepItAndDeleteNothing() = runTest {
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(true)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        // A repeated AVS report for the same call is now refused, not left half-claimed.
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.hasMessageFromSenderAtTime(any(), any(), any(), any())
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+            arrangement.messageDAO.deleteMessage(any(), any())
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
+        }
+    }
+
+    @Test
+    fun givenTwoCallersInTheSameConversation_whenOnlyTheSecondCallIsAnswered_thenTheFirstIsStoredAsMissed() = runTest {
+        val firstSetup = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val secondSetup = firstSetup + 20.seconds
+        val secondCaller = UserId(value = "secondCaller", domain = "domain")
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, secondCaller, secondSetup, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 4.seconds, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(firstSetup.epochSeconds)
+        )
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, secondCaller, Instant.fromEpochSeconds(secondSetup.epochSeconds)
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.persistMessage.invoke(matches { it.senderUserId == Arrangement.callerId })
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
@@ -2475,6 +2698,7 @@ class CallRepositoryTest {
         val callDAO = mock<CallDAO>(mode = MockMode.autoUnit)
         val messageDAO = mock<MessageDAO>(mode = MockMode.autoUnit)
         val serverTimeApi: ServerTimeApi = mock<ServerTimeApi>()
+        val notificationEventsManager = mock<NotificationEventsManager>(mode = MockMode.autoUnit)
 
         val callMapper = CallMapperImpl(qualifiedIdMapper)
         private val federatedIdMapper = FederatedIdMapperImpl(TestUser.SELF.id, qualifiedIdMapper, sessionRepository)
@@ -2502,6 +2726,7 @@ class CallRepositoryTest {
             kaliumDispatchers = kaliumTestDispatcher,
             transactionProvider = cryptoTransactionProvider,
             initialCallMetadataProfile = initialCallMetadataProfile,
+            notificationEventsManager = notificationEventsManager,
         )
 
         init {

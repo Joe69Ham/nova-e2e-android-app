@@ -63,6 +63,7 @@ import com.wire.kalium.logic.data.id.toDao
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.PersistMessageUseCase
+import com.wire.kalium.logic.data.notification.NotificationEventsManager
 import com.wire.kalium.logic.data.message.PendingSubconversationProposals
 import com.wire.kalium.logic.data.team.TeamRepository
 import com.wire.kalium.logic.data.user.UserId
@@ -80,6 +81,7 @@ import com.wire.kalium.persistence.dao.message.MessageEntity
 import com.wire.kalium.util.DateTimeUtil
 import com.wire.kalium.util.KaliumDispatcher
 import com.wire.kalium.util.KaliumDispatcherImpl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -163,9 +165,24 @@ internal interface CallRepository {
 
     /**
      * Stores a missed-call system message for a caller known from AVS.
-     * Does nothing when the same conversation, caller and instant are already stored.
+     * Does nothing when the same conversation, caller and instant are already stored, or when another own
+     * client already answered or rejected exactly that call (see [noteCallHandledOnAnotherSelfClient]).
      */
     suspend fun persistMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant)
+
+    /**
+     * Remembers an incoming SETUP offer from [callerId] at [time], so a later own answer or reject on another
+     * client can be tied to exactly this call. [sessionId] is the raw econn `sessid`, if any.
+     * In-memory only; never suspends or touches the database.
+     */
+    fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?)
+
+    /**
+     * Another own client answered or rejected the call ringing in [conversationId] at [time].
+     * That call is then not stored as missed. If it was already stored by this process, exactly that one
+     * message is deleted in the background. Never suspends and never waits for the database.
+     */
+    fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant, sessionId: String?)
     suspend fun joinMlsConference(
         conversationId: ConversationId,
         onJoined: suspend () -> Unit,
@@ -207,6 +224,8 @@ internal class CallDataSource(
     private val federatedIdMapper: FederatedIdMapper,
     kaliumDispatchers: KaliumDispatcher = KaliumDispatcherImpl,
     initialCallMetadataProfile: CallMetadataProfile = CallMetadataProfile(), // For testing purposes
+    private val notificationEventsManager: NotificationEventsManager,
+    private val missedCallsHandledElsewhere: MissedCallsHandledElsewhere = MissedCallsHandledElsewhere(),
 ) : CallRepository {
 
     private var _callMetadataProfile: MutableStateFlow<CallMetadataProfile> = MutableStateFlow(initialCallMetadataProfile)
@@ -494,23 +513,79 @@ internal class CallDataSource(
         callerId: UserId,
         messageTime: Instant,
     ) = mutexProvider.withLock(conversationId) {
+        val key = MissedCallsHandledElsewhere.CallKey(conversationId, callerId, messageTime.epochSeconds)
+        if (!missedCallsHandledElsewhere.tryClaimForPersisting(key)) {
+            callingLogger.i("[CallRepository] -> Call was answered or rejected on another own client, not missed")
+            return@withLock
+        }
         if (hasPersistedMissedCall(conversationId, callerId, messageTime)) {
             callingLogger.i("[CallRepository] -> Missed call already stored, skipping")
+            missedCallsHandledElsewhere.onNotStored(key)
             return@withLock
         }
         callingLogger.i("[CallRepository] -> Persisting missed call reported by AVS")
-        persistMessage(
-            Message.System(
-                id = Uuid.random().toString(),
-                content = MessageContent.MissedCall,
-                conversationId = conversationId,
-                date = messageTime,
-                senderUserId = callerId,
-                status = Message.Status.Sent,
-                visibility = Message.Visibility.VISIBLE,
-                expirationData = null,
+        val message = missedCallMessage(Uuid.random().toString(), conversationId, callerId, messageTime)
+        persistMessage(message).onSuccess {
+            if (missedCallsHandledElsewhere.onPersisted(key, message.id)) {
+                scope.launch { removeMissedCallHandledElsewhere(message) }
+            }
+        }.onFailure {
+            missedCallsHandledElsewhere.onNotStored(key)
+        }
+        Unit
+    }
+
+    override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?) {
+        missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time, sessionId)
+    }
+
+    override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant, sessionId: String?) {
+        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time, sessionId)?.let { stored ->
+            val message = missedCallMessage(
+                id = stored.messageId,
+                conversationId = stored.key.conversationId,
+                callerId = stored.key.callerId,
+                messageTime = Instant.fromEpochSeconds(stored.key.setupEpochSeconds),
             )
+            scope.launch { removeMissedCallHandledElsewhere(message) }
+        }
+    }
+
+    private fun missedCallMessage(id: String, conversationId: ConversationId, callerId: UserId, messageTime: Instant) =
+        Message.System(
+            id = id,
+            content = MessageContent.MissedCall,
+            conversationId = conversationId,
+            date = messageTime,
+            senderUserId = callerId,
+            status = Message.Status.Sent,
+            visibility = Message.Visibility.VISIBLE,
+            expirationData = null,
         )
+
+    /**
+     * Deletes only the one MISSED_CALL message this process stored for that call, identified by its id, and
+     * withdraws its notification like a received deletion does. Always runs in the repository scope, never in
+     * the event batch or under a lock; failures are logged and ignored.
+     */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun removeMissedCallHandledElsewhere(message: Message.System) {
+        try {
+            messageDAO.deleteMessage(message.id, message.conversationId.toDao())
+            callingLogger.i("[CallRepository] -> Removed missed call answered or rejected on another own client")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            callingLogger.w("[CallRepository] -> Could not remove missed call handled elsewhere: ${e.message}")
+            return
+        }
+        try {
+            notificationEventsManager.scheduleDeleteMessageNotification(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            callingLogger.w("[CallRepository] -> Could not withdraw the missed call notification: ${e.message}")
+        }
     }
 
     override suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId) {

@@ -34,6 +34,12 @@ import kotlin.time.Instant
 /**
  * AVS calls this on the calling thread when a 1:1 SETUP is older than the setup timeout.
  * It does not ring. The missed call is stored locally; the existing message pipeline notifies.
+ *
+ * Stored right away: AVS does not report the call again and the event is already acknowledged, so any
+ * delay could lose a real missed call if the process or session ends. When another own client answered
+ * or rejected the call, that is known before (nothing is stored) or arrives later in the same backlog;
+ * then exactly this one message is removed (see [CallRepository.noteCallHandledOnAnotherSelfClient]).
+ * Notifications are only shown once sync is live, after that backlog.
  */
 internal class OnMissedCall(
     private val callRepository: CallRepository,
