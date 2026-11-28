@@ -57,6 +57,7 @@ class MeetingNotificationManager @Inject constructor(
     }
 
     fun showReminder(reminder: MeetingReminder, userId: UserId) {
+        // AlarmManager reminder, not a notification from the FCM sync. Do not count it.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {
@@ -65,7 +66,6 @@ class MeetingNotificationManager @Inject constructor(
                 NotificationIds.MEETING_NOTIFICATION_ID.ordinal,
                 builder.buildReminder(reminder, userId),
             )
-            recordFcmVisibleNotification(context, NotificationConstants.getMeetingsChannelId(userId))
         }
     }
 
