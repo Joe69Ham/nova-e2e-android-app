@@ -399,13 +399,14 @@ internal class MessageDAOImpl internal constructor(
         conversationId: QualifiedIDEntity,
         senderUserId: UserIDEntity,
         date: Instant,
-    ) = withContext(writeDispatcher.value) {
+    ): Unit = withContext(writeDispatcher.value) {
         queries.deleteMissedCallFromSenderAtTime(
             conversationId,
             senderUserId,
             date,
             MessageEntity.ContentType.MISSED_CALL,
         ).await()
+        Unit
     }
 
     override suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity? = withContext(readDispatcher.value) {
