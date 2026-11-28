@@ -40,7 +40,10 @@ import java.util.concurrent.Executors
  * Das Fenster misst [SystemClock.elapsedRealtime], nicht die Wanduhr.
  * Eine Änderung der Uhrzeit verschiebt es nicht. Weil elapsedRealtime mit
  * dem Boot neu beginnt, gilt ein gespeicherter Zeitpunkt nur zusammen mit
- * [Settings.Global.BOOT_COUNT].
+ * einem [Settings.Global.BOOT_COUNT] größer als 0. 0, auch nach einem
+ * Lesefehler, gilt als unbekannt: offene Zeitpunkte werden nicht
+ * übernommen, sondern als "ohne" verbucht. Ein Zeitpunkt nach jetzt
+ * gilt als abgelaufen.
  *
  * Dauerhaft liegen die vier Zähler, die Boot-Kennung und höchstens [MAX_OPEN]
  * offene Zeitpunkte in denselben SharedPreferences. Nur Zahlen, keine Kennung,
@@ -68,9 +71,9 @@ internal class FcmHighPriorityStats(
         val boot = bootCount.current()
         val kept = ArrayDeque<Long>()
         var dropped = 0L
-        if (stored.bootCount == boot) {
+        if (boot > 0 && stored.bootCount == boot) {
             for (at in stored.openWakeElapsed) {
-                if (now - at <= windowMs) kept.addLast(at) else dropped++
+                if (isOpenWakeExpired(at, now, windowMs)) dropped++ else kept.addLast(at)
             }
         } else {
             dropped += stored.openWakeElapsed.size.toLong()
@@ -164,11 +167,13 @@ internal class FcmHighPriorityStats(
     /** Entfernt abgelaufene Wecksignale. Der Zähler steigt erst in [persistExpired]. */
     private fun dropExpired(): Long {
         val now = clock.now()
+        val kept = ArrayDeque<Long>()
         var expired = 0L
-        while (pendingWakeAt.isNotEmpty() && now - pendingWakeAt.first() > windowMs) {
-            pendingWakeAt.removeFirst()
-            expired++
+        while (pendingWakeAt.isNotEmpty()) {
+            val at = pendingWakeAt.removeFirst()
+            if (isOpenWakeExpired(at, now, windowMs)) expired++ else kept.addLast(at)
         }
+        pendingWakeAt.addAll(kept)
         return expired
     }
 
@@ -207,11 +212,15 @@ internal object ElapsedRealtimeClock : FcmMonotonicClock {
     override fun now(): Long = SystemClock.elapsedRealtime()
 }
 
-/** [Settings.Global.BOOT_COUNT]. Tests pass a fixed value. */
+/** [Settings.Global.BOOT_COUNT]. Tests pass a fixed value. 0 means unknown. */
 internal fun interface FcmBootCount {
     fun current(): Int
 }
 
+/**
+ * [Settings.Global.BOOT_COUNT]. A missing value or a failed read is 0.
+ * [FcmHighPriorityStats] does not restore open timestamps for 0.
+ */
 internal class SettingsGlobalBootCount(
     context: Context
 ) : FcmBootCount {
@@ -221,6 +230,10 @@ internal class SettingsGlobalBootCount(
         Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, 0)
     }.getOrDefault(0)
 }
+
+/** A stamp ahead of [now], or older than [windowMs], is no longer open. Age equal to the window stays open. */
+internal fun isOpenWakeExpired(at: Long, now: Long, windowMs: Long): Boolean =
+    at > now || at < now - windowMs
 
 internal enum class FcmOriginalPriority {
     HIGH,
@@ -251,10 +264,12 @@ internal data class FcmHighPriorityCounters(
 )
 
 internal class SharedPreferencesFcmHighPriorityStatsStore(
-    context: Context,
+    private val prefs: SharedPreferences,
 ) : FcmHighPriorityStatsStore {
-    private val prefs: SharedPreferences =
+
+    constructor(context: Context) : this(
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    )
 
     override fun read(): FcmHighPrioritySnapshot {
         val count = prefs.getInt(KEY_OPEN_COUNT, 0).coerceIn(0, FcmHighPriorityStats.MAX_OPEN)
@@ -319,9 +334,12 @@ internal fun countsAsVisibleNotification(
     channelGroupBlocked: Boolean = false,
     notificationsPaused: Boolean = false,
 ): Boolean {
-    if (!notificationsEnabled || notificationsPaused || channelGroupBlocked) return false
-    val importance = channelImportance ?: return false
-    return importance != NotificationManager.IMPORTANCE_NONE
+    val importance = channelImportance
+    return notificationsEnabled &&
+        !notificationsPaused &&
+        !channelGroupBlocked &&
+        importance != null &&
+        importance != NotificationManager.IMPORTANCE_NONE
 }
 
 internal data class FcmChannelVisibility(
@@ -349,9 +367,8 @@ internal fun readPlatformNotificationVisibility(context: Context, channelId: Str
 
 private fun readChannelGroupBlocked(manager: NotificationManager?, channel: NotificationChannel?): Boolean {
     if (manager == null || channel == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
-    val groupId = channel.group
-    if (groupId.isNullOrEmpty()) return false
-    return manager.getNotificationChannelGroup(groupId)?.isBlocked == true
+    val groupId = channel.group?.takeIf { it.isNotEmpty() }
+    return groupId != null && manager.getNotificationChannelGroup(groupId)?.isBlocked == true
 }
 
 private fun readNotificationsPaused(manager: NotificationManager?): Boolean {

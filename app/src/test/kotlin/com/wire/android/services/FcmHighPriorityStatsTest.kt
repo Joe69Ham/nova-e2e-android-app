@@ -282,6 +282,109 @@ class FcmHighPriorityStatsTest {
     }
 
     @Test
+    fun `given wakes at 0s and 30s when notifications arrive at 40s and 70s then only fifo counts both`() {
+        val clock = FakeClock()
+        val stats = stats(clock)
+
+        stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        clock.advance(30_000)
+        stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        clock.advance(10_000)
+        stats.onVisibleNotification()
+        clock.advance(30_000)
+        stats.onVisibleNotification()
+
+        assertEquals(2L, stats.snapshot().high)
+        assertEquals(2L, stats.snapshot().withNotification)
+        assertEquals(0L, stats.snapshot().withoutNotification)
+    }
+
+    @Test
+    fun `given a later wake ahead of now when an older wake is still open then the later one counts as without`() {
+        val clock = FakeClock()
+        val stats = stats(clock)
+
+        stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        clock.advance(1_000)
+        stats.onWakeSignal(FcmOriginalPriority.HIGH)
+        clock.now = 500
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        stats.onVisibleNotification()
+        assertEquals(1L, stats.snapshot().withNotification)
+        assertEquals(1L, stats.snapshot().withoutNotification)
+    }
+
+    @Test
+    fun `given a stored wake ahead of now when a new instance loads then it counts as without`() {
+        val store = MemoryStore()
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = FcmHighPriorityCounters(high = 1),
+                bootCount = BOOT,
+                openWakeElapsed = listOf(1_000L)
+            )
+        )
+
+        val stats = FcmHighPriorityStats(
+            clock = FakeClock(now = 999L),
+            store = store,
+            bootCount = FcmBootCount { BOOT },
+            log = {}
+        )
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        assertEquals(0L, stats.snapshot().withNotification)
+        assertEquals(emptyList<Long>(), store.read().openWakeElapsed)
+    }
+
+    @Test
+    fun `given boot count 0 when a new instance loads then stored open wakes count as without`() {
+        val store = MemoryStore()
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = FcmHighPriorityCounters(high = 1),
+                bootCount = 0,
+                openWakeElapsed = listOf(0L)
+            )
+        )
+
+        val stats = FcmHighPriorityStats(
+            clock = FakeClock(),
+            store = store,
+            bootCount = FcmBootCount { 0 },
+            log = {}
+        )
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        assertEquals(0L, stats.snapshot().withNotification)
+        assertEquals(emptyList<Long>(), store.read().openWakeElapsed)
+        assertEquals(0, store.read().bootCount)
+    }
+
+    @Test
+    fun `given a stored wake from a known boot when the boot read is 0 then it counts as without`() {
+        val store = MemoryStore()
+        store.write(
+            FcmHighPrioritySnapshot(
+                counters = FcmHighPriorityCounters(high = 1),
+                bootCount = BOOT,
+                openWakeElapsed = listOf(0L)
+            )
+        )
+
+        val stats = FcmHighPriorityStats(
+            clock = FakeClock(),
+            store = store,
+            bootCount = FcmBootCount { 0 },
+            log = {}
+        )
+
+        assertEquals(1L, stats.snapshot().withoutNotification)
+        assertEquals(emptyList<Long>(), store.read().openWakeElapsed)
+    }
+
+    @Test
     fun `given the production clock when wiring stats then it is elapsed realtime`() {
         assertSame(ElapsedRealtimeClock, FcmHighPriorityStatsAccess.clock)
     }
