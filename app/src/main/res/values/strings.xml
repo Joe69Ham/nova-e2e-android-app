@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!--
   ~ Wire
   ~ Copyright (C) 2024 Wire Swiss GmbH
+  ~ Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
   ~
   ~ This program is free software: you can redistribute it and/or modify
   ~ it under the terms of the GNU General Public License as published by
@@ -271,7 +272,7 @@
     <!-- Wire Urls - Non translatable -->
     <string name="url_wire_website" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_terms_of_use_legal" translatable="false">https://novaos.cloud/terms</string>
-    <string name="url_privacy_policy" translatable="false">https://novaos.cloud/privacy</string>
+    <string name="url_privacy_policy" translatable="false">https://novaos.cloud/e2e/privacy</string>
     <string name="url_wire_plans" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_team_management_login" translatable="false">https://teams.e2e.novaos.cloud</string>
     <string name="url_wire_enterprise" translatable="false">https://novaos.cloud/e2e</string>
