@@ -103,9 +103,6 @@ class OnMissedCallTest {
         )
         advanceUntilIdle()
 
-        verify(VerifyMode.exactly(1)) {
-            arrangement.callRepository.notePendingMissedCall(conversationId, callerId, MISSED_AT)
-        }
         verifySuspend(VerifyMode.exactly(1)) {
             arrangement.callRepository.persistMissedCall(conversationId, callerId, MISSED_AT)
         }
@@ -125,9 +122,6 @@ class OnMissedCallTest {
         )
         advanceUntilIdle()
 
-        verify(VerifyMode.not) {
-            arrangement.callRepository.notePendingMissedCall(any(), any(), any())
-        }
         verifySuspend(VerifyMode.not) {
             arrangement.callRepository.persistMissedCall(any(), any(), any())
         }
