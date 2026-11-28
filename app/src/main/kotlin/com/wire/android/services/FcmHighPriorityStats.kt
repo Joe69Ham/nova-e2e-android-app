@@ -17,6 +17,7 @@
  */
 package com.wire.android.services
 
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
@@ -306,31 +307,56 @@ internal class SharedPreferencesFcmHighPriorityStatsStore(
 }
 
 /**
- * Sichtbar heißt: Benachrichtigungen sind an und der Kanal ist nicht [NotificationManager.IMPORTANCE_NONE].
- * Ein noch nicht angelegter Kanal (importance null) gilt als sichtbar.
+ * Sichtbar heißt: Benachrichtigungen sind an und nicht pausiert, der Kanal existiert
+ * und ist nicht [NotificationManager.IMPORTANCE_NONE], und seine Kanalgruppe ist nicht
+ * gesperrt. Ein fehlender Kanal (importance null, auch vor API 26) zählt als unsichtbar.
+ * Pausiert ist [NotificationManager.areNotificationsPaused] ab API 29.
+ * Eine gesperrte Gruppe ist [NotificationChannelGroup.isBlocked] ab API 28.
  */
-internal fun countsAsVisibleNotification(notificationsEnabled: Boolean, channelImportance: Int?): Boolean {
-    if (!notificationsEnabled) return false
-    return channelImportance != NotificationManager.IMPORTANCE_NONE
-}
-
-internal fun notificationChannelImportance(context: Context, channelId: String): Int? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-    val manager = context.getSystemService(NotificationManager::class.java) ?: return null
-    return manager.getNotificationChannel(channelId)?.importance
+internal fun countsAsVisibleNotification(
+    notificationsEnabled: Boolean,
+    channelImportance: Int?,
+    channelGroupBlocked: Boolean = false,
+    notificationsPaused: Boolean = false,
+): Boolean {
+    if (!notificationsEnabled || notificationsPaused || channelGroupBlocked) return false
+    val importance = channelImportance ?: return false
+    return importance != NotificationManager.IMPORTANCE_NONE
 }
 
 internal data class FcmChannelVisibility(
     val notificationsEnabled: Boolean,
     val channelImportance: Int?,
+    val channelGroupBlocked: Boolean = false,
+    val notificationsPaused: Boolean = false,
 )
 
 internal fun readPlatformNotificationVisibility(context: Context, channelId: String): FcmChannelVisibility {
     val appContext = context.applicationContext
+    val enabled = NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        return FcmChannelVisibility(notificationsEnabled = enabled, channelImportance = null)
+    }
+    val manager = appContext.getSystemService(NotificationManager::class.java)
+    val channel = manager?.getNotificationChannel(channelId)
     return FcmChannelVisibility(
-        notificationsEnabled = NotificationManagerCompat.from(appContext).areNotificationsEnabled(),
-        channelImportance = notificationChannelImportance(appContext, channelId),
+        notificationsEnabled = enabled,
+        channelImportance = channel?.importance,
+        channelGroupBlocked = readChannelGroupBlocked(manager, channel),
+        notificationsPaused = readNotificationsPaused(manager),
     )
+}
+
+private fun readChannelGroupBlocked(manager: NotificationManager?, channel: NotificationChannel?): Boolean {
+    if (manager == null || channel == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+    val groupId = channel.group
+    if (groupId.isNullOrEmpty()) return false
+    return manager.getNotificationChannelGroup(groupId)?.isBlocked == true
+}
+
+private fun readNotificationsPaused(manager: NotificationManager?): Boolean {
+    if (manager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    return manager.areNotificationsPaused()
 }
 
 /**
@@ -345,6 +371,8 @@ internal fun recordFcmVisibleNotification(context: Context, channelId: String) {
             val visible = countsAsVisibleNotification(
                 notificationsEnabled = visibility.notificationsEnabled,
                 channelImportance = visibility.channelImportance,
+                channelGroupBlocked = visibility.channelGroupBlocked,
+                notificationsPaused = visibility.notificationsPaused,
             )
             if (!visible) return@runCatching
             FcmHighPriorityStatsAccess.recordVisible(context)

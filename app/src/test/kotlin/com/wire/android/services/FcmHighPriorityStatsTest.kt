@@ -180,7 +180,21 @@ class FcmHighPriorityStatsTest {
         assertFalse(countsAsVisibleNotification(notificationsEnabled = false, channelImportance = NotificationManager.IMPORTANCE_HIGH))
         assertFalse(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = NotificationManager.IMPORTANCE_NONE))
         assertTrue(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = NotificationManager.IMPORTANCE_DEFAULT))
-        assertTrue(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = null))
+        assertFalse(countsAsVisibleNotification(notificationsEnabled = true, channelImportance = null))
+        assertFalse(
+            countsAsVisibleNotification(
+                notificationsEnabled = true,
+                channelImportance = NotificationManager.IMPORTANCE_HIGH,
+                channelGroupBlocked = true,
+            )
+        )
+        assertFalse(
+            countsAsVisibleNotification(
+                notificationsEnabled = true,
+                channelImportance = NotificationManager.IMPORTANCE_HIGH,
+                notificationsPaused = true,
+            )
+        )
     }
 
     @Test

@@ -131,8 +131,9 @@ class MessageNotificationManager
         notificationManagerCompat.cancel(NotificationConstants.getMessagesSummaryId(userId))
     }
 
-    private fun recordVisibleWake(userId: QualifiedID) {
-        recordFcmVisibleNotification(context, NotificationConstants.getMessagesChannelId(userId))
+    private fun recordVisibleWake(notification: Notification) {
+        val channelId = NotificationCompat.getChannelId(notification) ?: return
+        recordFcmVisibleNotification(context, channelId)
     }
 
     private fun showSummaryIfNeeded(userId: QualifiedID, activeNotifications: Array<StatusBarNotification>, userName: String) {
@@ -161,7 +162,7 @@ class MessageNotificationManager
         getConversationNotification(conversation, userId, activeNotifications)?.let { notification ->
             appLogger.i("$TAG adding ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            recordVisibleWake(userId)
+            recordVisibleWake(notification)
         }
     }
 
@@ -177,7 +178,7 @@ class MessageNotificationManager
         getUpdatedConversationNotification(notificationId, userId, updateMessages, activeNotifications)?.let { notification ->
             appLogger.i("$TAG updating ConversationNotification")
             notificationManagerCompat.notify(notificationId, notification)
-            recordVisibleWake(userId)
+            recordVisibleWake(notification)
         } ?: notificationManagerCompat.cancel(notificationId)
     }
 
