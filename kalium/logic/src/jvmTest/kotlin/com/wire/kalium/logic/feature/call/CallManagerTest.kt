@@ -39,9 +39,11 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
 import com.wire.kalium.logic.data.id.FederatedIdMapper
+import com.wire.kalium.logic.data.id.GroupID
 import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.message.Message
+import com.wire.kalium.logic.data.mls.CipherSuite
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.CallManagerImpl.Companion.DEFAULT_NETWORK_QUALITY_INTERVAL_SECONDS
@@ -65,9 +67,11 @@ import dev.mokkery.matcher.matches
 import dev.mokkery.mock
 import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
+import dev.mokkery.verifySuspend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -226,6 +230,75 @@ internal class CallManagerTest {
         }
     }
 
+    @Test
+    fun givenMlsJoinFailsOnce_whenAnsweringCall_thenJoinIsRetriedAndAvsIsAnswered() = runTest {
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { attempt -> if (attempt == 1) Either.Left(CoreFailure.Unknown(null)) else Either.Right(Unit) }
+            .arrange()
+        arrangement.metadata = MLS_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_answer(any(), any(), any(), any()) }
+
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(2)) { arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any()) }
+        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_answer(BASE_HANDLE, CALL_CONV_ID.toString(), any(), false) }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
+        callManager.cancelJobs()
+    }
+
+    @Test
+    fun givenMlsJoinKeepsFailing_whenAnsweringCall_thenCallIsEndedInsteadOfStayingConnecting() = runTest {
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
+            .arrange()
+        arrangement.metadata = MLS_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1 + CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size)) {
+            arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any())
+        }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_answer(any(), any(), any(), any()) }
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED) }
+        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_end(BASE_HANDLE, CALL_CONV_ID.toString()) }
+        callManager.cancelJobs()
+    }
+
+    @Test
+    fun givenCallClosedAfterFailedMlsJoin_whenRetryIsDue_thenNoFurtherJoinAndNoEnd() = runTest {
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
+            .arrange()
+        arrangement.metadata = MLS_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        arrangement.metadata = MLS_CALL_METADATA.copy(callStatus = CallStatus.CLOSED)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any()) }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
+        callManager.cancelJobs()
+    }
+
+    @Test
+    fun givenFailedMlsJoin_whenUserEndsCall_thenPendingRetryIsCancelled() = runTest {
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
+            .arrange()
+        arrangement.metadata = MLS_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        callManager.endCall(CALL_CONV_ID)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any()) }
+        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_end(any(), any()) }
+        callManager.cancelJobs()
+    }
+
     inner class Arrangement(private val kaliumTestDispatcher: KaliumDispatcher) {
         internal val calling = mock<Calling>(MockMode.autoUnit)
         internal val callRepository = mock<CallRepository>()
@@ -246,6 +319,18 @@ internal class CallManagerTest {
         internal val selfUserId = UserId(value = "selfUserId", domain = "selfDomain")
         internal val kaliumConfigs = KaliumConfigs()
         internal val callMapper = CallMapperImpl(qualifiedIdMapper)
+        var metadata: CallMetadata? = null
+
+        fun withMlsJoinResults(result: (attempt: Int) -> Either<CoreFailure, Unit>) = apply {
+            var attempts = 0
+            every { callRepository.getCallMetadata(CALL_CONV_ID) } calls { metadata }
+            everySuspend { callRepository.joinMlsConference(any(), any(), any()) } calls { args ->
+                @Suppress("UNCHECKED_CAST")
+                val onJoined = args.args[1] as suspend () -> Unit
+                result(++attempts).also { if (it is Either.Right) onJoined() }
+            }
+            everySuspend { callRepository.updateCallStatusById(any(), any()) } returns Unit
+        }
 
         fun onCurrentClientIdReturning(result: Either<CoreFailure, ClientId>) = apply {
             everySuspend { currentClientIdProvider() } returns result
@@ -343,6 +428,22 @@ internal class CallManagerTest {
             status = Message.Status.Sent,
             isSelfMessage = false,
             expirationData = null
+        )
+        private val MLS_CALL_METADATA = CallMetadata(
+            callerId = TestCall.CALLER_ID,
+            isMuted = false,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            conversationName = null,
+            conversationType = Conversation.Type.OneOnOne,
+            callerName = null,
+            callerTeamName = null,
+            establishedTime = null,
+            callStatus = CallStatus.INCOMING,
+            protocol = Conversation.ProtocolInfo.MLS(
+                GroupID("group"), Conversation.ProtocolInfo.MLSCapable.GroupState.ESTABLISHED,
+                1uL, Instant.DISTANT_PAST, CipherSuite.fromTag(1)
+            )
         )
         private val CALL_METADATA = CallMetadata(
             callerId = TestCall.CALLER_ID,

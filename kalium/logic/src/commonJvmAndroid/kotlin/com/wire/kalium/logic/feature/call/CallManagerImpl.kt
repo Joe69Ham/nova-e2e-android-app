@@ -29,7 +29,10 @@ import com.wire.kalium.calling.callbacks.MetricsHandler
 import com.wire.kalium.calling.callbacks.ReadyHandler
 import com.wire.kalium.calling.types.Handle
 import com.wire.kalium.calling.types.Uint32_t
+import com.wire.kalium.common.error.CoreFailure
+import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logger.obfuscateId
 import com.wire.kalium.logic.cache.SelfConversationIdProvider
@@ -92,12 +95,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.encoding.Base64
+import kotlin.time.Duration.Companion.seconds
 
 @Suppress("LongParameterList", "TooManyFunctions")
 internal class CallManagerImpl internal constructor(
@@ -128,6 +134,7 @@ internal class CallManagerImpl internal constructor(
     private val job = SupervisorJob()
     private val scope = CoroutineScope(job + kaliumDispatchers.io)
     private val deferredHandle: Deferred<Handle> = startHandleAsync()
+    private val mlsAnswerRetryJobs = ConcurrentHashMap<ConversationId, Job>()
 
     private val callingMessageSender = CallingMessageSender(
         deferredHandle,
@@ -364,24 +371,36 @@ internal class CallManagerImpl internal constructor(
             val callType = if (isVideoCall) CallTypeCalling.VIDEO else CallTypeCalling.AUDIO
 
             if (callRepository.getCallMetadata(conversationId)?.protocol is Conversation.ProtocolInfo.MLS) {
-                callRepository.joinMlsConference(
-                    conversationId = conversationId,
-                    onJoined = {
-                        wcall_answer(
-                            inst = deferredHandle.await(),
-                            conversationId = federatedIdMapper.parseToFederatedId(conversationId),
-                            callType = callType.avsValue,
-                            cbrEnabled = isAudioCbr
-                        )
-                        callingLogger.i(
-                            "$tagWithUserId: wcall_answer() called -> Incoming call for conversationId: " +
-                                    "${conversationId.toLogString()} answered"
-                        )
-                    },
-                    onEpochChange = { conversationId, epochInfo ->
-                        updateEpochInfo(conversationId, epochInfo)
-                    }
-                )
+                val joinAndAnswer: suspend () -> Either<CoreFailure, Unit> = {
+                    callRepository.joinMlsConference(
+                        conversationId = conversationId,
+                        onJoined = {
+                            wcall_answer(
+                                inst = deferredHandle.await(),
+                                conversationId = federatedIdMapper.parseToFederatedId(conversationId),
+                                callType = callType.avsValue,
+                                cbrEnabled = isAudioCbr
+                            )
+                            callingLogger.i(
+                                "$tagWithUserId: wcall_answer() called -> Incoming call for conversationId: " +
+                                        "${conversationId.toLogString()} answered"
+                            )
+                        },
+                        onEpochChange = { conversationId, epochInfo ->
+                            updateEpochInfo(conversationId, epochInfo)
+                        }
+                    )
+                }
+                mlsAnswerRetryJobs.remove(conversationId)?.cancel()
+                joinAndAnswer().onFailure { failure ->
+                    // Nova E2E: without the subconversation join AVS is never answered and stays incoming,
+                    // so the microphone never starts while the UI shows "Connecting…". Retry briefly.
+                    callingLogger.w(
+                        "$tagWithUserId: MLS conference join for answer failed for conversationId: " +
+                                "${conversationId.toLogString()}, retrying: $failure"
+                    )
+                    scheduleMlsAnswerRetry(conversationId, joinAndAnswer)
+                }
             } else {
                 wcall_answer(
                     inst = deferredHandle.await(),
@@ -397,7 +416,45 @@ internal class CallManagerImpl internal constructor(
         }
     }
 
+    private fun scheduleMlsAnswerRetry(conversationId: ConversationId, joinAndAnswer: suspend () -> Either<CoreFailure, Unit>) {
+        val retryJob = scope.launch(start = CoroutineStart.LAZY) {
+            for (backoff in MLS_ANSWER_RETRY_DELAYS) {
+                delay(backoff)
+                if (!isAwaitingAnswer(conversationId)) {
+                    callingLogger.i("$tagWithUserId: call ${conversationId.toLogString()} no longer waiting, MLS answer retry stopped")
+                    return@launch
+                }
+                when (val result = joinAndAnswer()) {
+                    is Either.Left ->
+                        callingLogger.w("$tagWithUserId: MLS answer retry failed for ${conversationId.toLogString()}: ${result.value}")
+                    is Either.Right -> {
+                        callingLogger.i("$tagWithUserId: MLS answer retry joined ${conversationId.toLogString()}")
+                        return@launch
+                    }
+                }
+            }
+            if (isAwaitingAnswer(conversationId)) endCallAfterFailedMlsAnswer(conversationId)
+        }
+        mlsAnswerRetryJobs.put(conversationId, retryJob)?.cancel()
+        retryJob.invokeOnCompletion { mlsAnswerRetryJobs.remove(conversationId, retryJob) }
+        retryJob.start()
+    }
+
+    private fun isAwaitingAnswer(conversationId: ConversationId): Boolean =
+        callRepository.getCallMetadata(conversationId)?.callStatus in MLS_ANSWER_RETRY_STATUSES
+
+    /** Same as the user ending the call from the connecting screen, so the UI and the system call do not stay open. */
+    private suspend fun endCallAfterFailedMlsAnswer(conversationId: ConversationId) {
+        callingLogger.w("$tagWithUserId: MLS conference join kept failing, ending call ${conversationId.toLogString()}")
+        val isGroup = callRepository.getCallMetadata(conversationId)?.conversationType is Conversation.Type.Group
+        callRepository.updateCallStatusById(conversationId, if (isGroup) CallStatus.CLOSED_INTERNALLY else CallStatus.CLOSED)
+        withCalling {
+            wcall_end(inst = it, conversationId = federatedIdMapper.parseToFederatedId(conversationId))
+        }
+    }
+
     override suspend fun endCall(conversationId: ConversationId) = withCalling {
+        mlsAnswerRetryJobs.remove(conversationId)?.cancel()
         callingLogger.d("$tagWithUserId: endCall -> Calling wcall_end() for conversationId: " + conversationId.toLogString())
         wcall_end(
             inst = deferredHandle.await(),
@@ -406,6 +463,7 @@ internal class CallManagerImpl internal constructor(
     }
 
     override suspend fun rejectCall(conversationId: ConversationId) = withCalling {
+        mlsAnswerRetryJobs.remove(conversationId)?.cancel()
         callingLogger.d("$tagWithUserId: rejectCall -> Calling wcall_reject() for conversationId: " + conversationId.toLogString())
         wcall_reject(
             inst = deferredHandle.await(),
@@ -720,5 +778,9 @@ internal class CallManagerImpl internal constructor(
         internal const val TAG = "CallManager"
         internal const val DEFAULT_NETWORK_QUALITY_INTERVAL_SECONDS = 5
         internal const val UTF8_ENCODING = "UTF-8"
+
+        /** About 30 s in total: covers a short network loss while the caller is still ringing. */
+        internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)
+        private val MLS_ANSWER_RETRY_STATUSES = setOf(CallStatus.INCOMING, CallStatus.STILL_ONGOING)
     }
 }
