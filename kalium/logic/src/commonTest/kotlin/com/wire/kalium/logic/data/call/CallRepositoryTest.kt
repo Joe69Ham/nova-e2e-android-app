@@ -1476,6 +1476,98 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenAnswerOnAnotherClientBeforePersist_whenPersisting_thenDoNotStoreThatMissedCall() = runTest {
+        val messageTime = Instant.fromEpochSeconds(1_700_000_100)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.notePendingMissedCall(Arrangement.conversationId, Arrangement.callerId, messageTime)
+        callRepository.retractMissedCallHandledOnAnotherClient(Arrangement.conversationId, messageTime)
+        callRepository.persistMissedCall(Arrangement.conversationId, Arrangement.callerId, messageTime)
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.persistMessage.invoke(any())
+        }
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMissedCall(
+                Arrangement.conversationId.toDao(),
+                Arrangement.callerId.toDao(),
+                messageTime,
+            )
+        }
+    }
+
+    @Test
+    fun givenTwoRememberedMissedCalls_whenOwnRejectArrives_thenDeleteOnlyTheLatestAtOrBeforeIt() = runTest {
+        val older = Instant.fromEpochSeconds(1_700_000_000)
+        val newer = Instant.fromEpochSeconds(1_700_000_100)
+        val signal = Instant.fromEpochSeconds(1_700_000_150)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.notePendingMissedCall(Arrangement.conversationId, Arrangement.callerId, older)
+        callRepository.notePendingMissedCall(Arrangement.conversationId, TestUser.OTHER_USER_ID, newer)
+        callRepository.notePendingMissedCall(Arrangement.randomConversationId, Arrangement.callerId, newer)
+        callRepository.retractMissedCallHandledOnAnotherClient(Arrangement.conversationId, signal)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.messageDAO.deleteMissedCall(
+                Arrangement.conversationId.toDao(),
+                TestUser.OTHER_USER_ID.toDao(),
+                newer,
+            )
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMissedCall(
+                Arrangement.conversationId.toDao(),
+                Arrangement.callerId.toDao(),
+                older,
+            )
+            arrangement.messageDAO.deleteMissedCall(
+                Arrangement.randomConversationId.toDao(),
+                Arrangement.callerId.toDao(),
+                newer,
+            )
+        }
+
+        callRepository.persistMissedCall(Arrangement.conversationId, Arrangement.callerId, older)
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.persistMessage.invoke(matches { message ->
+                message is Message.System &&
+                    message.date == older &&
+                    message.senderUserId == Arrangement.callerId
+            })
+        }
+    }
+
+    @Test
+    fun givenRememberedMissedCallAfterTheSignal_whenRetracting_thenLeaveItAndStillStoreIt() = runTest {
+        val missedAt = Instant.fromEpochSeconds(1_700_000_200)
+        val signal = Instant.fromEpochSeconds(1_700_000_100)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.notePendingMissedCall(Arrangement.conversationId, Arrangement.callerId, missedAt)
+        callRepository.retractMissedCallHandledOnAnotherClient(Arrangement.conversationId, signal)
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMissedCall(any(), any(), any())
+        }
+        callRepository.persistMissedCall(Arrangement.conversationId, Arrangement.callerId, missedAt)
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.persistMessage.invoke(matches { message ->
+                message is Message.System && message.date == missedAt
+            })
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())

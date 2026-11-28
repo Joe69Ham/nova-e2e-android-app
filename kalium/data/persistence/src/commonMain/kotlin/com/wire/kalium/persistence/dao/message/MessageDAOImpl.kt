@@ -395,6 +395,19 @@ internal class MessageDAOImpl internal constructor(
         ).awaitAsList().isNotEmpty()
     }
 
+    override suspend fun deleteMissedCall(
+        conversationId: QualifiedIDEntity,
+        senderUserId: UserIDEntity,
+        date: Instant,
+    ) = withContext(writeDispatcher.value) {
+        queries.deleteMissedCallFromSenderAtTime(
+            conversationId,
+            senderUserId,
+            date,
+            MessageEntity.ContentType.MISSED_CALL,
+        ).await()
+    }
+
     override suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity? = withContext(readDispatcher.value) {
         queries.selectById(id, conversationId, mapper::toEntityMessageFromView).awaitAsOneOrNull()?.let {
             withMultipartAttachments(it)

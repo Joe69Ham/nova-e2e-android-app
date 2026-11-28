@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -178,6 +179,8 @@ sealed interface MessageContent {
         @Serializable
         data class CallingValue(
             val type: String,
+            /** True when this SETUP is an answer, not the caller's offer. */
+            val resp: Boolean = false,
             @SerialName("data")
             val targets: Targets? = null,
         )

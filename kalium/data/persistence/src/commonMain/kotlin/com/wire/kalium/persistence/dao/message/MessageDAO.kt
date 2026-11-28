@@ -106,6 +106,13 @@ interface MessageDAO {
         contentType: MessageEntity.ContentType,
     ): Boolean
 
+    /** Deletes one MISSED_CALL. A different caller, instant or conversation stays. */
+    suspend fun deleteMissedCall(
+        conversationId: QualifiedIDEntity,
+        senderUserId: UserIDEntity,
+        date: Instant,
+    )
+
     suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity?
 
     suspend fun getConversationIdsWithMessage(id: String): List<ConversationIDEntity>

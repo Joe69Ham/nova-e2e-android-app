@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +23,7 @@ import com.wire.kalium.common.functional.getOrNull
 import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
+import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
@@ -47,6 +49,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     private val conversationRepository: ConversationRepository,
     private val callModerationActionsRepository: CallModerationActionsRepository,
     private val muteCall: MuteCallUseCase,
+    private val callRepository: CallRepository,
     private val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = ShouldRemoteMuteCheckerImpl(),
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : CallingMessageHandler {
@@ -59,6 +62,7 @@ internal class CallingMessageHandlerImpl internal constructor(
             message.conversationId
         }
         val callingValue = content.decodeCallingValue(json).getOrNull() ?: return
+        clearMissedCallHandledOnAnotherClient(message, callingValue, targetConversationId)
         when (callingValue.type) {
             REMOTE_MUTE_TYPE -> handleRemoteMuteMessage(
                 message = message,
@@ -68,6 +72,27 @@ internal class CallingMessageHandlerImpl internal constructor(
 
             else -> callManager.value.onCallingMessageReceived(message = message, content = content)
         }
+    }
+
+    private suspend fun clearMissedCallHandledOnAnotherClient(
+        message: Message.Signaling,
+        callingValue: MessageContent.Calling.CallingValue,
+        conversationId: ConversationId,
+    ) {
+        if (message.senderUserId != selfUserId) return
+        val selfClientId = currentClientIdProvider().getOrNull() ?: run {
+            callingLogger.w("$TAG: This client is unknown, so an own answer or reject is left untouched")
+            return
+        }
+        if (message.senderClientId == selfClientId) return
+        val handledOnAnotherClient = when (callingValue.type) {
+            SETUP_TYPE -> callingValue.resp
+            REJECT_TYPE -> true
+            else -> false
+        }
+        if (!handledOnAnotherClient) return
+        callingLogger.i("$TAG: Own call signal from another client. Clearing the matching missed call.")
+        callRepository.retractMissedCallHandledOnAnotherClient(conversationId, message.date)
     }
 
     private suspend fun handleRemoteMuteMessage(
@@ -103,5 +128,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     internal companion object {
         internal const val TAG = "CallingMessageHandler"
         internal const val REMOTE_MUTE_TYPE = "REMOTEMUTE"
+        internal const val SETUP_TYPE = "SETUP"
+        internal const val REJECT_TYPE = "REJECT"
     }
 }

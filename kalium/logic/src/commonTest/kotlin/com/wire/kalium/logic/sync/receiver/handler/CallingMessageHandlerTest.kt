@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2026 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,8 +18,11 @@
  */
 package com.wire.kalium.logic.sync.receiver.handler
 
+import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.common.functional.left
 import com.wire.kalium.common.functional.right
 import com.wire.kalium.logic.data.call.CallModerationAction
+import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.ConversationRepository
@@ -41,6 +45,7 @@ import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlin.test.Test
 
 class CallingMessageHandlerTest {
@@ -153,6 +158,94 @@ class CallingMessageHandlerTest {
         }
     }
 
+    @Test
+    fun givenOwnOtherClientAnswers_whenHandling_thenClearTheMissedCallAndStillForwardTheSignal() = runTest {
+        val (message, content) = selfSignal("SETUP", resp = true)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.retractMissedCallHandledOnAnotherClient(message.conversationId, message.date)
+            arrangement.callManager.onCallingMessageReceived(message, content)
+        }
+    }
+
+    @Test
+    fun givenOwnOtherClientRejects_whenHandling_thenClearTheMissedCall() = runTest {
+        val (message, content) = selfSignal("REJECT", resp = false)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.retractMissedCallHandledOnAnotherClient(message.conversationId, SIGNAL_TIME)
+        }
+    }
+
+    @Test
+    fun givenOwnAnswerInTargetConversation_whenHandling_thenClearThatConversation() = runTest {
+        val target = ConversationId("target-conversation", "wire.com")
+        val (message, content) = selfSignal("SETUP", resp = true)
+        val targeted = content.copy(conversationId = target)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(message.copy(content = targeted), targeted)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.retractMissedCallHandledOnAnotherClient(target, message.date)
+        }
+    }
+
+    @Test
+    fun givenOwnOfferOrSameClientOrOtherUser_whenHandling_thenLeaveTheMissedCall() = runTest {
+        val cases = listOf(
+            selfSignal("SETUP", resp = false),
+            selfSignal("SETUP", resp = true, clientId = TestClient.CLIENT_ID),
+            selfSignal("SETUP", resp = true).let { (message, content) ->
+                message.copy(senderUserId = TestUser.OTHER_USER_ID, isSelfMessage = false) to content
+            },
+        )
+        val (arrangement, handler) = Arrangement().arrange()
+
+        cases.forEach { (message, content) -> handler.handle(message, content) }
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.callRepository.retractMissedCallHandledOnAnotherClient(any(), any())
+        }
+    }
+
+    @Test
+    fun givenThisClientIsUnknown_whenOwnOtherClientAnswers_thenLeaveTheMissedCallAndStillForward() = runTest {
+        val (message, content) = selfSignal("SETUP", resp = true)
+        val (arrangement, handler) = Arrangement().withCurrentClientUnavailable().arrange()
+
+        handler.handle(message, content)
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.callRepository.retractMissedCallHandledOnAnotherClient(any(), any())
+        }
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callManager.onCallingMessageReceived(message, content)
+        }
+    }
+
+    private fun selfSignal(
+        type: String,
+        resp: Boolean,
+        clientId: ClientId = ClientId("other-client"),
+    ): Pair<Message.Signaling, MessageContent.Calling> {
+        val content = MessageContent.Calling(value = """{"type":"$type","resp":$resp}""")
+        val message = CALLING_MESSAGE.copy(
+            content = content,
+            senderUserId = TestUser.SELF.id,
+            senderClientId = clientId,
+            isSelfMessage = true,
+            date = SIGNAL_TIME,
+        )
+        return message to content
+    }
+
     private inner class Arrangement {
 
         val currentClientIdProvider: CurrentClientIdProvider = mock(MockMode.autoUnit)
@@ -160,6 +253,7 @@ class CallingMessageHandlerTest {
         val conversationRepository: ConversationRepository = mock(MockMode.autoUnit)
         val callModerationActionsRepository: CallModerationActionsRepository = mock(MockMode.autoUnit)
         val muteCallUseCase: MuteCallUseCase = mock(MockMode.autoUnit)
+        val callRepository: CallRepository = mock(MockMode.autoUnit)
         val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = mock(MockMode.autoUnit)
 
         fun withShouldRemoteMuteCheckerReturning(shouldRemoteMute: Boolean) = apply {
@@ -172,6 +266,10 @@ class CallingMessageHandlerTest {
             everySuspend {
                 currentClientIdProvider()
             } returns clientId.right()
+        }
+
+        fun withCurrentClientUnavailable() = apply {
+            everySuspend { currentClientIdProvider() } returns StorageFailure.DataNotFound.left()
         }
 
         fun withIsConversationMemberAdminReturning(isAdmin: Boolean) = apply {
@@ -192,6 +290,7 @@ class CallingMessageHandlerTest {
             conversationRepository = conversationRepository,
             callModerationActionsRepository = callModerationActionsRepository,
             muteCall = muteCallUseCase,
+            callRepository = callRepository,
             shouldRemoteMuteChecker = shouldRemoteMuteChecker,
         )
     }
@@ -205,6 +304,7 @@ class CallingMessageHandlerTest {
             value = """{"type":"REMOTEMUTE","conversationId":"${TestCall.CONVERSATION_ID}"}""",
             conversationId = null
         )
+        val SIGNAL_TIME: Instant = Instant.fromEpochSeconds(1_700_000_100)
         val CALLING_MESSAGE = Message.Signaling(
             id = "message-id",
             content = CALLING_CONTENT,
