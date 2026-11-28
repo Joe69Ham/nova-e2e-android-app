@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -133,7 +134,7 @@ class PlayingAudioMessageService : Service() {
         val btnColor = this.getColor(R.color.default_icon_color)
         val playPauseIcon = Icon.createWithResource(this, playPauseIconRes).setTint(btnColor)
         val stopIcon = Icon.createWithResource(this, R.drawable.ic_stop).setTint(btnColor)
-        val senderName = audio?.authorName?.asString(this.resources)
+        val senderName = novaAudioNotificationTitle(this, audio?.authorName?.asString(this.resources))
         val stopAudioPendingIntent = stopAudioPendingIntent(this)
         val playPauseAudioPendingIntent = playPauseAudioPendingIntent(this)
 
@@ -171,3 +172,14 @@ class PlayingAudioMessageService : Service() {
         var isServiceStarted = false
     }
 }
+
+/**
+ * Nova E2E: without notification preview the playing-audio notification (VISIBILITY_PUBLIC, also on the lock screen) shows
+ * "Nova E²E" instead of the sender's name – same rule as call notifications (903876bbf).
+ */
+internal fun novaAudioNotificationTitle(context: android.content.Context, senderName: String?): String? =
+    if (senderName == null || com.wire.android.notification.NovaNotificationPreview.isEnabled(context)) {
+        senderName
+    } else {
+        context.getString(R.string.nova_notification_hidden_title)
+    }
