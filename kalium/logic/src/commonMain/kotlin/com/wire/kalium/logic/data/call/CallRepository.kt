@@ -80,6 +80,7 @@ import com.wire.kalium.persistence.dao.message.MessageEntity
 import com.wire.kalium.util.DateTimeUtil
 import com.wire.kalium.util.KaliumDispatcher
 import com.wire.kalium.util.KaliumDispatcherImpl
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -163,9 +164,23 @@ internal interface CallRepository {
 
     /**
      * Stores a missed-call system message for a caller known from AVS.
-     * Does nothing when the same conversation, caller and instant are already stored.
+     * Does nothing when the same conversation, caller and instant are already stored, or when another own
+     * client already answered or rejected exactly that call (see [noteCallHandledOnAnotherSelfClient]).
      */
     suspend fun persistMissedCall(conversationId: ConversationId, callerId: UserId, messageTime: Instant)
+
+    /**
+     * Remembers an incoming SETUP offer from [callerId] at [time], so a later own answer or reject on another
+     * client can be tied to exactly this call. In-memory only; never suspends or touches the database.
+     */
+    fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant)
+
+    /**
+     * Another own client answered or rejected the call ringing in [conversationId] at [time].
+     * That call is then not stored as missed. If it was already stored by this process, exactly that one
+     * message is deleted in the background. Never suspends and never waits for the database.
+     */
+    fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant)
     suspend fun joinMlsConference(
         conversationId: ConversationId,
         onJoined: suspend () -> Unit,
@@ -207,6 +222,7 @@ internal class CallDataSource(
     private val federatedIdMapper: FederatedIdMapper,
     kaliumDispatchers: KaliumDispatcher = KaliumDispatcherImpl,
     initialCallMetadataProfile: CallMetadataProfile = CallMetadataProfile(), // For testing purposes
+    private val missedCallsHandledElsewhere: MissedCallsHandledElsewhere = MissedCallsHandledElsewhere(),
 ) : CallRepository {
 
     private var _callMetadataProfile: MutableStateFlow<CallMetadataProfile> = MutableStateFlow(initialCallMetadataProfile)
@@ -494,14 +510,20 @@ internal class CallDataSource(
         callerId: UserId,
         messageTime: Instant,
     ) = mutexProvider.withLock(conversationId) {
+        val key = MissedCallsHandledElsewhere.CallKey(conversationId, callerId, messageTime.epochSeconds)
+        if (!missedCallsHandledElsewhere.tryClaimForPersisting(key)) {
+            callingLogger.i("[CallRepository] -> Call was answered or rejected on another own client, not missed")
+            return@withLock
+        }
         if (hasPersistedMissedCall(conversationId, callerId, messageTime)) {
             callingLogger.i("[CallRepository] -> Missed call already stored, skipping")
             return@withLock
         }
         callingLogger.i("[CallRepository] -> Persisting missed call reported by AVS")
+        val messageId = Uuid.random().toString()
         persistMessage(
             Message.System(
-                id = Uuid.random().toString(),
+                id = messageId,
                 content = MessageContent.MissedCall,
                 conversationId = conversationId,
                 date = messageTime,
@@ -510,7 +532,35 @@ internal class CallDataSource(
                 visibility = Message.Visibility.VISIBLE,
                 expirationData = null,
             )
-        )
+        ).onSuccess {
+            if (missedCallsHandledElsewhere.onPersisted(key, messageId)) {
+                deleteMissedCallHandledElsewhere(conversationId, messageId)
+            }
+        }
+        Unit
+    }
+
+    override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
+        missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time)
+    }
+
+    override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
+        missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { messageId ->
+            scope.launch { deleteMissedCallHandledElsewhere(conversationId, messageId) }
+        }
+    }
+
+    /** Deletes only the one MISSED_CALL message this process stored for that call, identified by its id. */
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun deleteMissedCallHandledElsewhere(conversationId: ConversationId, messageId: String) {
+        try {
+            messageDAO.deleteMessage(messageId, conversationId.toDao())
+            callingLogger.i("[CallRepository] -> Removed missed call answered or rejected on another own client")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            callingLogger.w("[CallRepository] -> Could not remove missed call handled elsewhere: ${e.message}")
+        }
     }
 
     override suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId) {
