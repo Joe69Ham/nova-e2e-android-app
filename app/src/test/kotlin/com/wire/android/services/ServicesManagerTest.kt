@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +20,7 @@ package com.wire.android.services
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ResolveInfo
 import app.cash.turbine.test
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.kalium.logic.data.id.ConversationId
@@ -279,6 +281,23 @@ class ServicesManagerTest {
             verify(exactly = 1) { arrangement.context.startService(arrangement.pendingMessagesForegroundServiceIntent) }
         }
 
+    @Test
+    fun `given pending messages service not declared in this build (prod) when starting then does not start it`() =
+        runTest(dispatcherProvider.main()) {
+            // given
+            val (arrangement, servicesManager) = Arrangement()
+                .withPendingMessagesServiceStarted(false)
+                .withPendingMessagesServiceDeclared(false)
+                .arrange()
+
+            // when
+            servicesManager.startPendingMessagesForegroundService()
+
+            // then
+            verify(exactly = 0) { arrangement.context.startService(arrangement.pendingMessagesForegroundServiceIntent) }
+            verify(exactly = 0) { arrangement.context.startForegroundService(arrangement.pendingMessagesForegroundServiceIntent) }
+        }
+
     private inner class Arrangement {
 
         @MockK(relaxed = true)
@@ -304,6 +323,12 @@ class ServicesManagerTest {
             callServiceIntentForAction(CallService.Action.Start.Default, callServiceIntent)
             callServiceIntentForAction(CallService.Action.Stop, ongoingCallServiceIntentWithStopArgument)
             every { PendingMessagesForegroundService.Companion.newIntent(context) } returns pendingMessagesForegroundServiceIntent
+            withPendingMessagesServiceDeclared(true)
+        }
+
+        fun withPendingMessagesServiceDeclared(isDeclared: Boolean) = apply {
+            every { context.packageManager.resolveService(pendingMessagesForegroundServiceIntent, 0) } returns
+                if (isDeclared) mockk<ResolveInfo>() else null
         }
 
         fun clearRecordedCallsForContext() {

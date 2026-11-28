@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2026 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,8 +49,16 @@ class OfflineDownloadServiceLauncher @Inject constructor(
     }
 
     private fun startService() {
+        val intent = OfflineDownloadService.newIntent(context)
+        // Nova E2E: the prod (Google Play) build does not declare this dataSync service (app/src/prod/AndroidManifest.xml).
+        if (context.packageManager.resolveService(intent, 0) == null) {
+            appLogger.w("OfflineDownloadServiceLauncher: service not declared in this build, downloads run without it")
+            return
+        }
         try {
-            ContextCompat.startForegroundService(context, OfflineDownloadService.newIntent(context))
+            ContextCompat.startForegroundService(context, intent)
+        } catch (e: SecurityException) {
+            appLogger.e("OfflineDownloadServiceLauncher: unable to start the service: $e")
         } catch (e: IllegalStateException) {
             // Downloads only start from the app in the foreground, this is not expected: they still run, without the notification.
             appLogger.e("OfflineDownloadServiceLauncher: unable to start the service: $e")
