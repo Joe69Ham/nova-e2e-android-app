@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2026 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -76,7 +77,7 @@ internal fun AvsCallNotificationCallbacks.incomingCallHandler(): IncomingCallHan
         onIncomingCall(
             AvsIncomingCallNotification(
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 callerClientId = clientId,
                 isVideoCall = isVideoCall,
@@ -91,7 +92,7 @@ internal fun AvsCallNotificationCallbacks.missedCallHandler(): MissedCallHandler
         onMissedCall(
             AvsMissedCallNotification(
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 isVideoCall = isVideoCall
             )
@@ -104,7 +105,7 @@ internal fun AvsCallNotificationCallbacks.closeCallHandler(): CloseCallHandler =
             AvsClosedCallNotification(
                 reason = AvsCallNotificationClosedReason(reason),
                 conversationId = conversationId,
-                messageTimeSeconds = messageTime.value.toUInt(),
+                messageTimeSeconds = messageTime.toLong().toUInt(),
                 callerUserId = userId,
                 callerClientId = clientId
             )
