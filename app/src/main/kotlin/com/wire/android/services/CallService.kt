@@ -72,6 +72,11 @@ class CallService : Service() {
     @Inject
     lateinit var dispatcherProvider: DispatcherProvider
 
+    // Set once stopSelf() was requested. From then on the service is no longer foreground and posting the CallStyle
+    // notification makes the system throw ("CallStyle notifications must be for a foreground service") and crash the app.
+    @Volatile
+    private var isStopping = false
+
     private val scope by lazy {
         // There's no UI, no need to run anything using the Main/UI Dispatcher
         CoroutineScope(SupervisorJob() + dispatcherProvider.default())
@@ -91,6 +96,7 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         appLogger.i("$TAG: onStartCommand")
         startForegroundWithPlaceholderNotification()
+        isStopping = false
         val action = intent?.getActionTypeExtra(EXTRA_ACTION_TYPE) ?: Action.Start.Default
         _serviceState.value = ServiceState.FOREGROUND
         scope.launch {
@@ -111,9 +117,14 @@ class CallService : Service() {
             lifecycleManager.handleActionsFlow().collectLatest {
                 it.fold({ reason ->
                     appLogger.i("$TAG: stopSelf. Reason: ${reason.message}")
+                    isStopping = true
                     stopSelf()
                 }, { data ->
-                    updateForegroundNotification(data)
+                    if (!isStopping) {
+                        updateForegroundNotification(data)
+                    } else {
+                        appLogger.i("$TAG: service is stopping, not updating the call notification")
+                    }
                 })
             }
         }
@@ -130,7 +141,13 @@ class CallService : Service() {
                 callNotificationManager.builder.getOngoingCallNotification(data)
             }
 
-            callNotificationManager.showNotification(NotificationIds.CALL_OUTGOING_ONGOING_NOTIFICATION_ID, notification)
+            try {
+                callNotificationManager.showNotification(NotificationIds.CALL_OUTGOING_ONGOING_NOTIFICATION_ID, notification)
+            } catch (e: IllegalArgumentException) {
+                // The service left the foreground in the meantime (stopService from outside); the system refuses
+                // CallStyle notifications then. Losing one notification update is better than crashing the call.
+                appLogger.w("$TAG: call notification not posted: ${e.message}")
+            }
         }
     }
 
