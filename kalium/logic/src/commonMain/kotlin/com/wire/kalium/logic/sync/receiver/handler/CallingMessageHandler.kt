@@ -86,7 +86,7 @@ internal class CallingMessageHandlerImpl internal constructor(
         }
         if (message.senderClientId == selfClientId) return
         val handledOnAnotherClient = when (callingValue.type) {
-            SETUP_TYPE -> callingValue.resp
+            SETUP_TYPE -> callingValue.resp == true
             REJECT_TYPE -> true
             else -> false
         }

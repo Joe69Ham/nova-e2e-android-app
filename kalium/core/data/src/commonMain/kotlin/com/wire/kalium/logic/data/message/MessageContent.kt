@@ -179,8 +179,11 @@ sealed interface MessageContent {
         @Serializable
         data class CallingValue(
             val type: String,
-            /** True when this SETUP is an answer, not the caller's offer. */
-            val resp: Boolean = false,
+            /**
+             * True when this SETUP is an answer, not the caller's offer. Nullable on purpose: a null "resp"
+             * must never make the whole calling message undecodable, because it would then not reach AVS.
+             */
+            val resp: Boolean? = null,
             @SerialName("data")
             val targets: Targets? = null,
         )
