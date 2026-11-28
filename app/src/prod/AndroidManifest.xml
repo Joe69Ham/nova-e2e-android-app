@@ -1,0 +1,41 @@
+<!--
+
+    Nova E2E
+    Copyright (C) 2026 Avegando AI Labs LLC
+
+    This program is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    This program is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+-->
+<!--
+    Prod (Google Play) only: no dataSync foreground services.
+    PendingMessagesForegroundService needs "pending_messages" (false in prod, default.json) and
+    OfflineDownloadService only serves Wire Cells offline files (collabora_integration /
+    drive_offline_enabled false in prod). Neither can start in prod, so the type is not declared.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
+
+    <application>
+        <service
+            android:name=".services.PendingMessagesForegroundService"
+            tools:node="remove" />
+        <service
+            android:name=".services.OfflineDownloadService"
+            tools:node="remove" />
+    </application>
+</manifest>
