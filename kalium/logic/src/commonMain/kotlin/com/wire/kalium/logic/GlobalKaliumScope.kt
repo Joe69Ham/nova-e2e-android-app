@@ -132,7 +132,7 @@ public class GlobalKaliumScope internal constructor(
         get() = ObservePersistentWebSocketConnectionStatusUseCaseImpl(sessionRepository)
 
     public val setAllPersistentWebSocketEnabled: SetPersistentWebSocketForAllUsersUseCase
-        get() = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository)
+        get() = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, userSessionScopeProvider.value)
 
     private val notificationTokenRepository: NotificationTokenRepository
         get() = NotificationTokenDataSource(globalPreferences.tokenStorage)

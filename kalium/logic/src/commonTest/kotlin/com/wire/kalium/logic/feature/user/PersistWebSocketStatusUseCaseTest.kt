@@ -19,6 +19,11 @@
 package com.wire.kalium.logic.feature.user
 
 import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.logic.data.notification.FakeMetadataDAO
+import com.wire.kalium.logic.data.notification.NativePushState
+import com.wire.kalium.logic.data.notification.NativePushStateTransition
+import com.wire.kalium.logic.data.notification.PushTokenDataSource
+import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_STATE_KEY
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.user.webSocketStatus.PersistPersistentWebSocketConnectionStatusUseCaseImpl
@@ -32,6 +37,8 @@ import dev.mokkery.verifySuspend
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class PersistWebSocketStatusUseCaseTest {
 
@@ -62,12 +69,53 @@ class PersistWebSocketStatusUseCaseTest {
         }
     }
 
+    @Test
+    fun givenTheUserChangesTheSetting_thenTheAutomaticMarkersAreClearedBeforeTheStatusIsWritten() = runTest {
+        for (enabled in listOf(true, false)) {
+            val (arrangement, useCase) = Arrangement()
+                .withSuccessfulResponse()
+                .arrange()
+            arrangement.pushTokenRepository.updateNativePushState<Unit> {
+                NativePushStateTransition(it.copy(webSocketAutoEnabled = true, webSocketFallbackPending = true), Unit)
+            }
+
+            useCase(enabled)
+
+            val state = arrangement.state()
+            assertFalse(state.webSocketAutoEnabled)
+            assertFalse(state.webSocketFallbackPending)
+            verifySuspend(VerifyMode.exactly(1)) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), enabled) }
+        }
+    }
+
+    @Test
+    fun givenTheMarkerCannotBeCleared_thenTheStatusIsNotWrittenSoItIsNeverMarkedAutomatic() = runTest {
+        for (enabled in listOf(true, false)) {
+            val (arrangement, useCase) = Arrangement()
+                .withSuccessfulResponse()
+                .arrange()
+            arrangement.pushTokenRepository.updateNativePushState<Unit> {
+                NativePushStateTransition(it.copy(webSocketAutoEnabled = true), Unit)
+            }
+            arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+
+            useCase(enabled)
+
+            assertTrue(arrangement.state().webSocketAutoEnabled)
+            verifySuspend(VerifyMode.exactly(0)) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), any()) }
+        }
+    }
+
     private class Arrangement {
 
         val sessionRepository = mock<SessionRepository>()
+        val dao = FakeMetadataDAO()
+        val pushTokenRepository = PushTokenDataSource(dao)
 
         val persistPersistentWebSocketConnectionStatusUseCaseImpl =
-            PersistPersistentWebSocketConnectionStatusUseCaseImpl(UserId("test", "domain"), sessionRepository)
+            PersistPersistentWebSocketConnectionStatusUseCaseImpl(UserId("test", "domain"), sessionRepository, pushTokenRepository)
+
+        suspend fun state(): NativePushState = (pushTokenRepository.getNativePushState() as Either.Right).value
 
         suspend fun withSuccessfulResponse(): Arrangement {
             everySuspend {
