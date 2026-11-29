@@ -19,6 +19,12 @@
 package com.wire.kalium.logic.data.logout
 
 import app.cash.turbine.test
+import com.wire.kalium.common.functional.Either
+import com.wire.kalium.logic.data.notification.FakeMetadataDAO
+import com.wire.kalium.logic.data.notification.NativePushStateTransition
+import com.wire.kalium.logic.data.notification.PushTokenDataSource
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import com.wire.kalium.network.api.base.authenticated.logout.LogoutApi
 import com.wire.kalium.persistence.dao.MetadataDAO
 import com.wire.kalium.persistence.dao.UserIDEntity
@@ -118,6 +124,61 @@ class LogoutRepositoryTest {
                 database.delete()
             }
         }
+
+    @Test
+    fun clearingClientMetadataKeepsTheNativePushStateWithItsWebSocketMarker() =
+        runTest(TestKaliumDispatcher.default) {
+            val database = TestUserDatabase(UserIDEntity("native-push-reset", "test"), TestKaliumDispatcher.default)
+            try {
+                val db = database.builder
+                val pushTokens = PushTokenDataSource(db.metadataDAO)
+                pushTokens.updateNativePushState<Unit> {
+                    NativePushStateTransition(it.copy(pending = false, registeredClientId = "old", webSocketAutoEnabled = true), Unit)
+                }
+                db.metadataDAO.insertValue("value", "other-client-key")
+                val repository = LogoutDataSource(mock(), db.metadataDAO, db.pendingSubconversationProposalDAO)
+
+                repository.clearClientRelatedLocalMetadata()
+
+                assertNull(db.metadataDAO.valueByKey("other-client-key"))
+                val state = (pushTokens.getNativePushState() as Either.Right).value
+                assertTrue(state.webSocketAutoEnabled)
+                assertEquals("old", state.registeredClientId)
+            } finally {
+                database.builder.close()
+                database.delete()
+            }
+        }
+
+    @Test
+    fun clearingClientMetadataDuringANativePushTransitionLosesNeitherTheTransitionNorTheClear() = runTest {
+        val dao = FakeMetadataDAO()
+        val pushTokens = PushTokenDataSource(dao)
+        dao.insertValue("value", "other-client-key")
+        val reached = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        dao.beforeWrite = { key, value ->
+            if (key == PushTokenDataSource.NATIVE_PUSH_STATE_KEY && value != null && !reached.isCompleted) {
+                reached.complete(Unit)
+                release.await()
+            }
+        }
+        val transition = launch {
+            pushTokens.updateNativePushState<Unit> { NativePushStateTransition(it.copy(webSocketAutoEnabled = true), Unit) }
+        }
+        reached.await()
+
+        LogoutDataSource(mock(), dao, mock<PendingSubconversationProposalDAO>(mode = MockMode.autoUnit)).clearClientRelatedLocalMetadata()
+        release.complete(Unit)
+        transition.join()
+
+        assertNull(dao.valueByKey("other-client-key"))
+        assertEquals(listOf<String?>(null), dao.writesOf("other-client-key").drop(1))
+        assertTrue((pushTokens.getNativePushState() as Either.Right).value.webSocketAutoEnabled)
+        dao.beforeWrite = { _, _ -> }
+        LogoutDataSource(mock(), dao, mock<PendingSubconversationProposalDAO>(mode = MockMode.autoUnit)).clearClientRelatedLocalMetadata()
+        assertTrue((pushTokens.getNativePushState() as Either.Right).value.webSocketAutoEnabled)
+    }
 
     private class Arrangement {
         private val logoutApi = mock<LogoutApi>(mode = MockMode.autoUnit)

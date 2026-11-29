@@ -22,6 +22,7 @@ import com.wire.kalium.common.error.CoreFailure
 import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.error.wrapApiRequest
 import com.wire.kalium.common.error.wrapStorageRequest
+import com.wire.kalium.logic.data.notification.PushTokenDataSource
 import com.wire.kalium.network.api.base.authenticated.logout.LogoutApi
 import com.wire.kalium.persistence.client.ClientRegistrationStorageImpl
 import com.wire.kalium.persistence.dao.MetadataDAO
@@ -77,6 +78,10 @@ internal class LogoutDataSource(
             metadataDAO.clear(
                 keysToKeep = listOf(
                     ClientRegistrationStorageImpl.RETAINED_CLIENT_ID_KEY,
+                    // Changes only through its serialized transitions; deleting it here would lose the marker of a
+                    // websocket the app turned on (and race with a running transition). Everything in it is bound to
+                    // a client and token generation, so values of the old client cannot affect the new one.
+                    PushTokenDataSource.NATIVE_PUSH_STATE_KEY,
                 )
             )
         }

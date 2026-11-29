@@ -74,8 +74,9 @@ internal class FakeMetadataDAO : MetadataDAO {
     override suspend fun valuesByKeyRange(fromInclusive: String, untilExclusive: String): Map<String, String> =
         values.value.filterKeys { it >= fromInclusive && it < untilExclusive }
 
+    /** Deletes key by key like [deleteValue], so barriers and failures apply to a clear as well. */
     override suspend fun clear(keysToKeep: List<String>?) {
-        values.value = if (keysToKeep == null) emptyMap() else values.value.filterKeys { it in keysToKeep }
+        values.value.keys.filter { keysToKeep == null || it !in keysToKeep }.forEach { deleteValue(it) }
     }
 
     override suspend fun <T> putSerializable(key: String, value: T, kSerializer: KSerializer<T>) = error("not used")
