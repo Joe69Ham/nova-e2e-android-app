@@ -59,6 +59,17 @@ class SaveNotificationTokenUseCaseTest {
     }
 
     @Test
+    fun tokenRefreshAllowsAnImmediateNativePushRetryBeforeMarkingTheAccount() = runTest {
+        val fixture = Fixture(listOf(TestUser.SELF))
+        assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
+        val repository = fixture.pending.single()
+        verifySuspend(VerifyMode.order) {
+            repository.allowNativePushRetryNow()
+            repository.setUpdateFirebaseTokenFlag(true)
+        }
+    }
+
+    @Test
     fun tokenArrivingBeforeAnyAccountIsStillPersisted() = runTest {
         val fixture = Fixture(emptyList())
         assertEquals(Result.Success, fixture.useCase("00ab", "APNS", "com.wire.prism.ios"))
@@ -99,6 +110,7 @@ class SaveNotificationTokenUseCaseTest {
                     sessions.open(user.id, any<UserSessionScope.() -> PushTokenRepository>())
                 } returns repository
                 everySuspend { repository.setUpdateFirebaseTokenFlag(true) } returns Either.Right(Unit)
+                everySuspend { repository.allowNativePushRetryNow() } returns Either.Right(Unit)
             }
         }
         val useCase = SaveNotificationTokenUseCaseImpl(tokens, observeAccounts, sessions)
