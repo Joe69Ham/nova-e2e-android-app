@@ -95,6 +95,14 @@ internal interface PushTokenRepository {
     suspend fun isWebSocketFallbackPending(): Either<StorageFailure, Boolean>
 
     suspend fun setWebSocketFallbackPending(pending: Boolean): Either<StorageFailure, Unit>
+
+    /**
+     * Whether the app itself turned the persistent websocket on after `app-not-found` (and the user has not
+     * changed the setting since), so it may turn it off again once native push works.
+     */
+    suspend fun isPersistentWebSocketAutoEnabled(): Either<StorageFailure, Boolean>
+
+    suspend fun setPersistentWebSocketAutoEnabled(autoEnabled: Boolean): Either<StorageFailure, Unit>
 }
 
 internal class PushTokenDataSource internal constructor(private val metadataDAO: MetadataDAO) : PushTokenRepository {
@@ -157,6 +165,18 @@ internal class PushTokenDataSource internal constructor(private val metadataDAO:
         }
     }
 
+    override suspend fun isPersistentWebSocketAutoEnabled(): Either<StorageFailure, Boolean> = wrapStorageRequest {
+        metadataDAO.valueByKey(PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY).toBoolean()
+    }
+
+    override suspend fun setPersistentWebSocketAutoEnabled(autoEnabled: Boolean) = wrapStorageRequest {
+        if (autoEnabled) {
+            metadataDAO.insertValue(true.toString(), PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY)
+        } else {
+            metadataDAO.deleteValue(PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY)
+        }
+    }
+
     internal companion object {
         private const val RADIX = 36
         internal const val SHOULD_UPDATE_FIREBASE_TOKEN_KEY = "shouldUpdateFirebaseCloudToken"
@@ -165,5 +185,6 @@ internal class PushTokenDataSource internal constructor(private val metadataDAO:
         internal const val NOTIFICATION_TOKEN_REFRESH_KEY = "nativePushTokenRefreshId"
         internal const val NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY = "nativePushLegacyRecoveryDone"
         internal const val WEBSOCKET_FALLBACK_PENDING_KEY = "nativePushWebSocketFallbackPending"
+        internal const val PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY = "persistentWebSocketAutoEnabled"
     }
 }

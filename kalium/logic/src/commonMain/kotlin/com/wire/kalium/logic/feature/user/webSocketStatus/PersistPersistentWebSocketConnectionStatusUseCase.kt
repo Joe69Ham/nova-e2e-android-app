@@ -19,8 +19,10 @@
 package com.wire.kalium.logic.feature.user.webSocketStatus
 
 import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logger.KaliumLogger
+import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
 
@@ -36,9 +38,16 @@ public interface PersistPersistentWebSocketConnectionStatusUseCase {
 
 internal class PersistPersistentWebSocketConnectionStatusUseCaseImpl(
     private val userId: UserId,
-    private val sessionRepository: SessionRepository
+    private val sessionRepository: SessionRepository,
+    private val pushTokenRepository: PushTokenRepository,
 ) : PersistPersistentWebSocketConnectionStatusUseCase {
-    override suspend operator fun invoke(enabled: Boolean) =
+    override suspend operator fun invoke(enabled: Boolean) {
+        // The user decided: the app must no longer turn the websocket off on its own after native push recovered.
+        pushTokenRepository.setPersistentWebSocketAutoEnabled(false).onFailure {
+            kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
+                "Failed to clear the websocket auto-enabled marker: $it"
+            )
+        }
         sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({
             kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
                 "DataNotFound when persisting web socket status  : $it"
@@ -48,5 +57,6 @@ internal class PersistPersistentWebSocketConnectionStatusUseCaseImpl(
                 "Persistent WebSocket Connection Status Persisted successfully"
             )
         })
+    }
 
 }

@@ -19,6 +19,7 @@
 package com.wire.kalium.logic.feature.user
 
 import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.user.webSocketStatus.PersistPersistentWebSocketConnectionStatusUseCaseImpl
@@ -62,12 +63,31 @@ class PersistWebSocketStatusUseCaseTest {
         }
     }
 
+    @Test
+    fun givenTheUserChangesTheSetting_thenTheAutoEnabledMarkerIsCleared() = runTest {
+        for (enabled in listOf(true, false)) {
+            val (arrangement, useCase) = Arrangement()
+                .withSuccessfulResponse()
+                .arrange()
+
+            useCase(enabled)
+
+            verifySuspend(VerifyMode.exactly(1)) { arrangement.pushTokenRepository.setPersistentWebSocketAutoEnabled(false) }
+            verifySuspend(VerifyMode.exactly(1)) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), enabled) }
+        }
+    }
+
     private class Arrangement {
 
         val sessionRepository = mock<SessionRepository>()
+        val pushTokenRepository = mock<PushTokenRepository>()
 
         val persistPersistentWebSocketConnectionStatusUseCaseImpl =
-            PersistPersistentWebSocketConnectionStatusUseCaseImpl(UserId("test", "domain"), sessionRepository)
+            PersistPersistentWebSocketConnectionStatusUseCaseImpl(UserId("test", "domain"), sessionRepository, pushTokenRepository)
+
+        init {
+            everySuspend { pushTokenRepository.setPersistentWebSocketAutoEnabled(false) } returns Either.Right(Unit)
+        }
 
         suspend fun withSuccessfulResponse(): Arrangement {
             everySuspend {

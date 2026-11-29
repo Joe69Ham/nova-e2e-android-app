@@ -30,6 +30,7 @@ import com.wire.kalium.logic.data.notification.PushTokenDataSource
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_RETRY_AFTER_KEY
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_RETRY_BACKOFF_KEY
+import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.SHOULD_UPDATE_FIREBASE_TOKEN_KEY
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.WEBSOCKET_FALLBACK_PENDING_KEY
 import com.wire.kalium.logic.data.session.SessionRepository
@@ -37,6 +38,7 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.INITIAL_APP_NOT_FOUND_BACKOFF
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.MAX_APP_NOT_FOUND_BACKOFF
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.nextAppNotFoundBackoff
+import com.wire.kalium.logic.feature.user.webSocketStatus.PersistPersistentWebSocketConnectionStatusUseCaseImpl
 import com.wire.kalium.logic.test_util.serverMiscommunicationFailure
 import dev.mokkery.MockMode
 import dev.mokkery.answering.calls
@@ -512,6 +514,69 @@ class PushTokenUpdaterTest {
     }
 
     @Test
+    fun givenWebSocketWasEnabledAutomatically_whenNativePushWorksAgain_thenItIsTurnedOff() = runTest {
+        val arrangement = Arrangement(testScheduler)
+            .withCurrentClientId(ClientId(MOCK_CLIENT_ID))
+            .withRegisterTokenResult(APP_NOT_FOUND)
+        arrangement.start(this)
+        assertEquals(true, arrangement.webSocketOn)
+        assertEquals("true", arrangement.dao.values.value[PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY])
+
+        arrangement.withRegisterTokenResult(Either.Right(Unit))
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 1.milliseconds)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(false, arrangement.webSocketOn)
+        assertNull(arrangement.dao.values.value[PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY])
+    }
+
+    @Test
+    fun givenUserHadEnabledTheWebSocket_whenNativePushWorksAgain_thenItStaysOn() = runTest {
+        val arrangement = Arrangement(testScheduler)
+            .withCurrentClientId(ClientId(MOCK_CLIENT_ID))
+            .withRegisterTokenResult(APP_NOT_FOUND)
+        arrangement.webSocketOn = true
+        arrangement.start(this)
+        verifySuspend(VerifyMode.not) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), any()) }
+        assertNull(arrangement.dao.values.value[PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY])
+
+        arrangement.withRegisterTokenResult(Either.Right(Unit))
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 1.milliseconds)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(true, arrangement.webSocketOn)
+        verifySuspend(VerifyMode.not) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), false) }
+    }
+
+    @Test
+    fun givenUserChangedTheSettingAfterItWasEnabledAutomatically_whenNativePushWorksAgain_thenItStaysOn() = runTest {
+        val arrangement = Arrangement(testScheduler)
+            .withCurrentClientId(ClientId(MOCK_CLIENT_ID))
+            .withRegisterTokenResult(APP_NOT_FOUND)
+        arrangement.start(this)
+        assertEquals("true", arrangement.dao.values.value[PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY])
+
+        // The network settings toggle: off and on again.
+        val userToggle = PersistPersistentWebSocketConnectionStatusUseCaseImpl(
+            MOCK_USER_ID,
+            arrangement.sessionRepository,
+            arrangement.pushTokens
+        )
+        userToggle(false)
+        userToggle(true)
+        assertNull(arrangement.dao.values.value[PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY])
+
+        arrangement.withRegisterTokenResult(Either.Right(Unit))
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 1.milliseconds)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(true, arrangement.webSocketOn)
+    }
+
+    @Test
     fun apnsTransportsAreSentWithTheExactTokenClientAndApplication() = runTest {
         for (transport in listOf("APNS", "APNS_SANDBOX")) {
             val arrangement = Arrangement(testScheduler)
@@ -607,6 +672,7 @@ class PushTokenUpdaterTest {
         val sentTokens = mutableListOf<String>()
         private var registerResult: Either<NetworkFailure, Unit> = Either.Right(Unit)
         private var gate: CompletableDeferred<Unit>? = null
+        var webSocketOn = false
         private var job: Job? = null
 
         private val clock = object : Clock {
@@ -646,8 +712,10 @@ class PushTokenUpdaterTest {
                 server.supported = supported
                 Either.Right(Unit)
             }
-            everySuspend { sessionRepository.updatePersistentWebSocketStatus(any(), any()) } calls {
+            everySuspend { sessionRepository.persistentWebSocketStatus(any()) } calls { Either.Right(webSocketOn) }
+            everySuspend { sessionRepository.updatePersistentWebSocketStatus(any(), any()) } calls { (_: UserId, enabled: Boolean) ->
                 events += "websocket"
+                webSocketOn = enabled
                 Either.Right(Unit)
             }
         }

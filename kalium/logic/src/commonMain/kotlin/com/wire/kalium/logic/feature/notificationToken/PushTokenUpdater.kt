@@ -60,7 +60,8 @@ import kotlin.time.Duration.Companion.days
  * native push forever. The window starts at [INITIAL_APP_NOT_FOUND_BACKOFF], doubles on every new
  * rejection and is capped at [MAX_APP_NOT_FOUND_BACKOFF]. Exactly one attempt is made once the window
  * has passed (at app start or while the process keeps running); a token refresh allows an attempt
- * right away. A successful registration clears the window and marks native push as supported again.
+ * right away. A successful registration clears the window and marks native push as supported again,
+ * and turns the persistent websocket off again if this class (not the user) had turned it on.
  *
  * A token refresh restarts a running registration. A result for a token that was replaced in the
  * meantime never clears the pending flag or stores a window for the new token.
@@ -217,7 +218,7 @@ internal class PushTokenUpdater(
                 kaliumLogger.e("$TAG Failed to schedule registration of the new token: $it")
             }
         }
-        // The persistent websocket stays as it is: it is a user-visible setting and keeping it on is the safe side.
+        turnOffAutoEnabledWebSocket()
         val supported = sessionRepository.isNativePushSupportedByServer(userId).getOrElse { false }
         if (!supported) {
             sessionRepository.setNativePushSupportedByServer(userId, true).onFailure {
@@ -272,7 +273,33 @@ internal class PushTokenUpdater(
         return if (stored) AppNotFoundOutcome.WindowStored else AppNotFoundOutcome.WindowNotStored(backoff)
     }
 
+    /**
+     * Native push works again: the persistent websocket goes off only if this class turned it on and the user
+     * has not touched the setting since (the marker is cleared by PersistPersistentWebSocketConnectionStatusUseCase).
+     * A websocket the user enabled stays on.
+     */
+    private suspend fun turnOffAutoEnabledWebSocket() {
+        val autoEnabled = pushTokenRepository.isPersistentWebSocketAutoEnabled().getOrElse {
+            kaliumLogger.e("$TAG Failed to read whether the websocket was enabled automatically: $it")
+            return
+        }
+        if (!autoEnabled) return
+        kaliumLogger.i("$TAG Native push works again, turning off the automatically enabled persistent websocket")
+        sessionRepository.updatePersistentWebSocketStatus(userId, false).fold({
+            kaliumLogger.e("$TAG Failed to turn off the automatically enabled persistent websocket: $it")
+        }, {
+            pushTokenRepository.setPersistentWebSocketAutoEnabled(false).onFailure {
+                kaliumLogger.e("$TAG Failed to clear the websocket auto-enabled marker: $it")
+            }
+        })
+    }
+
     private suspend fun forceWebSocketFallback() {
+        if (sessionRepository.persistentWebSocketStatus(userId).getOrElse { false }) {
+            // Already on, by the user or by an earlier rejection: keep the marker as it is.
+            clearPendingWebSocketFallback()
+            return
+        }
         sessionRepository.updatePersistentWebSocketStatus(userId, true).fold({
             kaliumLogger.e(
                 "$TAG Failed to force persistent websocket: $it. " +
@@ -282,6 +309,10 @@ internal class PushTokenUpdater(
                 kaliumLogger.e("$TAG Failed to remember the pending websocket fallback: $failure")
             }
         }, {
+            // Written after enabling: if the process dies in between, the websocket simply stays on.
+            pushTokenRepository.setPersistentWebSocketAutoEnabled(true).onFailure { failure ->
+                kaliumLogger.e("$TAG Failed to remember that the websocket was enabled automatically: $failure")
+            }
             clearPendingWebSocketFallback()
         })
     }
