@@ -21,28 +21,33 @@ package com.wire.kalium.logic.feature.notificationToken
 import com.wire.kalium.common.error.CoreFailure
 import com.wire.kalium.common.error.NetworkFailure
 import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.getOrElse
+import com.wire.kalium.common.functional.getOrNull
+import com.wire.kalium.common.functional.isRight
+import com.wire.kalium.common.functional.onFailure
+import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logger.obfuscateId
+import com.wire.kalium.logic.configuration.notification.NotificationToken
 import com.wire.kalium.logic.configuration.notification.NotificationTokenRepository
 import com.wire.kalium.logic.data.client.ClientRepository
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
-import com.wire.kalium.common.functional.flatMap
-import com.wire.kalium.common.functional.getOrElse
-import com.wire.kalium.common.functional.isRight
-import com.wire.kalium.common.functional.onFailure
-import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.network.exceptions.KaliumException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -56,6 +61,9 @@ import kotlin.time.Duration.Companion.days
  * rejection and is capped at [MAX_APP_NOT_FOUND_BACKOFF]. Exactly one attempt is made once the window
  * has passed (at app start or while the process keeps running); a token refresh allows an attempt
  * right away. A successful registration clears the window and marks native push as supported again.
+ *
+ * A token refresh restarts a running registration. A result for a token that was replaced in the
+ * meantime never clears the pending flag or stores a window for the new token.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class PushTokenUpdater(
@@ -69,87 +77,145 @@ internal class PushTokenUpdater(
 
     suspend fun monitorTokenChanges() {
         recoverLegacyNativePushOptOut()
-        pushTokenRepository.observeUpdateFirebaseTokenFlag()
-            .filter { it }
-            .flatMapLatest { clientRepository.observeCurrentClientId().distinctUntilChanged() }
+        combine(
+            pushTokenRepository.observeUpdateFirebaseTokenFlag(),
+            pushTokenRepository.observeNotificationTokenRefreshes(),
+        ) { pending, refreshId -> pending to refreshId }
+            .distinctUntilChanged()
+            // Every refresh restarts the pipeline; "not pending" and "no client" cancel a waiting retry.
+            .flatMapLatest { (pending, _) ->
+                if (pending) clientRepository.observeCurrentClientId().distinctUntilChanged() else flowOf(null)
+            }
+            .mapLatest { clientId -> clientId?.let { registerUntilSettled(it) } }
             .filterNotNull()
-            .mapLatest { clientId ->
-                var result: Either<CoreFailure, Unit>
-                do {
-                    awaitRetryWindow()
-                    result = registerToken(clientId)
-                    // app-not-found stored a new window: wait for it in this process too, one attempt per window.
-                } while (result.isAppNotFoundAndHandled(clientId))
-                result
+            .collect { registeredToken ->
+                kaliumLogger.i("$TAG Firebase token registered successfully")
+                onRegistrationSucceeded(registeredToken)
             }
-            .collect { result ->
-                if (result.isRight()) {
-                    kaliumLogger.i("$TAG Firebase token registered successfully")
-                    onRegistrationSucceeded()
-                }
-            }
-    }
-
-    private suspend fun registerToken(clientId: ClientId): Either<CoreFailure, Unit> =
-        notificationTokenRepository.getNotificationToken()
-            .flatMap { notificationToken ->
-                clientRepository.registerToken(
-                    senderId = notificationToken.applicationId,
-                    client = clientId.value,
-                    token = notificationToken.token,
-                    transport = notificationToken.transport
-                )
-            }
-            .onFailure {
-                kaliumLogger.i(
-                    "$TAG Error while registering Firebase token " +
-                            "for the client: ${clientId.toString().obfuscateId()} error: $it"
-                )
-            }
-
-    private suspend fun Either<CoreFailure, Unit>.isAppNotFoundAndHandled(clientId: ClientId): Boolean {
-        val failure = (this as? Either.Left)?.value ?: return false
-        return handleAppNotFound(clientId, failure)
     }
 
     /**
+     * @return the token that was registered, or `null` if the registration failed with an error that is
+     * retried on the next app start or token refresh.
+     */
+    private suspend fun registerUntilSettled(clientId: ClientId): NotificationToken? {
+        // A failed websocket fallback must not wait for the next rejection, which may be days away.
+        retryPendingWebSocketFallback()
+        while (true) {
+            awaitRetryWindow()
+            val token = notificationTokenRepository.getNotificationToken().getOrElse {
+                kaliumLogger.i("$TAG No notification token to register yet: $it")
+                return null
+            }
+            val result = registerToken(clientId, token)
+            if (isTokenReplaced(token)) {
+                kaliumLogger.i("$TAG Notification token changed during registration, registering the new one")
+                continue
+            }
+            if (result.isRight()) return token
+            val failure = (result as Either.Left).value
+            when (val outcome = withContext(NonCancellable) { handleAppNotFound(clientId, failure, token) }) {
+                AppNotFoundOutcome.NotAppNotFound -> return null
+                AppNotFoundOutcome.WindowStored, AppNotFoundOutcome.TokenReplaced -> continue
+                is AppNotFoundOutcome.WindowNotStored -> {
+                    // Keep the load bounded in this process even though the window could not be persisted.
+                    delay(outcome.backoff)
+                }
+            }
+        }
+    }
+
+    private fun isTokenReplaced(sent: NotificationToken): Boolean =
+        notificationTokenRepository.getNotificationToken().getOrNull().let { current -> current != null && current != sent }
+
+    private suspend fun registerToken(clientId: ClientId, notificationToken: NotificationToken): Either<CoreFailure, Unit> =
+        clientRepository.registerToken(
+            senderId = notificationToken.applicationId,
+            client = clientId.value,
+            token = notificationToken.token,
+            transport = notificationToken.transport
+        ).onFailure {
+            kaliumLogger.i(
+                "$TAG Error while registering Firebase token " +
+                        "for the client: ${clientId.toString().obfuscateId()} error: $it"
+            )
+        }
+
+    /**
      * Earlier versions stored `isNativePushSupportedByServer = false` and cleared the update flag forever
-     * after app-not-found. Without a retry window that state is treated as an expired window: schedule
-     * one new attempt. Afterwards either the registration succeeds (flag back to supported) or a window exists.
+     * after app-not-found. That server flag is shared by all accounts of a backend, so another account may
+     * have set it back to `true` already. Every account therefore schedules exactly one new attempt, tracked
+     * by its own marker, unless the new retry window already manages its state.
      */
     private suspend fun recoverLegacyNativePushOptOut() {
-        val supported = sessionRepository.isNativePushSupportedByServer(userId).getOrElse { true }
-        if (supported) return
-        val backoff = pushTokenRepository.getNativePushRetryBackoff().getOrElse { return }
-        if (backoff != null) return
-        kaliumLogger.i("$TAG Native push was disabled permanently by an older version, retrying token registration once")
-        pushTokenRepository.setUpdateFirebaseTokenFlag(true).onFailure {
-            kaliumLogger.e("$TAG Failed to schedule native push retry: $it")
+        val done = pushTokenRepository.isNativePushLegacyRecoveryDone().getOrElse {
+            kaliumLogger.e("$TAG Failed to read native push recovery marker: $it")
+            return
+        }
+        if (done) return
+        val backoff = pushTokenRepository.getNativePushRetryBackoff().getOrElse {
+            kaliumLogger.e("$TAG Failed to read native push retry backoff: $it")
+            return
+        }
+        if (backoff == null && !pushTokenRepository.observeUpdateFirebaseTokenFlag().first()) {
+            kaliumLogger.i("$TAG Scheduling one native push registration to recover from an older permanent opt-out")
+            pushTokenRepository.setUpdateFirebaseTokenFlag(true).onFailure {
+                kaliumLogger.e("$TAG Failed to schedule native push retry: $it")
+                return
+            }
+        }
+        pushTokenRepository.setNativePushLegacyRecoveryDone().onFailure {
+            kaliumLogger.e("$TAG Failed to persist native push recovery marker: $it")
         }
     }
 
     /**
-     * Suspends until no app-not-found retry window is pending. Old installations that only stored
-     * `isNativePushSupportedByServer = false` have no window and therefore try once right away.
-     * Clearing the window (token refresh) resumes immediately.
+     * Suspends until no app-not-found retry window is pending. Clearing the window (token refresh) resumes
+     * immediately. The remaining time is capped by the stored backoff (at most [MAX_APP_NOT_FOUND_BACKOFF]),
+     * so a clock that was set back or a broken stored value cannot block the registration for longer.
      */
     private suspend fun awaitRetryWindow() {
         pushTokenRepository.observeNativePushRetryAfter()
             .transformLatest { retryAfter ->
                 val remaining = retryAfter?.let { it - clock.now() } ?: Duration.ZERO
                 if (remaining > Duration.ZERO) {
-                    kaliumLogger.i("$TAG Native push was rejected with app-not-found, next attempt in $remaining")
-                    delay(remaining)
+                    val wait = minOf(remaining, retryWaitCap())
+                    kaliumLogger.i("$TAG Native push was rejected with app-not-found, next attempt in $wait")
+                    delay(wait)
                 }
                 emit(Unit)
             }
             .first()
     }
 
-    private suspend fun onRegistrationSucceeded() {
-        pushTokenRepository.setUpdateFirebaseTokenFlag(false)
+    /**
+     * A deadline is always written after its backoff. A deadline without a valid backoff therefore comes
+     * from an interrupted or broken write and is capped at the first step.
+     */
+    private suspend fun retryWaitCap(): Duration {
+        val backoff = pushTokenRepository.getNativePushRetryBackoff().getOrNull()
+        return if (backoff == null || backoff <= Duration.ZERO) {
+            INITIAL_APP_NOT_FOUND_BACKOFF
+        } else {
+            minOf(backoff, MAX_APP_NOT_FOUND_BACKOFF)
+        }
+    }
+
+    private suspend fun onRegistrationSucceeded(registeredToken: NotificationToken) {
+        pushTokenRepository.setUpdateFirebaseTokenFlag(false).onFailure {
+            kaliumLogger.e("$TAG Failed to clear the pending registration flag: $it")
+        }
         pushTokenRepository.clearNativePushRetryWindow().onFailure {
             kaliumLogger.e("$TAG Failed to clear native push retry window: $it")
+        }
+        clearPendingWebSocketFallback()
+        // A refresh that saved a new token before this check cannot be lost: its own "pending" write may have
+        // come before the "false" above, so schedule the new token again.
+        if (isTokenReplaced(registeredToken)) {
+            kaliumLogger.i("$TAG Notification token changed while the registration finished, scheduling the new one")
+            pushTokenRepository.setUpdateFirebaseTokenFlag(true).onFailure {
+                kaliumLogger.e("$TAG Failed to schedule registration of the new token: $it")
+            }
         }
         // The persistent websocket stays as it is: it is a user-visible setting and keeping it on is the safe side.
         val supported = sessionRepository.isNativePushSupportedByServer(userId).getOrElse { false }
@@ -160,23 +226,26 @@ internal class PushTokenUpdater(
         }
     }
 
+    private sealed interface AppNotFoundOutcome {
+        data object NotAppNotFound : AppNotFoundOutcome
+        data object WindowStored : AppNotFoundOutcome
+        data object TokenReplaced : AppNotFoundOutcome
+        data class WindowNotStored(val backoff: Duration) : AppNotFoundOutcome
+    }
+
     /**
-     * @return true if [failure] was app-not-found and a retry window was stored.
+     * Runs non-cancellable: storing the window and checking for a token refresh must not be split, or a
+     * refresh could find its window cleared and then overwritten by this rejection of the old token.
      */
-    private suspend fun handleAppNotFound(clientId: ClientId, failure: CoreFailure): Boolean {
-        val networkFailure = failure as? NetworkFailure ?: return false
+    private suspend fun handleAppNotFound(clientId: ClientId, failure: CoreFailure, token: NotificationToken): AppNotFoundOutcome {
+        val networkFailure = failure as? NetworkFailure ?: return AppNotFoundOutcome.NotAppNotFound
         if (!networkFailure.isAppNotFoundError()) {
-            return false
+            return AppNotFoundOutcome.NotAppNotFound
         }
 
         // Enable WebSocket FIRST — ensures the user always has a notification channel
         // even if the process dies before we finish persisting the retry window.
-        sessionRepository.updatePersistentWebSocketStatus(userId, true).onFailure {
-            kaliumLogger.e(
-                "$TAG Failed to force persistent websocket: $it. " +
-                        "User may not receive notifications until this is resolved."
-            )
-        }
+        forceWebSocketFallback()
         // No global isNativePushSupportedByServer = false any more: the rejection is per account
         // (the push bridge decides per user) and is tracked by the per-account retry window.
 
@@ -187,12 +256,49 @@ internal class PushTokenUpdater(
                     "forcing persistent websocket and retrying token registration in $backoff"
         )
         // The update flag stays set, so the pending registration survives restarts and runs once the window passed.
-        return pushTokenRepository.setNativePushRetryWindow(clock.now() + backoff, backoff).onFailure {
+        val stored = pushTokenRepository.setNativePushRetryWindow(clock.now() + backoff, backoff).onFailure {
             kaliumLogger.e(
                 "$TAG Failed to persist native push retry window: $it. " +
-                        "Token registration will be retried on the next app start."
+                        "Retrying in this process after $backoff and on the next app start."
             )
         }.isRight()
+        if (isTokenReplaced(token)) {
+            // The rejection was for the old token: the new one may try right away.
+            pushTokenRepository.allowNativePushRetryNow().onFailure {
+                kaliumLogger.e("$TAG Failed to allow an immediate retry for the new token: $it")
+            }
+            return AppNotFoundOutcome.TokenReplaced
+        }
+        return if (stored) AppNotFoundOutcome.WindowStored else AppNotFoundOutcome.WindowNotStored(backoff)
+    }
+
+    private suspend fun forceWebSocketFallback() {
+        sessionRepository.updatePersistentWebSocketStatus(userId, true).fold({
+            kaliumLogger.e(
+                "$TAG Failed to force persistent websocket: $it. " +
+                        "Retrying on the next app start or registration run."
+            )
+            pushTokenRepository.setWebSocketFallbackPending(true).onFailure { failure ->
+                kaliumLogger.e("$TAG Failed to remember the pending websocket fallback: $failure")
+            }
+        }, {
+            clearPendingWebSocketFallback()
+        })
+    }
+
+    private suspend fun clearPendingWebSocketFallback() {
+        if (pushTokenRepository.isWebSocketFallbackPending().getOrElse { true }) {
+            pushTokenRepository.setWebSocketFallbackPending(false).onFailure {
+                kaliumLogger.e("$TAG Failed to clear pending websocket fallback: $it")
+            }
+        }
+    }
+
+    private suspend fun retryPendingWebSocketFallback() {
+        if (pushTokenRepository.isWebSocketFallbackPending().getOrElse { false }) {
+            kaliumLogger.i("$TAG Retrying to force the persistent websocket after an earlier failure")
+            withContext(NonCancellable) { forceWebSocketFallback() }
+        }
     }
 
     private fun NetworkFailure.isAppNotFoundError(): Boolean {

@@ -25,6 +25,7 @@ import com.wire.kalium.common.error.wrapStorageRequest
 import com.wire.kalium.persistence.dao.MetadataDAO
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -68,6 +69,32 @@ internal interface PushTokenRepository {
      * Forgets any backoff, called once a registration succeeded.
      */
     suspend fun clearNativePushRetryWindow(): Either<StorageFailure, Unit>
+
+    /**
+     * Changes every time the app saved a (possibly identical) notification token, so a running registration
+     * can restart for it even when the update flag already was `true`.
+     */
+    fun observeNotificationTokenRefreshes(): Flow<String?>
+
+    /**
+     * Records that the app saved a notification token, see [observeNotificationTokenRefreshes].
+     */
+    suspend fun markNotificationTokenRefreshed(): Either<StorageFailure, Unit>
+
+    /**
+     * Whether this account already ran the one-time recovery from the permanent native push opt-out
+     * that older versions stored after `app-not-found`.
+     */
+    suspend fun isNativePushLegacyRecoveryDone(): Either<StorageFailure, Boolean>
+
+    suspend fun setNativePushLegacyRecoveryDone(): Either<StorageFailure, Unit>
+
+    /**
+     * Whether forcing the persistent websocket after `app-not-found` failed and still has to be retried.
+     */
+    suspend fun isWebSocketFallbackPending(): Either<StorageFailure, Boolean>
+
+    suspend fun setWebSocketFallbackPending(pending: Boolean): Either<StorageFailure, Unit>
 }
 
 internal class PushTokenDataSource internal constructor(private val metadataDAO: MetadataDAO) : PushTokenRepository {
@@ -104,9 +131,39 @@ internal class PushTokenDataSource internal constructor(private val metadataDAO:
         metadataDAO.deleteValue(NATIVE_PUSH_RETRY_BACKOFF_KEY)
     }
 
+    override fun observeNotificationTokenRefreshes(): Flow<String?> = metadataDAO.valueByKeyFlow(NOTIFICATION_TOKEN_REFRESH_KEY)
+
+    override suspend fun markNotificationTokenRefreshed() = wrapStorageRequest {
+        metadataDAO.insertValue(Random.nextLong().toString(RADIX), NOTIFICATION_TOKEN_REFRESH_KEY)
+    }
+
+    override suspend fun isNativePushLegacyRecoveryDone(): Either<StorageFailure, Boolean> = wrapStorageRequest {
+        metadataDAO.valueByKey(NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY).toBoolean()
+    }
+
+    override suspend fun setNativePushLegacyRecoveryDone() = wrapStorageRequest {
+        metadataDAO.insertValue(true.toString(), NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY)
+    }
+
+    override suspend fun isWebSocketFallbackPending(): Either<StorageFailure, Boolean> = wrapStorageRequest {
+        metadataDAO.valueByKey(WEBSOCKET_FALLBACK_PENDING_KEY).toBoolean()
+    }
+
+    override suspend fun setWebSocketFallbackPending(pending: Boolean) = wrapStorageRequest {
+        if (pending) {
+            metadataDAO.insertValue(true.toString(), WEBSOCKET_FALLBACK_PENDING_KEY)
+        } else {
+            metadataDAO.deleteValue(WEBSOCKET_FALLBACK_PENDING_KEY)
+        }
+    }
+
     internal companion object {
+        private const val RADIX = 36
         internal const val SHOULD_UPDATE_FIREBASE_TOKEN_KEY = "shouldUpdateFirebaseCloudToken"
         internal const val NATIVE_PUSH_RETRY_AFTER_KEY = "nativePushRetryAfterEpochMs"
         internal const val NATIVE_PUSH_RETRY_BACKOFF_KEY = "nativePushRetryBackoffMs"
+        internal const val NOTIFICATION_TOKEN_REFRESH_KEY = "nativePushTokenRefreshId"
+        internal const val NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY = "nativePushLegacyRecoveryDone"
+        internal const val WEBSOCKET_FALLBACK_PENDING_KEY = "nativePushWebSocketFallbackPending"
     }
 }

@@ -24,6 +24,8 @@ import com.wire.kalium.logic.feature.AccountBusyException
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
 import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.onFailure
+import com.wire.kalium.common.logger.kaliumLogger
 import kotlinx.coroutines.flow.first
 
 /**
@@ -61,8 +63,16 @@ internal class SaveNotificationTokenUseCaseImpl(
                     try {
                         val pushTokenRepository = userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
                         // A new token may be accepted even if the backend rejected the last one with app-not-found.
-                        pushTokenRepository.allowNativePushRetryNow()
-                        pushTokenRepository.setUpdateFirebaseTokenFlag(true)
+                        pushTokenRepository.allowNativePushRetryNow().onFailure {
+                            kaliumLogger.e("$TAG Failed to allow an immediate native push retry: $it")
+                        }
+                        pushTokenRepository.setUpdateFirebaseTokenFlag(true).onFailure {
+                            kaliumLogger.e("$TAG Failed to schedule the token registration: $it")
+                        }
+                        // Restarts a registration that is already running, also when the flag was already set.
+                        pushTokenRepository.markNotificationTokenRefreshed().onFailure {
+                            kaliumLogger.e("$TAG Failed to signal the token refresh: $it")
+                        }
                     } catch (_: AccountBusyException) {
                         // Another process holds it; the next token save marks it.
                     }
@@ -70,6 +80,9 @@ internal class SaveNotificationTokenUseCaseImpl(
             Result.Success
         })
 
+    private companion object {
+        const val TAG = "SaveNotificationTokenUseCase"
+    }
 }
 
 public sealed class Result {
