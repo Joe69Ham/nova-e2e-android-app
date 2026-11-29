@@ -8989,6 +8989,12 @@ sealed class com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentW
         final fun toString(): kotlin/String // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.Failure.toString|toString(){}[0]
     }
 
+    final object NotForced : com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult { // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.NotForced|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.NotForced.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.NotForced.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.NotForced.toString|toString(){}[0]
+    }
+
     final object Success : com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult { // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.Success|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.Success.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.wire.kalium.logic.feature.user.webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult.Success.hashCode|hashCode(){}[0]
