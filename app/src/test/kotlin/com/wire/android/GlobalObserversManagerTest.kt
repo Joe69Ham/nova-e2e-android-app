@@ -47,7 +47,7 @@ import com.wire.kalium.logic.featureFlags.KaliumConfigs
 import com.wire.kalium.logic.feature.message.MessageScope
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCase
-import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCase
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultUseCase
 import com.wire.kalium.network.NetworkState
 import com.wire.kalium.network.NetworkStateObserver
 import io.mockk.MockKAnnotations
@@ -118,7 +118,7 @@ class GlobalObserversManagerTest {
         manager.observe()
 
         val setAll = arrangement.setAllPersistentWebSocketEnabled
-        coVerify(exactly = 1) { setAll(true) }
+        coVerify(exactly = 1) { setAll() }
     }
 
     @Test
@@ -132,7 +132,7 @@ class GlobalObserversManagerTest {
         manager.observe()
 
         val setAll = arrangement.setAllPersistentWebSocketEnabled
-        coVerify(exactly = 0) { setAll(any()) }
+        coVerify(exactly = 0) { setAll() }
     }
 
     @Test
@@ -576,7 +576,7 @@ class GlobalObserversManagerTest {
 
         private var pendingMessagesEnabled = true
         private var websocketAlwaysOn = false
-        val setAllPersistentWebSocketEnabled: SetPersistentWebSocketForAllUsersUseCase = mockk(relaxed = true)
+        val setAllPersistentWebSocketEnabled: AlignPersistentWebSocketWithBuildDefaultUseCase = mockk(relaxed = true)
         private var wipeOnDeviceRemoval = false
         private var wipeOnCookieInvalid = false
 
@@ -681,7 +681,7 @@ class GlobalObserversManagerTest {
         }
 
         fun withSetAllPersistentWebSocket() = apply {
-            every { coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled } returns setAllPersistentWebSocketEnabled
+            every { coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault } returns setAllPersistentWebSocketEnabled
         }
 
         fun withPendingMessagesDisabled() = apply {

@@ -26,7 +26,7 @@ import com.wire.android.util.isWebsocketEnabledByDefault
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.PersistentWebSocketStatus
 import com.wire.kalium.logic.data.user.UserId
-import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -56,12 +56,13 @@ class AlignPersistentWebSocketWithDefaultUseCase(
         val anyValidAccountOff = statuses.any { it.userId in validUserIds && !it.isPersistentWebSocketEnabled }
         if (!anyValidAccountOff || !isAlwaysOn()) return
         try {
-            // only ever writes true; same global writer as the MDM path in WireActivityViewModel
-            when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
-                is SetAllPersistentWebSocketEnabledResult.Success ->
-                    appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
-                is SetAllPersistentWebSocketEnabledResult.Failure ->
+            // Only ever turns on. Not the MDM path: the accounts are not marked as set by MDM, and the native push
+            // fallback leaves the websocket alone in this build (kalium AlignPersistentWebSocketWithBuildDefaultUseCase).
+            when (val result = coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault()) {
+                is AlignPersistentWebSocketWithBuildDefaultResult.Failure ->
                     appLogger.e("Nova: could not turn on the stored persistent connection value: ${result.failure}")
+                // Success, or nothing to do (e.g. not forced by the build default, accounts set by MDM are skipped)
+                else -> appLogger.i("Nova: persistent connection aligned with the build default: $result")
             }
         } catch (e: CancellationException) {
             throw e
