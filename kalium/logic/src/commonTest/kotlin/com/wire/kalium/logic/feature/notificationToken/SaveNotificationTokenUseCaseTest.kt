@@ -66,7 +66,20 @@ class SaveNotificationTokenUseCaseTest {
         verifySuspend(VerifyMode.order) {
             repository.allowNativePushRetryNow()
             repository.setUpdateFirebaseTokenFlag(true)
+            repository.markNotificationTokenRefreshed()
         }
+    }
+
+    @Test
+    fun storageFailuresWhileMarkingAnAccountDoNotSkipTheRemainingSteps() = runTest {
+        val fixture = Fixture(listOf(TestUser.SELF))
+        val repository = fixture.pending.single()
+        everySuspend { repository.allowNativePushRetryNow() } returns Either.Left(StorageFailure.DataNotFound)
+        everySuspend { repository.setUpdateFirebaseTokenFlag(true) } returns Either.Left(StorageFailure.DataNotFound)
+
+        assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
+        // The refresh id still changes, so a running registration restarts for the new token.
+        verifySuspend(VerifyMode.exactly(1)) { repository.markNotificationTokenRefreshed() }
     }
 
     @Test
@@ -111,6 +124,7 @@ class SaveNotificationTokenUseCaseTest {
                 } returns repository
                 everySuspend { repository.setUpdateFirebaseTokenFlag(true) } returns Either.Right(Unit)
                 everySuspend { repository.allowNativePushRetryNow() } returns Either.Right(Unit)
+                everySuspend { repository.markNotificationTokenRefreshed() } returns Either.Right(Unit)
             }
         }
         val useCase = SaveNotificationTokenUseCaseImpl(tokens, observeAccounts, sessions)
