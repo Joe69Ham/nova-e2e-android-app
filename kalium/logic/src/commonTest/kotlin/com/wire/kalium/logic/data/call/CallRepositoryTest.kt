@@ -1699,6 +1699,29 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenRecallWhoseSetupNeverArrived_whenAnotherSelfClientAnswersIt_thenTheEarlierMissedCallIsKept() = runTest {
+        val setupA = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupA, null)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupA.epochSeconds)
+        )
+        // Call B at 60 s never reached this device; another own client answers B at 70 s.
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupA + 70.seconds, null)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.persistMessage.invoke(any()) }
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
+        }
+    }
+
+    @Test
     fun givenMlsConferenceCall_whenJoinMlsConference_thenJoinSubconversation() = runTest {
         var hasJoined = false
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())

@@ -21,7 +21,7 @@ import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -34,8 +34,10 @@ import kotlin.time.Instant
  *
  * An answer (own SETUP with `resp: true`) or REJECT from another own client at time `T` is attributed
  * to an incoming SETUP in the same conversation that is not later than `T` and at most [answerWindow]
- * older. A 1:1 call only rings for about a minute, so an answer or reject outside that window cannot
- * belong to that call. Among those, a SETUP with the same econn `sessid` wins; only when no SETUP shares
+ * older. A classic 1:1 SETUP rings at most [RING_DURATION] (AVS `timeout_setup`); after that nobody can
+ * answer or reject it, so a later signal belongs to another call, e.g. a new call whose SETUP never
+ * reached this device. [ANSWER_TOLERANCE] covers that both instants are backend receive times: the
+ * SETUP reaches the answering device and its answer reaches the backend a few seconds late. Among those, a SETUP with the same econn `sessid` wins; only when no SETUP shares
  * the sessid (or a side has none) the newest one is taken. The sessid is not required to match, because
  * in 1:1 econn the answering client may send its own session id, and requiring it would then never
  * recognise an answer.
@@ -160,6 +162,8 @@ internal class MissedCallsHandledElsewhere(
 
     internal companion object {
         const val MAX_ENTRIES = 32
-        val ANSWER_WINDOW: Duration = 2.minutes
+        val RING_DURATION: Duration = 60.seconds
+        val ANSWER_TOLERANCE: Duration = 5.seconds
+        val ANSWER_WINDOW: Duration = RING_DURATION + ANSWER_TOLERANCE
     }
 }

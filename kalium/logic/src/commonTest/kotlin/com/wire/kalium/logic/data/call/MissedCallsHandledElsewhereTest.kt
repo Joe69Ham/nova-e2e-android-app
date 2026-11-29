@@ -259,6 +259,30 @@ class MissedCallsHandledElsewhereTest {
         assertTrue(tracker.tryClaimForPersisting(secondKey))
     }
 
+    @Test
+    fun givenStoredMissedCallAndARecallWhoseSetupNeverArrived_whenTheRecallIsAnswered_thenTheFirstCallStaysMissed() {
+        val tracker = MissedCallsHandledElsewhere()
+        // Call A at 0 s is missed and stored. Call B at 60 s never reaches this device; B is answered at 70 s.
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        assertTrue(tracker.tryClaimForPersisting(KEY))
+        assertFalse(tracker.onPersisted(KEY, MESSAGE_ID))
+
+        assertNull(tracker.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 70.seconds, null))
+    }
+
+    @Test
+    fun givenAnswerAtTheEndOfRingingPlusTolerance_thenItStillCountsAndOneSecondLaterItDoesNot() {
+        val inTime = MissedCallsHandledElsewhere()
+        inTime.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        inTime.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 65.seconds, null)
+        assertFalse(inTime.tryClaimForPersisting(KEY))
+
+        val late = MissedCallsHandledElsewhere()
+        late.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT, null)
+        late.onHandledOnAnotherSelfClient(CONVERSATION, SETUP_AT + 66.seconds, null)
+        assertTrue(late.tryClaimForPersisting(KEY))
+    }
+
     private companion object {
         val CONVERSATION = ConversationId("one-to-one", "wire.com")
         val CALLER = UserId("caller", "wire.com")
