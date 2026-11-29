@@ -18,8 +18,10 @@
 
 package com.wire.android.di
 
+import android.content.Context
 import android.os.Build
 import com.wire.android.BuildConfig
+import com.wire.android.util.isWebsocketEnabledByDefault
 import com.wire.kalium.logic.featureFlags.BuildFileRestrictionState
 import com.wire.kalium.logic.featureFlags.KaliumConfigs
 import dev.zacsweers.metro.BindingContainer
@@ -29,7 +31,7 @@ import dev.zacsweers.metro.Provides
 class KaliumConfigsModule {
 
     @Provides
-    fun provideKaliumConfigs(): KaliumConfigs {
+    fun provideKaliumConfigs(@ApplicationContext context: Context): KaliumConfigs {
         return KaliumConfigs(
             fileRestrictionState = lazy {
                 if (BuildConfig.FILE_RESTRICTION_ENABLED) {
@@ -67,6 +69,8 @@ class KaliumConfigsModule {
             blockCrossBackendLogin = BuildConfig.BLOCK_CROSS_BACKEND_LOGIN,
             linkPreviewEnabled = BuildConfig.LINK_PREVIEW_ENABLED,
             drivePermissionsEnabled = BuildConfig.DRIVE_PERMISSIONS_ENABLED,
+            // Build default only (BuildConfig or no Google services), not MDM: MDM is recorded by its own use case.
+            persistentWebSocketForcedByBuildDefault = isWebsocketEnabledByDefault(context),
         )
     }
 }
