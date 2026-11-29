@@ -51,15 +51,15 @@ class SaveNotificationTokenUseCaseTest {
     @Test
     fun aDifferentTokenIsAnnouncedToEveryValidAccountWithItsGeneration() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF, TestUser.SELF.copy(id = UserId("second", "wire.test"))))
-        for ((index, transport) in listOf("APNS", "APNS_SANDBOX").withIndex()) {
+        for (transport in listOf("APNS", "APNS_SANDBOX")) {
             assertEquals(Result.Success, fixture.useCase("00ab", transport, "com.wire.prism.ios"))
             assertEquals(transport, fixture.tokens.token?.transport)
-            fixture.states().forEach { assertEquals(index + 1L, it.tokenGeneration) }
+            fixture.states().forEach { assertEquals(fixture.generation(), it.tokenGeneration) }
         }
     }
 
     @Test
-    fun aNewTokenDropsTheRetryWindowInTheSameWriteAndKeepsTheBackoff() = runTest {
+    fun aNewTokenIsAnnouncedInOneWriteAndLeavesTheWindowBoundToTheOldGeneration() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF))
         val repository = fixture.repositories.single()
         repository.updateNativePushState<Unit> {
@@ -70,10 +70,24 @@ class SaveNotificationTokenUseCaseTest {
         fixture.useCase("00ab", "GCM", "sender")
 
         val state = fixture.states().single()
-        assertEquals(1L, state.tokenGeneration)
-        assertNull(state.retryAfterEpochMs)
+        assertEquals(fixture.generation(), state.tokenGeneration)
+        // Bound to generation 0, so it does not hold back the new token; the backoff keeps growing.
+        assertEquals(0L, state.retryGeneration)
         assertEquals(5L, state.backoffMs)
         assertEquals(writesBefore + 1, fixture.daos.single().writesOf(NATIVE_PUSH_STATE_KEY).size)
+    }
+
+    @Test
+    fun aTokenAfterWipedStorageIsAnnouncedEvenWithASmallerGeneration() = runTest {
+        val fixture = Fixture(listOf(TestUser.SELF))
+        fixture.tokens.nextFirstGeneration = 1_000
+        fixture.useCase("00ab", "GCM", "sender")
+        fixture.tokens.wipe()
+        fixture.tokens.nextFirstGeneration = 7
+
+        fixture.useCase("11cd", "GCM", "sender")
+
+        assertEquals(7L, fixture.states().single().tokenGeneration)
     }
 
     @Test
@@ -97,7 +111,7 @@ class SaveNotificationTokenUseCaseTest {
         fixture.daos.first().failingWrites += NATIVE_PUSH_STATE_KEY
 
         assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
-        assertEquals(1L, fixture.states().last().tokenGeneration)
+        assertEquals(fixture.generation(), fixture.states().last().tokenGeneration)
     }
 
     @Test
@@ -128,7 +142,7 @@ class SaveNotificationTokenUseCaseTest {
         } throws AccountBusyException("WireShareExt pid=1")
 
         assertEquals(Result.Success, fixture.useCase("00ab", "APNS", "com.wire.prism.ios"))
-        assertEquals(1L, fixture.states().first().tokenGeneration)
+        assertEquals(fixture.generation(), fixture.states().first().tokenGeneration)
         assertNull(fixture.states().last().tokenGeneration)
     }
 
@@ -148,5 +162,7 @@ class SaveNotificationTokenUseCaseTest {
         }
 
         suspend fun states(): List<NativePushState> = repositories.map { (it.getNativePushState() as Either.Right).value }
+
+        fun generation(): Long? = tokens.token?.generation
     }
 }

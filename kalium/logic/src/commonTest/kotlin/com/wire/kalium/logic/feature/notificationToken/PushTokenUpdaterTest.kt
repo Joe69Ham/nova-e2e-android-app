@@ -21,6 +21,7 @@ package com.wire.kalium.logic.feature.notificationToken
 import com.wire.kalium.common.error.NetworkFailure
 import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.common.functional.Either
+import com.wire.kalium.logic.configuration.notification.SavedNotificationToken
 import com.wire.kalium.logic.data.auth.AccountInfo
 import com.wire.kalium.logic.data.client.ClientRepository
 import com.wire.kalium.logic.data.conversation.ClientId
@@ -36,14 +37,18 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.AccountBusyException
 import com.wire.kalium.logic.feature.UserSessionScope
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
+import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.FALLBACK_RETRY_INITIAL_DELAY
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.INITIAL_APP_NOT_FOUND_BACKOFF
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.MAX_APP_NOT_FOUND_BACKOFF
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.nextAppNotFoundBackoff
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
 import com.wire.kalium.logic.feature.user.webSocketStatus.PersistPersistentWebSocketConnectionStatusUseCaseImpl
+import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCaseImpl
 import com.wire.kalium.logic.framework.TestUser
 import com.wire.kalium.logic.test_util.serverMiscommunicationFailure
+import com.wire.kalium.network.api.model.GenericAPIErrorResponse
+import com.wire.kalium.network.exceptions.KaliumException
 import com.wire.kalium.util.DelicateKaliumApi
 import dev.mokkery.MockMode
 import dev.mokkery.answering.calls
@@ -67,12 +72,16 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class, DelicateKaliumApi::class)
@@ -95,9 +104,8 @@ class PushTokenUpdaterTest {
         val state = arrangement.state()
         assertFalse(state.pending)
         assertEquals(CLIENT_A, state.registeredClientId)
-        assertEquals(1L, state.registeredGeneration)
+        assertEquals(arrangement.firstGeneration, state.registeredGeneration)
         assertFalse(state.cleanupPending)
-        assertNull(state.attemptClientId)
 
         arrangement.restart()
         assertEquals(1, arrangement.registerCalls)
@@ -164,6 +172,8 @@ class PushTokenUpdaterTest {
             serverMiscommunicationFailure(code = 403, label = "forbidden"),
             serverMiscommunicationFailure(code = 500, label = "app-not-found"),
             serverMiscommunicationFailure(code = 503, label = "unavailable"),
+            NO_NETWORK.value,
+            SERVER_ERROR.value,
         )
         for (failure in failures) {
             val arrangement = Arrangement(this).withResults(Either.Left(failure))
@@ -196,7 +206,6 @@ class PushTokenUpdaterTest {
         arrangement.start()
         assertEquals(1, arrangement.registerCalls)
         assertTrue(server.supported)
-        assertTrue(arrangement.state().legacyRecoveryDone)
 
         arrangement.restart()
         assertEquals(1, arrangement.registerCalls)
@@ -221,19 +230,21 @@ class PushTokenUpdaterTest {
     // ---- app-not-found window ------------------------------------------------------------------------------------
 
     @Test
-    fun givenAppNotFound_thenTheWebSocketIsForcedInTheSameStepAsTheWindow() = runTest {
+    fun givenAppNotFound_thenTheWindowAndTheMarkerAreWrittenBeforeTheWebSocketGoesOn() = runTest {
         val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
         arrangement.start()
 
         val state = arrangement.state()
         assertEquals((arrangement.now() + INITIAL_APP_NOT_FOUND_BACKOFF).toEpochMilliseconds(), state.retryAfterEpochMs)
         assertEquals(CLIENT_A, state.retryClientId)
-        assertEquals(1L, state.retryGeneration)
+        assertEquals(arrangement.firstGeneration, state.retryGeneration)
         assertTrue(state.webSocketAutoEnabled)
         assertTrue(arrangement.webSocketOn)
         assertTrue(state.pending)
-        // The websocket goes on before the state with the window is written.
-        assertEquals(listOf("websocket", "state"), arrangement.events.takeLast(2))
+        assertFalse(state.webSocketFallbackPending)
+        // Window (with the pending fallback), then the marker, then the websocket, then the fallback is done:
+        // a crash at any point leaves either a pending fallback or a marked websocket.
+        assertEquals(listOf("state", "state", "websocket", "state"), arrangement.events.takeLast(4))
     }
 
     @Test
@@ -399,7 +410,7 @@ class PushTokenUpdaterTest {
 
         assertEquals(listOf(CLIENT_A to MOCK_TOKEN, CLIENT_A to NEW_TOKEN), arrangement.registered)
         val state = arrangement.state()
-        assertEquals(2L, state.registeredGeneration)
+        assertEquals(arrangement.firstGeneration + 1, state.registeredGeneration)
         assertNull(state.retryAfterEpochMs)
     }
 
@@ -418,7 +429,7 @@ class PushTokenUpdaterTest {
         runCurrent()
 
         assertEquals(1, arrangement.registerCalls)
-        assertEquals(1L, arrangement.state().retryGeneration)
+        assertEquals(arrangement.firstGeneration, arrangement.state().retryGeneration)
         advanceTimeBy(1.milliseconds)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
@@ -432,7 +443,7 @@ class PushTokenUpdaterTest {
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
         assertEquals(2.days.inWholeMilliseconds, arrangement.state().backoffMs)
-        assertEquals(2L, arrangement.state().retryGeneration)
+        assertEquals(arrangement.firstGeneration + 1, arrangement.state().retryGeneration)
     }
 
     @Test
@@ -444,7 +455,7 @@ class PushTokenUpdaterTest {
         arrangement.saveToken(NEW_TOKEN)
         runCurrent()
         assertEquals(listOf(CLIENT_A to MOCK_TOKEN, CLIENT_A to NEW_TOKEN), arrangement.registered)
-        assertEquals(2L, arrangement.state().registeredGeneration)
+        assertEquals(arrangement.firstGeneration + 1, arrangement.state().registeredGeneration)
     }
 
     @Test
@@ -463,7 +474,7 @@ class PushTokenUpdaterTest {
 
         assertEquals(listOf(CLIENT_A to MOCK_TOKEN, CLIENT_A to NEW_TOKEN), arrangement.registered)
         val state = arrangement.state()
-        assertEquals(2L, state.registeredGeneration)
+        assertEquals(arrangement.firstGeneration + 1, state.registeredGeneration)
         assertFalse(state.pending)
     }
 
@@ -682,13 +693,234 @@ class PushTokenUpdaterTest {
         assertTrue(server.supported)
     }
 
+    // ---- Token changes that are not announced, or announced late ------------------------------------------------
+
     @Test
-    fun givenAnInterruptedAttemptIsRecorded_thenItIsSentAgainAtStart() = runTest {
-        val arrangement = Arrangement(this)
-        arrangement.setState { it.copy(attemptClientId = CLIENT_A, attemptGeneration = 1) }
+    fun givenTheAnnouncementFailed_thenARunningAccountStillRegistersTheNewToken() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
         arrangement.start()
+        val saved = arrangement.saveTokenWithoutAnnouncement(NEW_TOKEN)
+        runCurrent()
+        assertEquals(listOf(CLIENT_A to NEW_TOKEN), arrangement.registered)
+        assertEquals(saved.generation, arrangement.state().registeredGeneration)
+    }
+
+    @Test
+    fun givenTheTokenStorageWasCreatedAgain_thenASmallerGenerationIsStillRegistered() = runTest {
+        val arrangement = Arrangement(this, initialGeneration = 1_000_000).withRegistered()
+        arrangement.start()
+        arrangement.tokens.wipe()
+        arrangement.tokens.nextFirstGeneration = 3
+        arrangement.saveToken(NEW_TOKEN)
+        runCurrent()
+        assertEquals(listOf(CLIENT_A to NEW_TOKEN), arrangement.registered)
+        assertEquals(3L, arrangement.state().registeredGeneration)
+        assertEquals(3L, arrangement.state().tokenGeneration)
+    }
+
+    @Test
+    fun givenALateAnnouncementAfterAppNotFoundForTheNewToken_thenItsWindowStays() = runTest {
+        val arrangement = Arrangement(this).withRegistered().withResults(APP_NOT_FOUND)
+        arrangement.start()
+        val saved = arrangement.saveTokenWithoutAnnouncement(NEW_TOKEN)
+        runCurrent()
         assertEquals(1, arrangement.registerCalls)
-        assertNull(arrangement.state().attemptClientId)
+        val window = arrangement.state().retryAfterEpochMs
+        assertEquals(saved.generation, arrangement.state().retryGeneration)
+
+        arrangement.pushTokens.onNotificationTokenSaved(saved.generation)
+        runCurrent()
+        assertEquals(1, arrangement.registerCalls)
+        assertEquals(window, arrangement.state().retryAfterEpochMs)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenTheTokenChangesBetweenTheSuccessAndItsCleanup_thenTheWebSocketStaysOnForTheNewToken() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, Either.Right(Unit), APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+        val barrier = arrangement.blockStateWrite { it.cleanupPending && it.registeredGeneration != null }
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertTrue(barrier.reached.isCompleted)
+
+        val saved = arrangement.saveTokenWithoutAnnouncement(NEW_TOKEN)
+        barrier.release.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(CLIENT_A to MOCK_TOKEN, CLIENT_A to MOCK_TOKEN, CLIENT_A to NEW_TOKEN), arrangement.registered)
+        // The old success never turned the websocket off: the new token was rejected again.
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+        val state = arrangement.state()
+        assertTrue(state.webSocketAutoEnabled)
+        assertFalse(state.cleanupPending)
+        assertEquals(saved.generation, state.retryGeneration)
+    }
+
+    @Test
+    fun givenAPendingCleanupForAnOldToken_thenItDoesNotTurnTheWebSocketOff() = runTest {
+        val arrangement = Arrangement(this).withCleanupPending()
+        arrangement.saveTokenWithoutAnnouncement(NEW_TOKEN)
+        arrangement.withResults(APP_NOT_FOUND)
+        arrangement.start()
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(CLIENT_A to NEW_TOKEN), arrangement.registered)
+    }
+
+    // ---- Websocket fallback retries in the same run --------------------------------------------------------------
+
+    @Test
+    fun givenForcingTheWebSocketFails_thenItIsRetriedShortlyInTheSameRun() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.statusWriteFails = true
+        arrangement.start()
+        assertFalse(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketFallbackPending)
+
+        arrangement.statusWriteFails = false
+        advanceTimeBy(FALLBACK_RETRY_INITIAL_DELAY)
+        runCurrent()
+        assertTrue(arrangement.webSocketOn)
+        val state = arrangement.state()
+        assertTrue(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+        assertEquals(1, arrangement.registerCalls)
+
+        // The window itself is unchanged.
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF - FALLBACK_RETRY_INITIAL_DELAY - 1.milliseconds)
+        runCurrent()
+        assertEquals(1, arrangement.registerCalls)
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenForcingTheWebSocketKeepsFailing_thenTheShortRetriesStopAndTheWindowIsKept() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.statusWriteFails = true
+        arrangement.start()
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertTrue(arrangement.state().webSocketFallbackPending)
+        assertEquals(1, arrangement.registerCalls)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF - 1.hours)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+    }
+
+    // ---- Transient errors after an expired window ------------------------------------------------------------------
+
+    @Test
+    fun givenTransientErrorsAfterTheWindow_thenShortRetriesFollowUntilItWorks() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, NO_NETWORK, SERVER_ERROR)
+        arrangement.start()
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(1, arrangement.state().transientRetries)
+
+        advanceTimeBy(1.minutes - 1.milliseconds)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        advanceTimeBy(12.seconds + 1.milliseconds) // 1 minute plus at most 20 % jitter
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+
+        advanceTimeBy(2.minutes + 24.seconds)
+        runCurrent()
+        assertEquals(4, arrangement.registerCalls)
+        val state = arrangement.state()
+        assertFalse(state.pending)
+        assertNull(state.backoffMs)
+        assertEquals(0, state.transientRetries)
+        assertFalse(arrangement.webSocketOn)
+    }
+
+    @Test
+    fun givenTransientErrorsKeepComing_thenTheRetriesAreBoundedAndTheWindowStartsAgain() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, NO_NETWORK, NO_NETWORK, NO_NETWORK, NO_NETWORK, NO_NETWORK, NO_NETWORK)
+        arrangement.start()
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 1.hours)
+        runCurrent()
+        // One attempt at the end of the window, five short retries, then the window again.
+        assertEquals(7, arrangement.registerCalls)
+        val state = arrangement.state()
+        assertEquals(0, state.transientRetries)
+        assertEquals(INITIAL_APP_NOT_FOUND_BACKOFF.inWholeMilliseconds, state.backoffMs)
+        assertTrue(arrangement.webSocketOn)
+
+        // The last short retry ran between 31 and 38 minutes after the window ended.
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF - 2.hours)
+        runCurrent()
+        assertEquals(7, arrangement.registerCalls)
+        advanceTimeBy(2.hours)
+        runCurrent()
+        assertEquals(8, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenAPermanentErrorAfterTheWindow_thenItStopsUntilTheNextStart() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, Either.Left(serverMiscommunicationFailure(code = 403, label = "forbidden")))
+        arrangement.start()
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 10.days)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        arrangement.restart()
+        assertEquals(3, arrangement.registerCalls)
+    }
+
+    // ---- User and MDM until the cleanup -------------------------------------------------------------------------
+
+    @Test
+    fun givenTheUserMarkerCannotBeWritten_thenTheToggleIsNotAppliedAndTheUserSettingSurvivesTheCleanup() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.userToggle(false)
+        // Not applied: no user setting that is still marked as automatic.
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+        arrangement.dao.failingWrites -= NATIVE_PUSH_STATE_KEY
+
+        arrangement.userToggle(true)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.state().cleanupPending)
+        assertEquals(listOf(true, true), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+    }
+
+    @Test
+    fun givenMdmCannotReachABusyAccount_thenItIsNotWrittenAndALaterMdmRunSurvivesTheCleanup() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.accountBusy = true
+        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(arrangement.mdm(true))
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertEquals(0, arrangement.bulkWrites)
+
+        arrangement.accountBusy = false
+        assertEquals(SetAllPersistentWebSocketEnabledResult.Success, arrangement.mdm(true))
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.days)
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+        assertFalse(arrangement.state().cleanupPending)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true), arrangement.webSocketWrites)
     }
 
     // ---- Several accounts --------------------------------------------------------------------------------------------
@@ -713,12 +945,12 @@ class PushTokenUpdaterTest {
         assertEquals(Result.Success, save(NEW_TOKEN, MOCK_TRANSPORT, MOCK_APP_ID))
         runCurrent()
         assertEquals(listOf(CLIENT_A to NEW_TOKEN), free.registered)
-        assertEquals(1L, busy.state().tokenGeneration)
+        assertEquals(free.firstGeneration, busy.state().tokenGeneration)
 
         // Opened later, without any further token save.
         busy.start()
         assertEquals(listOf(CLIENT_A to NEW_TOKEN), busy.registered)
-        assertEquals(2L, busy.state().registeredGeneration)
+        assertEquals(free.firstGeneration + 1, busy.state().registeredGeneration)
     }
 
     // ---- Fixtures ------------------------------------------------------------------------------------------------------
@@ -742,6 +974,7 @@ class PushTokenUpdaterTest {
         val server: ServerRow = ServerRow(supported = true),
         val userId: UserId = MOCK_USER_ID,
         initialToken: String? = MOCK_TOKEN,
+        initialGeneration: Long? = null,
     ) {
         val dao = FakeMetadataDAO()
         val pushTokens = PushTokenDataSource(dao, Mutex())
@@ -765,6 +998,7 @@ class PushTokenUpdaterTest {
         var statusReadFails = false
         var statusWriteFails = false
         val webSocketWrites = mutableListOf<Boolean>()
+        var bulkWrites = 0
 
         private val clock = object : Clock {
             override fun now(): Instant = START + testScope.testScheduler.currentTime.milliseconds
@@ -776,8 +1010,17 @@ class PushTokenUpdaterTest {
         private val mdmUseCase = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, sessions, webSocketLock)
         private var job: Job? = null
 
+        /** Generation of the initial token; random like after a fresh token storage, unless given. */
+        var firstGeneration: Long = 0
+            private set
+
+        /** The account is held by another process (only on Apple), for MDM. */
+        var accountBusy = false
+
         init {
+            tokens.nextFirstGeneration = initialGeneration
             initialToken?.let { tokens.persistNotificationToken(it, MOCK_TRANSPORT, MOCK_APP_ID) }
+            firstGeneration = tokens.token?.generation ?: 0
             dao.onWrite = { key -> if (key == NATIVE_PUSH_STATE_KEY) events += "state" }
             everySuspend { clientRepository.observeCurrentClientId() } returns clients
             everySuspend { clientRepository.currentClientId() } calls {
@@ -810,10 +1053,14 @@ class PushTokenUpdaterTest {
             }
             everySuspend { sessionRepository.allValidSessions() } returns Either.Right(listOf(AccountInfo.Valid(userId)))
             everySuspend { sessionRepository.setAllPersistentWebSocketEnabled(any()) } calls { (enabled: Boolean) ->
+                bulkWrites++
                 webSocketOn = enabled
                 Either.Right(Unit)
             }
-            everySuspend { sessions.open(any(), any<UserSessionScope.() -> PushTokenRepository>()) } returns pushTokens
+            everySuspend { sessions.open(any(), any<UserSessionScope.() -> PushTokenRepository>()) } calls {
+                if (accountBusy) throw AccountBusyException("WireShareExt pid=1")
+                pushTokens
+            }
         }
 
         fun now(): Instant = clock.now()
@@ -871,9 +1118,13 @@ class PushTokenUpdaterTest {
 
         /** What SaveNotificationTokenUseCase does for one account. */
         suspend fun saveToken(token: String) {
-            val saved = (tokens.persistNotificationToken(token, MOCK_TRANSPORT, MOCK_APP_ID) as Either.Right).value
+            val saved = saveTokenWithoutAnnouncement(token)
             if (saved.changed) pushTokens.onNotificationTokenSaved(saved.generation)
         }
+
+        /** A token save whose announcement to this account failed (or did not happen yet). */
+        fun saveTokenWithoutAnnouncement(token: String): SavedNotificationToken =
+            (tokens.persistNotificationToken(token, MOCK_TRANSPORT, MOCK_APP_ID) as Either.Right).value
 
         suspend fun userToggle(enabled: Boolean) = userToggleUseCase(enabled)
 
@@ -905,6 +1156,10 @@ class PushTokenUpdaterTest {
         private val MOCK_USER_ID = UserId("self", "wire.com")
         private val START = Instant.fromEpochMilliseconds(1_800_000_000_000)
         private val APP_NOT_FOUND = Either.Left(serverMiscommunicationFailure(code = 404, label = "app-not-found"))
+        private val NO_NETWORK = Either.Left(NetworkFailure.NoNetworkConnection(null))
+        private val SERVER_ERROR = Either.Left(
+            NetworkFailure.ServerMiscommunication(KaliumException.ServerError(GenericAPIErrorResponse(503, "", "unavailable")))
+        )
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun decode(value: String): NativePushState = json.decodeFromString(NativePushState.serializer(), value)

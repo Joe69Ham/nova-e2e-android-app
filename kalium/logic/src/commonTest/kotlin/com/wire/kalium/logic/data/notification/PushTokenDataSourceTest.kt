@@ -48,7 +48,6 @@ class PushTokenDataSourceTest {
         val state = state()
         assertTrue(state.pending)
         assertNull(state.registeredGeneration)
-        assertTrue(state.legacyRecoveryDone)
     }
 
     @Test
@@ -58,7 +57,6 @@ class PushTokenDataSourceTest {
         assertFalse(state.pending)
         // Nothing was registered by this version: the account registers once anyway.
         assertNull(state.registeredGeneration)
-        assertTrue(state.legacyRecoveryDone)
     }
 
     @Test
@@ -74,23 +72,31 @@ class PushTokenDataSourceTest {
     }
 
     @Test
-    fun aTokenSaveAnnouncesItsGenerationAndDropsTheWindowInOneWrite() = runTest {
+    fun aTokenSaveAnnouncesItsGenerationAndKeepsWindowsBoundToTheirGeneration() = runTest {
         repository.updateNativePushState<Unit> {
-            NativePushStateTransition(it.copy(retryAfterEpochMs = 10, retryClientId = "c", retryGeneration = 1, backoffMs = 7), Unit)
+            NativePushStateTransition(it.copy(retryAfterEpochMs = 10, retryClientId = "c", retryGeneration = 2, backoffMs = 7), Unit)
         }
         val writes = dao.writes.size
+        // Late announcement of the token a window was already stored for: the window stays.
         repository.onNotificationTokenSaved(2)
         assertEquals(writes + 1, dao.writes.size)
         val state = state()
         assertEquals(2L, state.tokenGeneration)
-        assertNull(state.retryAfterEpochMs)
-        assertNull(state.retryGeneration)
+        assertEquals(10L, state.retryAfterEpochMs)
+        assertEquals(2L, state.retryGeneration)
         assertEquals(7L, state.backoffMs)
 
-        // The same or an older generation changes nothing.
+        // The same generation changes nothing.
         repository.onNotificationTokenSaved(2)
-        repository.onNotificationTokenSaved(1)
         assertEquals(writes + 1, dao.writes.size)
+    }
+
+    @Test
+    fun aSmallerGenerationIsStillANewToken() = runTest {
+        // Generations start at a random value when the token storage is created again, so they are never ordered.
+        repository.onNotificationTokenSaved(900)
+        repository.onNotificationTokenSaved(5)
+        assertEquals(5L, state().tokenGeneration)
     }
 
     @Test

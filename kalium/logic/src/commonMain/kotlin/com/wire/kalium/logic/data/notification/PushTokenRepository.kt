@@ -50,24 +50,30 @@ internal data class NativePushState(
     @SerialName("pending") val pending: Boolean = true,
     /** Changes with every explicit request; a result clears [pending] only if no newer request came in. */
     @SerialName("requestId") val requestId: Long = 0,
-    /** Latest token generation a token save announced to this account. */
+    /**
+     * Latest token generation a token save announced to this account. Only a trigger: generations are random after
+     * the token storage was created again, so they are compared for equality, never ordered.
+     */
     @SerialName("tokenGeneration") val tokenGeneration: Long? = null,
     @SerialName("registeredClientId") val registeredClientId: String? = null,
     @SerialName("registeredGeneration") val registeredGeneration: Long? = null,
-    /** Client and generation of the registration request that is running (or was interrupted). */
-    @SerialName("attemptClientId") val attemptClientId: String? = null,
-    @SerialName("attemptGeneration") val attemptGeneration: Long? = null,
-    /** No new attempt before this time after `app-not-found`, for [retryClientId] and [retryGeneration] only. */
+    /**
+     * No new attempt before this time after `app-not-found` (or a transient error right after its window), for
+     * [retryClientId] and [retryGeneration] only.
+     */
     @SerialName("retryAfterEpochMs") val retryAfterEpochMs: Long? = null,
     @SerialName("retryClientId") val retryClientId: String? = null,
     @SerialName("retryGeneration") val retryGeneration: Long? = null,
     /** Last `app-not-found` backoff; kept across token refreshes so repeated rejections keep growing it. */
     @SerialName("backoffMs") val backoffMs: Long? = null,
-    /** This record replaced the state of an older version (whose one-time registration attempt it includes). */
-    @SerialName("legacyRecoveryDone") val legacyRecoveryDone: Boolean = false,
+    /** Short retries after transient errors that followed an expired `app-not-found` window; reset with every window. */
+    @SerialName("transientRetries") val transientRetries: Int = 0,
     /** The app, not the user or MDM, turned the persistent websocket on after `app-not-found`. */
     @SerialName("webSocketAutoEnabled") val webSocketAutoEnabled: Boolean = false,
-    /** Turning the persistent websocket on after `app-not-found` failed or its status was unknown; retried later. */
+    /**
+     * The persistent websocket still has to be turned on after `app-not-found` (not done yet, failed, or its status was
+     * unknown). [webSocketAutoEnabled] is written before the status itself, so a crash in between leaves this set.
+     */
     @SerialName("webSocketFallbackPending") val webSocketFallbackPending: Boolean = false,
     /** A registration succeeded and its follow-up steps (websocket off, server flag) are not finished yet. */
     @SerialName("cleanupPending") val cleanupPending: Boolean = false,
@@ -105,8 +111,10 @@ internal interface PushTokenRepository {
     ): Either<StorageFailure, T>
 
     /**
-     * The app saved a different notification token with [generation]: announces it to this account and drops its
-     * retry window in the same step. A save of an older or the same generation changes nothing.
+     * The app saved a different notification token with [generation]: announces it to this account, which restarts
+     * its registration. Generations are compared for equality only (they start at a random value after the token
+     * storage was created again). Retry windows are bound to their generation and stay untouched, so a late
+     * announcement cannot drop a window that was already stored for this very token.
      */
     suspend fun onNotificationTokenSaved(generation: Long): Either<StorageFailure, Unit>
 }
@@ -157,13 +165,7 @@ internal class PushTokenDataSource internal constructor(
 
     override suspend fun onNotificationTokenSaved(generation: Long): Either<StorageFailure, Unit> =
         updateNativePushState { state ->
-            val known = state.tokenGeneration
-            val newState = if (known != null && known >= generation) {
-                null
-            } else {
-                state.copy(tokenGeneration = generation, retryAfterEpochMs = null, retryClientId = null, retryGeneration = null)
-            }
-            NativePushStateTransition(newState, Unit)
+            NativePushStateTransition(if (state.tokenGeneration == generation) null else state.copy(tokenGeneration = generation), Unit)
         }
 
     /**
@@ -183,7 +185,7 @@ internal class PushTokenDataSource internal constructor(
         }
         val legacyFlag = wrapStorageNullableRequest { metadataDAO.valueByKey(SHOULD_UPDATE_FIREBASE_TOKEN_KEY) }
         val pending = legacyFlag.fold({ true }, { it.isNullOrEmpty() || it.toBoolean() })
-        return NativePushState(pending = pending, legacyRecoveryDone = true)
+        return NativePushState(pending = pending)
     }
 
     private fun newRequestId(previous: Long): Long {

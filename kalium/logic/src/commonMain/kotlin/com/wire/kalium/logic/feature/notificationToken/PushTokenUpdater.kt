@@ -54,7 +54,10 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.random.Random
 
 /**
  * Registers the native push token for the current client.
@@ -72,9 +75,17 @@ import kotlin.time.Instant
  * websocket is forced on and a retry window for this client and token generation is stored instead of disabling
  * native push forever. The window starts at [INITIAL_APP_NOT_FOUND_BACKOFF], doubles on every new rejection and is
  * capped at [MAX_APP_NOT_FOUND_BACKOFF]. Exactly one attempt is made once it has passed; a new token or client is not
- * bound by it. After a successful registration a cleanup (recorded in the same write) turns the persistent websocket
- * off again only if this class turned it on and neither the user nor MDM changed it since, and marks native push as
- * supported. The cleanup is idempotent and resumed at the next start until it finished.
+ * bound by it. If that attempt fails with a transient error (no network, timeout, 5xx), a few short retries
+ * ([transientRetryDelay]) follow, then the window starts again with the same backoff. Accounts without an
+ * `app-not-found` window keep the old behaviour for other errors: the next start, request or token retries.
+ *
+ * The websocket fallback records [NativePushState.webSocketAutoEnabled] before it writes the status; if turning it on
+ * fails, it is retried a few times with a short backoff before the loop waits for the window.
+ *
+ * After a successful registration a cleanup (recorded in the same write) turns the persistent websocket off again only
+ * if this class turned it on, neither the user nor MDM changed it since, and the registered client and token are still
+ * the current ones; then it marks native push as supported. The cleanup is idempotent and resumed at the next start
+ * until it finished.
  */
 @OptIn(DelicateKaliumApi::class)
 internal class PushTokenUpdater(
@@ -95,10 +106,12 @@ internal class PushTokenUpdater(
         combine(
             // Only requests and token saves restart the loop; its own writes do not.
             pushTokenRepository.observeNativePushState().map { it.requestId to it.tokenGeneration },
+            // A token saved by this process restarts the loop even if announcing it to this account failed.
+            notificationTokenRepository.observeSavedTokenGeneration(),
             clientRepository.observeCurrentClientId(),
-        ) { trigger, clientId -> trigger to clientId }
+        ) { trigger, savedGeneration, clientId -> Triple(trigger, savedGeneration, clientId) }
             .distinctUntilChanged()
-            .collectLatest { (_, clientId) -> clientId?.let { registerWhileNeeded(it) } }
+            .collectLatest { (_, _, clientId) -> clientId?.let { registerWhileNeeded(it) } }
     }
 
     private sealed interface Step {
@@ -124,17 +137,25 @@ internal class PushTokenUpdater(
         // A failed websocket fallback must not wait for the next rejection, which may be days away.
         withContext(NonCancellable) { retryPendingWebSocketFallback() }
         var waitedFor: Long? = null
+        // The short fallback retries run once per wait, not again for every decision.
+        var fallbackRetried = false
         while (true) {
             when (val step = nextStep(clientId, waitedFor)) {
                 Step.Done -> return
                 is Step.Wait -> {
-                    kaliumLogger.i("$TAG Native push was rejected with app-not-found, next attempt in ${step.duration}")
+                    if (!fallbackRetried) {
+                        fallbackRetried = true
+                        // It took a while: decide again with the time that is left.
+                        if (retryWebSocketFallbackWithBackoff()) continue
+                    }
+                    kaliumLogger.i("$TAG Native push registration is deferred, next attempt in ${step.duration}")
                     delay(step.duration)
                     // Waited once: a clock that was set back must not keep the window open.
                     waitedFor = step.retryAfterEpochMs
                 }
 
                 is Step.Register -> {
+                    fallbackRetried = false
                     val result = registerToken(clientId, step.token)
                     when (val outcome = withContext(NonCancellable) { applyResult(clientId, step, result) }) {
                         Outcome.Registered -> {
@@ -173,10 +194,7 @@ internal class PushTokenUpdater(
                     return@updateNativePushState NativePushStateTransition(null, Step.Wait(wait, retryAfter))
                 }
             }
-            NativePushStateTransition(
-                state.copy(attemptClientId = clientId.value, attemptGeneration = token.generation),
-                Step.Register(token, state.requestId)
-            )
+            NativePushStateTransition(null, Step.Register(token, state.requestId))
         }.getOrElse {
             kaliumLogger.e("$TAG Failed to read or update the native push state, retrying on the next start: $it")
             Step.Done
@@ -198,36 +216,38 @@ internal class PushTokenUpdater(
             )
         }
 
-    private suspend fun applyResult(clientId: ClientId, step: Step.Register, result: Either<CoreFailure, Unit>): Outcome =
-        when (result) {
-            is Either.Right -> applySuccess(clientId, step)
-            is Either.Left -> if ((result.value as? NetworkFailure)?.isAppNotFoundError() == true) {
-                applyAppNotFound(clientId, step)
-            } else {
-                Outcome.Stop
-            }
+    private suspend fun applyResult(clientId: ClientId, step: Step.Register, result: Either<CoreFailure, Unit>): Outcome {
+        val failure = when (result) {
+            is Either.Right -> return applySuccess(clientId, step)
+            is Either.Left -> result.value as? NetworkFailure ?: return Outcome.Stop
         }
+        return when {
+            failure.isAppNotFoundError() -> applyAppNotFound(clientId, step)
+            failure.isTransient() -> applyTransientFailure(clientId, step)
+            else -> Outcome.Stop
+        }
+    }
 
     private enum class Currency { CURRENT, CLIENT_CHANGED, TOKEN_CHANGED, UNKNOWN }
 
-    /** Read inside the state transition: the result of a request may only be written for the current client and token. */
-    private suspend fun currency(clientId: ClientId, sent: NotificationToken): Currency {
+    /** Read inside a state transition: results and their follow-ups apply only to the current client and token. */
+    private suspend fun currency(clientId: String?, generation: Long?): Currency {
         val currentClient = clientRepository.currentClientId().fold({
             if (it is StorageFailure.DataNotFound) return Currency.CLIENT_CHANGED
             kaliumLogger.e("$TAG Failed to read the current client: $it")
             return Currency.UNKNOWN
         }, { it })
-        if (currentClient != clientId) return Currency.CLIENT_CHANGED
+        if (currentClient.value != clientId) return Currency.CLIENT_CHANGED
         val currentToken = notificationTokenRepository.getNotificationToken().getOrElse {
             kaliumLogger.e("$TAG Failed to read the current notification token: $it")
             return Currency.UNKNOWN
         }
-        return if (currentToken.generation == sent.generation) Currency.CURRENT else Currency.TOKEN_CHANGED
+        return if (currentToken.generation == generation) Currency.CURRENT else Currency.TOKEN_CHANGED
     }
 
     private suspend fun applySuccess(clientId: ClientId, step: Step.Register): Outcome =
         pushTokenRepository.updateNativePushState<Outcome> { state ->
-            when (currency(clientId, step.token)) {
+            when (currency(clientId.value, step.token.generation)) {
                 Currency.CURRENT -> Unit
                 Currency.TOKEN_CHANGED -> return@updateNativePushState NativePushStateTransition(null, Outcome.TokenChanged)
                 Currency.CLIENT_CHANGED, Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(null, Outcome.Stop)
@@ -238,12 +258,11 @@ internal class PushTokenUpdater(
                     pending = state.pending && state.requestId != step.requestId,
                     registeredClientId = clientId.value,
                     registeredGeneration = step.token.generation,
-                    attemptClientId = null,
-                    attemptGeneration = null,
                     retryAfterEpochMs = null,
                     retryClientId = null,
                     retryGeneration = null,
                     backoffMs = null,
+                    transientRetries = 0,
                     webSocketFallbackPending = false,
                     cleanupPending = true,
                 ),
@@ -255,23 +274,26 @@ internal class PushTokenUpdater(
         }
 
     /**
-     * Holds the websocket lock: forcing the websocket and recording that the app did it must not interleave with a
-     * change by the user or MDM.
+     * Stores the window and the pending websocket fallback in one write, then runs the fallback (marker before
+     * status). Holds the websocket lock: forcing the websocket and recording that the app did it must not interleave
+     * with a change by the user or MDM.
      */
     private suspend fun applyAppNotFound(clientId: ClientId, step: Step.Register): Outcome = webSocketLock.withLock {
-        var transitionRan = false
         var backoff = INITIAL_APP_NOT_FOUND_BACKOFF
-        pushTokenRepository.updateNativePushState<Outcome> { state ->
-            transitionRan = true
-            when (currency(clientId, step.token)) {
+        val outcome = pushTokenRepository.updateNativePushState<Outcome> { state ->
+            when (currency(clientId.value, step.token.generation)) {
                 Currency.CURRENT -> Unit
                 // The new token may be accepted: no window, but keep a notification channel meanwhile.
                 Currency.TOKEN_CHANGED -> return@updateNativePushState NativePushStateTransition(
-                    forceWebSocket(state),
+                    state.copy(webSocketFallbackPending = true),
                     Outcome.TokenChanged
                 )
 
-                Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(forceWebSocket(state), Outcome.Stop)
+                Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(
+                    state.copy(webSocketFallbackPending = true),
+                    Outcome.Stop
+                )
+
                 Currency.CLIENT_CHANGED -> return@updateNativePushState NativePushStateTransition(null, Outcome.Stop)
             }
             backoff = nextAppNotFoundBackoff(state.backoffMs?.milliseconds)
@@ -282,13 +304,13 @@ internal class PushTokenUpdater(
             // No global isNativePushSupportedByServer = false any more: the rejection is per account
             // (the push bridge decides per user) and is tracked by the per-account retry window.
             NativePushStateTransition(
-                forceWebSocket(state).copy(
+                state.copy(
                     retryAfterEpochMs = (clock.now() + backoff).toEpochMilliseconds(),
                     retryClientId = clientId.value,
                     retryGeneration = step.token.generation,
                     backoffMs = backoff.inWholeMilliseconds,
-                    attemptClientId = null,
-                    attemptGeneration = null,
+                    transientRetries = 0,
+                    webSocketFallbackPending = true,
                     cleanupPending = false,
                 ),
                 Outcome.WindowStored
@@ -298,33 +320,44 @@ internal class PushTokenUpdater(
                 "$TAG Failed to persist native push retry window: $it. " +
                         "Retrying in this process after $backoff and on the next app start."
             )
-            // Unreadable state: still keep a notification channel. Without a marker it is never turned off automatically.
-            if (!transitionRan) forceWebSocketWithoutMarker()
-            Outcome.WindowNotStored(backoff)
+            // Still keep a notification channel. Without a marker it is never turned off automatically.
+            forceWebSocketWithoutMarker()
+            return@withLock Outcome.WindowNotStored(backoff)
         }
+        runPendingWebSocketFallback()
+        outcome
     }
 
     /**
-     * Must run inside the websocket lock. An unknown status is never treated as "off": the app then neither claims the
-     * websocket nor changes it, and retries later.
+     * A transient error right after an expired `app-not-found` window for this client and token: a few short retries
+     * with backoff and jitter, then the window starts again with the stored backoff. Without such a window the old
+     * behaviour stays (the next start, request or token retries).
      */
-    private suspend fun forceWebSocket(state: NativePushState): NativePushState =
-        sessionRepository.persistentWebSocketStatus(userId).fold({
-            kaliumLogger.e("$TAG Failed to read the persistent websocket status: $it. Retrying the fallback later.")
-            state.copy(webSocketFallbackPending = true)
-        }, { enabled ->
-            if (enabled) {
-                // Already on, by the user, MDM or an earlier rejection: keep the marker as it is.
-                state.copy(webSocketFallbackPending = false)
-            } else {
-                sessionRepository.updatePersistentWebSocketStatus(userId, true).fold({
-                    kaliumLogger.e("$TAG Failed to force persistent websocket: $it. Retrying on the next app start or run.")
-                    state.copy(webSocketFallbackPending = true)
-                }, {
-                    state.copy(webSocketAutoEnabled = true, webSocketFallbackPending = false)
-                })
+    private suspend fun applyTransientFailure(clientId: ClientId, step: Step.Register): Outcome =
+        pushTokenRepository.updateNativePushState<Outcome> { state ->
+            val afterAppNotFound = state.backoffMs != null &&
+                    state.retryClientId == clientId.value && state.retryGeneration == step.token.generation
+            if (!afterAppNotFound) return@updateNativePushState NativePushStateTransition(null, Outcome.Stop)
+            when (currency(clientId.value, step.token.generation)) {
+                Currency.CURRENT -> Unit
+                Currency.TOKEN_CHANGED -> return@updateNativePushState NativePushStateTransition(null, Outcome.TokenChanged)
+                Currency.CLIENT_CHANGED, Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(null, Outcome.Stop)
             }
-        })
+            val retries = state.transientRetries
+            val (wait, nextRetries) = if (retries < MAX_TRANSIENT_RETRIES) {
+                transientRetryDelay(retries) to retries + 1
+            } else {
+                retryWaitCap(state.backoffMs) to 0
+            }
+            kaliumLogger.i("$TAG Transient error after an app-not-found window, next attempt in $wait")
+            NativePushStateTransition(
+                state.copy(retryAfterEpochMs = (clock.now() + wait).toEpochMilliseconds(), transientRetries = nextRetries),
+                Outcome.WindowStored
+            )
+        }.getOrElse {
+            kaliumLogger.e("$TAG Failed to persist the retry after a transient error, retrying on the next start: $it")
+            Outcome.Stop
+        }
 
     private suspend fun forceWebSocketWithoutMarker() {
         if (sessionRepository.persistentWebSocketStatus(userId).getOrNull() == false) {
@@ -334,26 +367,89 @@ internal class PushTokenUpdater(
         }
     }
 
-    private suspend fun retryPendingWebSocketFallback() {
-        if (pushTokenRepository.getNativePushState().getOrNull()?.webSocketFallbackPending != true) return
-        kaliumLogger.i("$TAG Retrying to force the persistent websocket after an earlier failure")
-        webSocketLock.withLock {
-            pushTokenRepository.updateNativePushState<Unit> { state ->
-                NativePushStateTransition(if (state.webSocketFallbackPending) forceWebSocket(state) else null, Unit)
+    /**
+     * Must run inside the websocket lock. Turns the persistent websocket on while [NativePushState.webSocketFallbackPending]
+     * is set. The marker is written before the status, so a crash in between leaves the fallback pending and never an
+     * unmarked automatic websocket. An unknown status is never treated as "off": nothing is claimed or changed then.
+     * @return `true` if nothing is pending any more
+     */
+    private suspend fun runPendingWebSocketFallback(): Boolean {
+        val state = pushTokenRepository.getNativePushState().getOrElse {
+            kaliumLogger.e("$TAG Failed to read the native push state for the websocket fallback: $it")
+            return false
+        }
+        if (!state.webSocketFallbackPending) return true
+        val enabled = sessionRepository.persistentWebSocketStatus(userId).getOrElse {
+            kaliumLogger.e("$TAG Failed to read the persistent websocket status: $it. Retrying the fallback later.")
+            return false
+        }
+        if (!enabled) {
+            // Already on (by the user, MDM or an earlier rejection) keeps the marker as it is; only "off" is claimed.
+            val stillPending = pushTokenRepository.updateNativePushState<Boolean> { current ->
+                if (current.webSocketFallbackPending) {
+                    NativePushStateTransition(current.copy(webSocketAutoEnabled = true), true)
+                } else {
+                    NativePushStateTransition(null, false)
+                }
+            }.getOrElse {
+                kaliumLogger.e("$TAG Failed to record the automatic websocket: $it. Retrying the fallback later.")
+                return false
             }
-        }.onFailure { kaliumLogger.e("$TAG Failed to retry the websocket fallback: $it") }
+            if (!stillPending) return true
+            val written = sessionRepository.updatePersistentWebSocketStatus(userId, true)
+            if (written is Either.Left) {
+                kaliumLogger.e("$TAG Failed to force persistent websocket: ${written.value}. Retrying the fallback later.")
+                return false
+            }
+        }
+        return pushTokenRepository.updateNativePushState<Unit> { current ->
+            NativePushStateTransition(current.copy(webSocketFallbackPending = false), Unit)
+        }.onFailure { kaliumLogger.e("$TAG Failed to finish the websocket fallback: $it") }.isRight()
+    }
+
+    private suspend fun retryPendingWebSocketFallback(): Boolean {
+        if (pushTokenRepository.getNativePushState().getOrNull()?.webSocketFallbackPending != true) return true
+        kaliumLogger.i("$TAG Turning on the persistent websocket after app-not-found")
+        return webSocketLock.withLock { runPendingWebSocketFallback() }
+    }
+
+    /**
+     * A few short retries of a failed fallback, so the account does not stay without any channel until the window ends.
+     * @return `true` if a fallback was pending (and time passed)
+     */
+    private suspend fun retryWebSocketFallbackWithBackoff(): Boolean {
+        if (pushTokenRepository.getNativePushState().getOrNull()?.webSocketFallbackPending != true) return false
+        var wait = FALLBACK_RETRY_INITIAL_DELAY
+        repeat(FALLBACK_RETRY_ATTEMPTS) {
+            delay(wait)
+            if (withContext(NonCancellable) { retryPendingWebSocketFallback() }) return true
+            wait *= 2
+        }
+        kaliumLogger.e("$TAG The websocket fallback still fails, retrying on the next start or rejection")
+        return true
     }
 
     /**
      * Follow-up of a successful registration, idempotent and resumed at the next start while [NativePushState.cleanupPending]
-     * is set: the persistent websocket goes off only if this class turned it on and neither the user nor MDM changed it
-     * since (both clear the marker inside the websocket lock); then native push is marked as supported again.
+     * is set: the persistent websocket goes off only if this class turned it on, neither the user nor MDM changed it
+     * since (both clear the marker inside the websocket lock) and the registered client and token are still current
+     * (checked right before, inside the lock); then native push is marked as supported again.
      */
     private suspend fun finishCleanup() {
         if (pushTokenRepository.getNativePushState().getOrNull()?.cleanupPending != true) return
         webSocketLock.withLock {
             pushTokenRepository.updateNativePushState<Unit> { state ->
                 if (!state.cleanupPending) return@updateNativePushState NativePushStateTransition(null, Unit)
+                when (currency(state.registeredClientId, state.registeredGeneration)) {
+                    Currency.CURRENT -> Unit
+                    // Retried on the next start or success.
+                    Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(null, Unit)
+                    Currency.CLIENT_CHANGED, Currency.TOKEN_CHANGED -> {
+                        kaliumLogger.i("$TAG Client or token changed since the registration, the websocket stays as it is")
+                        // The next success records its own cleanup.
+                        return@updateNativePushState NativePushStateTransition(state.copy(cleanupPending = false), Unit)
+                    }
+                }
                 var autoEnabled = state.webSocketAutoEnabled
                 var finished = true
                 if (autoEnabled) {
@@ -394,12 +490,29 @@ internal class PushTokenUpdater(
                 invalidRequestError.errorResponse.label == APP_NOT_FOUND_LABEL
     }
 
+    /** No network, timeouts (mapped to NoNetworkConnection) and 5xx. */
+    private fun NetworkFailure.isTransient(): Boolean = when (this) {
+        is NetworkFailure.NoNetworkConnection -> true
+        is NetworkFailure.ServerMiscommunication -> when (val exception = kaliumException) {
+            is KaliumException.ServerError -> true
+            is KaliumException.InvalidRequestError -> exception.errorResponse.code in SERVER_ERROR_CODES
+            else -> false
+        }
+
+        else -> false
+    }
+
     companion object {
         private const val TAG = "PushTokenUpdater"
         private const val APP_NOT_FOUND_CODE = 404
         private const val APP_NOT_FOUND_LABEL = "app-not-found"
+        private val SERVER_ERROR_CODES = 500..599
         internal val INITIAL_APP_NOT_FOUND_BACKOFF: Duration = 1.days
         internal val MAX_APP_NOT_FOUND_BACKOFF: Duration = 7.days
+        internal const val MAX_TRANSIENT_RETRIES = 5
+        internal val INITIAL_TRANSIENT_RETRY_DELAY: Duration = 1.minutes
+        internal const val FALLBACK_RETRY_ATTEMPTS = 5
+        internal val FALLBACK_RETRY_INITIAL_DELAY: Duration = 30.seconds
 
         internal fun nextAppNotFoundBackoff(previous: Duration?): Duration =
             if (previous == null || previous <= Duration.ZERO) {
@@ -407,6 +520,14 @@ internal class PushTokenUpdater(
             } else {
                 minOf(previous * 2, MAX_APP_NOT_FOUND_BACKOFF)
             }
+
+        /** 1, 2, 4, 8, 16 minutes for retries 0..4, each plus up to 20 % jitter. */
+        internal fun transientRetryDelay(retries: Int, random: Random = Random.Default): Duration {
+            val base = INITIAL_TRANSIENT_RETRY_DELAY * (1 shl retries.coerceIn(0, MAX_TRANSIENT_RETRIES - 1))
+            return base + (base.inWholeMilliseconds * random.nextDouble(0.0, MAX_JITTER)).milliseconds
+        }
+
+        private const val MAX_JITTER = 0.2
 
         /**
          * The remaining wait is capped by the stored backoff (at most [MAX_APP_NOT_FOUND_BACKOFF]), so a clock that was
