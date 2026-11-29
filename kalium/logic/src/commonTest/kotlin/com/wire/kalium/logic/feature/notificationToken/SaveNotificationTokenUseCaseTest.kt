@@ -44,7 +44,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class SaveNotificationTokenUseCaseTest {
 
@@ -91,18 +93,28 @@ class SaveNotificationTokenUseCaseTest {
     }
 
     @Test
-    fun savingTheSameTokenAgainChangesNoAccount() = runTest {
-        val fixture = Fixture(listOf(TestUser.SELF))
+    fun savingTheSameTokenAgainRequestsARegistrationFromEveryAccountAndKeepsTheirWindows() = runTest {
+        val fixture = Fixture(listOf(TestUser.SELF, TestUser.SELF.copy(id = UserId("second", "wire.test"))))
         fixture.useCase("00ab", "GCM", "sender")
-        val repository = fixture.repositories.single()
-        repository.updateNativePushState<Unit> { NativePushStateTransition(it.copy(retryAfterEpochMs = 99, retryGeneration = 1), Unit) }
-        val writes = fixture.daos.single().writes.size
+        fixture.repositories.forEach { repository ->
+            repository.updateNativePushState<Unit> {
+                NativePushStateTransition(it.copy(pending = false, retryAfterEpochMs = 99, retryGeneration = 1), Unit)
+            }
+        }
+        val requestIds = fixture.states().map { it.requestId }
+        val generation = fixture.generation()
 
-        repeat(3) { assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender")) }
+        assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
 
-        assertEquals(writes, fixture.daos.single().writes.size)
-        assertEquals(99L, fixture.states().single().retryAfterEpochMs)
-        verifySuspend(VerifyMode.exactly(1)) { fixture.sessions.open(any(), any<UserSessionScope.() -> PushTokenRepository>()) }
+        assertEquals(generation, fixture.generation())
+        fixture.states().zip(requestIds).forEach { (state, requestId) ->
+            assertTrue(state.pending)
+            assertNotEquals(requestId, state.requestId)
+            // The window belongs to the generation; the updater still waits for it.
+            assertEquals(99L, state.retryAfterEpochMs)
+            assertEquals(1L, state.retryGeneration)
+            assertEquals(generation, state.tokenGeneration)
+        }
     }
 
     @Test

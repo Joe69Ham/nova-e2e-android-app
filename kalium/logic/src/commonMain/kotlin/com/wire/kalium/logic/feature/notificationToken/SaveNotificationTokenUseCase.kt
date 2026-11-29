@@ -59,19 +59,21 @@ internal class SaveNotificationTokenUseCaseImpl(
         // Serialized: the generation of the stored token must grow by one per different token.
         val saved = tokenSaveLock.withLock { notificationTokenRepository.persistNotificationToken(token, type, applicationId) }
             .getOrElse { return Result.Failure.Generic(it) }
-        // Saving the same token again changes nothing, so repeated saves cannot bypass an app-not-found backoff.
-        // Accounts that still have to register it do so on their own: they compare the generation they registered.
-        if (!saved.changed) return Result.Success
         observeValidAccounts()
             .first()
             .forEach { (selfUser, _) ->
                 try {
-                    // Announces the new generation; a running registration restarts. If this fails, the account's
-                    // updater still sees the new token (it observes the saves of this process and compares the
-                    // generation it registered).
-                    userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
-                        .onNotificationTokenSaved(saved.generation)
-                        .onFailure { kaliumLogger.e("$TAG Failed to announce the new notification token: $it") }
+                    val repository = userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
+                    if (saved.changed) {
+                        // Announces the new generation; a running registration restarts. If this fails, the account's
+                        // updater still sees the new token (it observes the saves of this process and compares the
+                        // generation it registered).
+                        repository.onNotificationTokenSaved(saved.generation)
+                    } else {
+                        // Every account registers again even if the token did not change (the backend may have lost
+                        // it). An app-not-found window of this token still applies: it does not depend on the request.
+                        repository.setUpdateFirebaseTokenFlag(true)
+                    }.onFailure { kaliumLogger.e("$TAG Failed to schedule the notification token registration: $it") }
                 } catch (_: AccountBusyException) {
                     // Another process holds it; the account registers the new generation once it is opened.
                 }
@@ -84,8 +86,11 @@ internal class SaveNotificationTokenUseCaseImpl(
     }
 }
 
-/** Process-wide, like the stored notification token. */
-private val NotificationTokenSaveLock = Mutex()
+/**
+ * Process-wide, like the stored notification token. Also held by PushTokenUpdater while it turns the websocket off
+ * for the token it registered, so the token cannot change in between.
+ */
+internal val NotificationTokenSaveLock = Mutex()
 
 public sealed class Result {
     public data object Success : Result()
