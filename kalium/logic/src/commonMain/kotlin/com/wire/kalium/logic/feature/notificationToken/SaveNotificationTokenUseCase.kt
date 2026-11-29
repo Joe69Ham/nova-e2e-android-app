@@ -66,7 +66,9 @@ internal class SaveNotificationTokenUseCaseImpl(
             .first()
             .forEach { (selfUser, _) ->
                 try {
-                    // Announces the new generation and drops the retry window in one step; a running registration restarts.
+                    // Announces the new generation; a running registration restarts. If this fails, the account's
+                    // updater still sees the new token (it observes the saves of this process and compares the
+                    // generation it registered).
                     userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
                         .onNotificationTokenSaved(saved.generation)
                         .onFailure { kaliumLogger.e("$TAG Failed to announce the new notification token: $it") }

@@ -21,8 +21,12 @@ package com.wire.kalium.logic.configuration.notification
 import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.map
+import com.wire.kalium.common.functional.onSuccess
 import com.wire.kalium.common.error.wrapStorageRequest
 import com.wire.kalium.persistence.client.TokenStorage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * @property generation increases every time the app saves a different token, see [NotificationTokenRepository].
@@ -44,10 +48,17 @@ internal interface NotificationTokenRepository {
 
     fun persistNotificationToken(token: String, transport: String, applicationId: String): Either<StorageFailure, SavedNotificationToken>
     fun getNotificationToken(): Either<StorageFailure, NotificationToken>
+
+    /**
+     * Generation of the last different token this process saved (`null` before the first one). Lets every running
+     * account react to a new token even if announcing it to that account failed.
+     */
+    fun observeSavedTokenGeneration(): Flow<Long?>
 }
 
 internal class NotificationTokenDataSource(
-    private val tokenStorage: TokenStorage
+    private val tokenStorage: TokenStorage,
+    private val savedGenerations: MutableStateFlow<Long?> = SavedNotificationTokenGenerations,
 ) : NotificationTokenRepository {
 
     override fun persistNotificationToken(
@@ -57,7 +68,9 @@ internal class NotificationTokenDataSource(
     ): Either<StorageFailure, SavedNotificationToken> = wrapStorageRequest {
         val changed = tokenStorage.saveToken(token, transport, applicationId)
         SavedNotificationToken(generation = tokenStorage.getToken()?.generation ?: 0, changed = changed)
-    }
+    }.onSuccess { if (it.changed) savedGenerations.value = it.generation }
+
+    override fun observeSavedTokenGeneration(): Flow<Long?> = savedGenerations.asStateFlow()
 
     override fun getNotificationToken(): Either<StorageFailure, NotificationToken> = wrapStorageRequest {
         tokenStorage.getToken()
@@ -65,3 +78,6 @@ internal class NotificationTokenDataSource(
         with(it) { NotificationToken(token, transport, applicationId, generation) }
     }
 }
+
+/** Process-wide like the stored token itself; the data source is created anew for every use. */
+private val SavedNotificationTokenGenerations = MutableStateFlow<Long?>(null)
