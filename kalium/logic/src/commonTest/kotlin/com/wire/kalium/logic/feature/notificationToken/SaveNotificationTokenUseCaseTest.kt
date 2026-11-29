@@ -20,7 +20,11 @@ package com.wire.kalium.logic.feature.notificationToken
 
 import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.common.functional.Either
-import com.wire.kalium.logic.configuration.notification.NotificationTokenRepository
+import com.wire.kalium.logic.data.notification.FakeMetadataDAO
+import com.wire.kalium.logic.data.notification.NativePushState
+import com.wire.kalium.logic.data.notification.NativePushStateTransition
+import com.wire.kalium.logic.data.notification.PushTokenDataSource
+import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_STATE_KEY
 import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.user.SelfUser
 import com.wire.kalium.logic.data.user.UserId
@@ -29,80 +33,94 @@ import com.wire.kalium.logic.feature.UserSessionScope
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
 import com.wire.kalium.logic.framework.TestUser
-import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
 import dev.mokkery.answering.throws
-import dev.mokkery.every
 import dev.mokkery.everySuspend
 import dev.mokkery.matcher.any
 import dev.mokkery.mock
-import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class SaveNotificationTokenUseCaseTest {
 
     @Test
-    fun apnsTokenIsPersistedAndEveryValidAccountIsMarkedForRegistration() = runTest {
+    fun aDifferentTokenIsAnnouncedToEveryValidAccountWithItsGeneration() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF, TestUser.SELF.copy(id = UserId("second", "wire.test"))))
-        for (transport in listOf("APNS", "APNS_SANDBOX")) {
+        for ((index, transport) in listOf("APNS", "APNS_SANDBOX").withIndex()) {
             assertEquals(Result.Success, fixture.useCase("00ab", transport, "com.wire.prism.ios"))
-            verify { fixture.tokens.persistNotificationToken("00ab", transport, "com.wire.prism.ios") }
-        }
-        fixture.pending.forEach { repository ->
-            verifySuspend(VerifyMode.exactly(2)) { repository.setUpdateFirebaseTokenFlag(true) }
+            assertEquals(transport, fixture.tokens.token?.transport)
+            fixture.states().forEach { assertEquals(index + 1L, it.tokenGeneration) }
         }
     }
 
     @Test
-    fun tokenRefreshAllowsAnImmediateNativePushRetryBeforeMarkingTheAccount() = runTest {
+    fun aNewTokenDropsTheRetryWindowInTheSameWriteAndKeepsTheBackoff() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF))
-        assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
-        val repository = fixture.pending.single()
-        verifySuspend(VerifyMode.order) {
-            repository.allowNativePushRetryNow()
-            repository.setUpdateFirebaseTokenFlag(true)
-            repository.markNotificationTokenRefreshed()
+        val repository = fixture.repositories.single()
+        repository.updateNativePushState<Unit> {
+            NativePushStateTransition(it.copy(retryAfterEpochMs = 99, retryClientId = "client", retryGeneration = 0, backoffMs = 5), Unit)
         }
+        val writesBefore = fixture.daos.single().writesOf(NATIVE_PUSH_STATE_KEY).size
+
+        fixture.useCase("00ab", "GCM", "sender")
+
+        val state = fixture.states().single()
+        assertEquals(1L, state.tokenGeneration)
+        assertNull(state.retryAfterEpochMs)
+        assertEquals(5L, state.backoffMs)
+        assertEquals(writesBefore + 1, fixture.daos.single().writesOf(NATIVE_PUSH_STATE_KEY).size)
     }
 
     @Test
-    fun storageFailuresWhileMarkingAnAccountDoNotSkipTheRemainingSteps() = runTest {
+    fun savingTheSameTokenAgainChangesNoAccount() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF))
-        val repository = fixture.pending.single()
-        everySuspend { repository.allowNativePushRetryNow() } returns Either.Left(StorageFailure.DataNotFound)
-        everySuspend { repository.setUpdateFirebaseTokenFlag(true) } returns Either.Left(StorageFailure.DataNotFound)
+        fixture.useCase("00ab", "GCM", "sender")
+        val repository = fixture.repositories.single()
+        repository.updateNativePushState<Unit> { NativePushStateTransition(it.copy(retryAfterEpochMs = 99, retryGeneration = 1), Unit) }
+        val writes = fixture.daos.single().writes.size
+
+        repeat(3) { assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender")) }
+
+        assertEquals(writes, fixture.daos.single().writes.size)
+        assertEquals(99L, fixture.states().single().retryAfterEpochMs)
+        verifySuspend(VerifyMode.exactly(1)) { fixture.sessions.open(any(), any<UserSessionScope.() -> PushTokenRepository>()) }
+    }
+
+    @Test
+    fun storageFailureWhileAnnouncingToOneAccountDoesNotSkipTheOthers() = runTest {
+        val fixture = Fixture(listOf(TestUser.SELF, TestUser.SELF.copy(id = UserId("second", "wire.test"))))
+        fixture.daos.first().failingWrites += NATIVE_PUSH_STATE_KEY
 
         assertEquals(Result.Success, fixture.useCase("00ab", "GCM", "sender"))
-        // The refresh id still changes, so a running registration restarts for the new token.
-        verifySuspend(VerifyMode.exactly(1)) { repository.markNotificationTokenRefreshed() }
+        assertEquals(1L, fixture.states().last().tokenGeneration)
     }
 
     @Test
     fun tokenArrivingBeforeAnyAccountIsStillPersisted() = runTest {
         val fixture = Fixture(emptyList())
         assertEquals(Result.Success, fixture.useCase("00ab", "APNS", "com.wire.prism.ios"))
-        verify { fixture.tokens.persistNotificationToken("00ab", "APNS", "com.wire.prism.ios") }
+        assertEquals("00ab", fixture.tokens.token?.token)
         verifySuspend(VerifyMode.not) { fixture.sessions.open(any(), any<UserSessionScope.() -> PushTokenRepository>()) }
     }
 
     @Test
     fun storageFailureDoesNotScheduleBackendRegistration() = runTest {
         val fixture = Fixture(listOf(TestUser.SELF))
-        every { fixture.tokens.persistNotificationToken(any(), any(), any()) } returns Either.Left(StorageFailure.DataNotFound)
+        fixture.tokens.saveFailure = StorageFailure.DataNotFound
         assertEquals(
             Result.Failure.Generic(StorageFailure.DataNotFound),
             fixture.useCase("00ab", "APNS", "com.wire.prism.ios")
         )
-        verifySuspend(VerifyMode.not) { fixture.pending.single().setUpdateFirebaseTokenFlag(any()) }
+        assertNull(fixture.states().single().tokenGeneration)
     }
 
     @Test
-    fun accountAnotherProcessHoldsIsSkippedAndTheOthersAreMarked() = runTest {
+    fun accountAnotherProcessHoldsIsSkippedAndTheOthersAreAnnounced() = runTest {
         val busy = TestUser.SELF.copy(id = UserId("busy", "wire.test"))
         val fixture = Fixture(listOf(TestUser.SELF, busy))
         everySuspend {
@@ -110,28 +128,25 @@ class SaveNotificationTokenUseCaseTest {
         } throws AccountBusyException("WireShareExt pid=1")
 
         assertEquals(Result.Success, fixture.useCase("00ab", "APNS", "com.wire.prism.ios"))
-        verifySuspend { fixture.pending.first().setUpdateFirebaseTokenFlag(true) }
+        assertEquals(1L, fixture.states().first().tokenGeneration)
+        assertNull(fixture.states().last().tokenGeneration)
     }
 
     private class Fixture(accounts: List<SelfUser>) {
-        val tokens = mock<NotificationTokenRepository>()
+        val tokens = FakeNotificationTokenRepository()
         val sessions = mock<UserSessionScopeProvider>()
         private val observeAccounts = mock<ObserveValidAccountsUseCase>()
-        val pending = accounts.map { user ->
-            mock<PushTokenRepository>(mode = MockMode.autoUnit).also { repository ->
-                everySuspend {
-                    sessions.open(user.id, any<UserSessionScope.() -> PushTokenRepository>())
-                } returns repository
-                everySuspend { repository.setUpdateFirebaseTokenFlag(true) } returns Either.Right(Unit)
-                everySuspend { repository.allowNativePushRetryNow() } returns Either.Right(Unit)
-                everySuspend { repository.markNotificationTokenRefreshed() } returns Either.Right(Unit)
-            }
-        }
+        val daos = accounts.map { FakeMetadataDAO() }
+        val repositories = daos.map { PushTokenDataSource(it) }
         val useCase = SaveNotificationTokenUseCaseImpl(tokens, observeAccounts, sessions)
 
         init {
-            every { tokens.persistNotificationToken(any(), any(), any()) } returns Either.Right(Unit)
+            accounts.zip(repositories).forEach { (user, repository) ->
+                everySuspend { sessions.open(user.id, any<UserSessionScope.() -> PushTokenRepository>()) } returns repository
+            }
             everySuspend { observeAccounts() } returns flowOf(accounts.map { it to null })
         }
+
+        suspend fun states(): List<NativePushState> = repositories.map { (it.getNativePushState() as Either.Right).value }
     }
 }

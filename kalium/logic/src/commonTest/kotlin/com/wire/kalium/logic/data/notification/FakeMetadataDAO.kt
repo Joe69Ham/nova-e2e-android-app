@@ -40,17 +40,25 @@ internal class FakeMetadataDAO : MetadataDAO {
     /** Called before every successful write with its key, to record the order across fakes. */
     var onWrite: (String) -> Unit = {}
 
+    /** Fails a write like a broken database when it returns `true` for the key and the new value (`null`: delete). */
+    var failWrite: (key: String, value: String?) -> Boolean = { _, _ -> false }
+
+    /** Suspends before a write is applied, so tests can run other work in the middle of a transition. */
+    var beforeWrite: suspend (key: String, value: String?) -> Unit = { _, _ -> }
+
     fun writesOf(key: String): List<String?> = writes.filter { it.first == key }.map { it.second }
 
     override suspend fun insertValue(value: String, key: String) {
-        if (key in failingWrites) throw IllegalStateException("write failed")
+        beforeWrite(key, value)
+        if (key in failingWrites || failWrite(key, value)) throw IllegalStateException("write failed")
         onWrite(key)
         writes += key to value
         values.value = values.value + (key to value)
     }
 
     override suspend fun deleteValue(key: String) {
-        if (key in failingWrites) throw IllegalStateException("write failed")
+        beforeWrite(key, null)
+        if (key in failingWrites || failWrite(key, null)) throw IllegalStateException("write failed")
         onWrite(key)
         writes += key to null
         values.value = values.value - key

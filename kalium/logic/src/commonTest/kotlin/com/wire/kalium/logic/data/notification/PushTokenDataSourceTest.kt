@@ -20,86 +20,126 @@ package com.wire.kalium.logic.data.notification
 
 import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.common.functional.Either
-import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_RETRY_AFTER_KEY
-import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_RETRY_BACKOFF_KEY
-import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NOTIFICATION_TOKEN_REFRESH_KEY
+import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.NATIVE_PUSH_STATE_KEY
 import com.wire.kalium.logic.data.notification.PushTokenDataSource.Companion.SHOULD_UPDATE_FIREBASE_TOKEN_KEY
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Instant
+import kotlin.test.assertTrue
 
 class PushTokenDataSourceTest {
 
     private val dao = FakeMetadataDAO()
     private val repository = PushTokenDataSource(dao)
 
+    private suspend fun state(): NativePushState = (repository.getNativePushState() as Either.Right).value
+
     @Test
-    fun absentUpdateFlagMeansANewAccountThatMustRegister() = runTest {
+    fun aNewAccountMustRegister() = runTest {
         assertEquals(true, repository.observeUpdateFirebaseTokenFlag().first())
+        val state = state()
+        assertTrue(state.pending)
+        assertNull(state.registeredGeneration)
+        assertTrue(state.legacyRecoveryDone)
+    }
+
+    @Test
+    fun theOlderUpdateFlagIsMigratedAndStillNeedsOneRegistration() = runTest {
+        dao.insertValue("false", SHOULD_UPDATE_FIREBASE_TOKEN_KEY)
+        val state = state()
+        assertFalse(state.pending)
+        // Nothing was registered by this version: the account registers once anyway.
+        assertNull(state.registeredGeneration)
+        assertTrue(state.legacyRecoveryDone)
+    }
+
+    @Test
+    fun everyExplicitRequestGetsANewIdAndAllStateIsOneRecord() = runTest {
+        repository.setUpdateFirebaseTokenFlag(true)
+        val first = state().requestId
         repository.setUpdateFirebaseTokenFlag(false)
-        assertEquals(false, repository.observeUpdateFirebaseTokenFlag().first())
-        assertEquals(listOf<String?>("false"), dao.writesOf(SHOULD_UPDATE_FIREBASE_TOKEN_KEY))
+        assertFalse(state().pending)
+        repository.setUpdateFirebaseTokenFlag(true)
+        assertTrue(state().pending)
+        assertNotEquals(first, state().requestId)
+        assertEquals(setOf(NATIVE_PUSH_STATE_KEY), dao.writes.map { it.first }.toSet())
     }
 
     @Test
-    fun retryWindowStoresBackoffBeforeDeadlineAndRefreshKeepsTheBackoff() = runTest {
-        val retryAfter = Instant.fromEpochMilliseconds(1_800_000_000_000)
-        assertEquals(Either.Right(Unit), repository.setNativePushRetryWindow(retryAfter, 2.days))
-        assertEquals(listOf(NATIVE_PUSH_RETRY_BACKOFF_KEY, NATIVE_PUSH_RETRY_AFTER_KEY), dao.writes.map { it.first })
-        assertEquals(retryAfter, repository.observeNativePushRetryAfter().first())
-        assertEquals(Either.Right(2.days), repository.getNativePushRetryBackoff())
+    fun aTokenSaveAnnouncesItsGenerationAndDropsTheWindowInOneWrite() = runTest {
+        repository.updateNativePushState<Unit> {
+            NativePushStateTransition(it.copy(retryAfterEpochMs = 10, retryClientId = "c", retryGeneration = 1, backoffMs = 7), Unit)
+        }
+        val writes = dao.writes.size
+        repository.onNotificationTokenSaved(2)
+        assertEquals(writes + 1, dao.writes.size)
+        val state = state()
+        assertEquals(2L, state.tokenGeneration)
+        assertNull(state.retryAfterEpochMs)
+        assertNull(state.retryGeneration)
+        assertEquals(7L, state.backoffMs)
 
-        repository.allowNativePushRetryNow()
-        assertNull(repository.observeNativePushRetryAfter().first())
-        assertEquals(Either.Right(2.days), repository.getNativePushRetryBackoff())
-
-        repository.clearNativePushRetryWindow()
-        assertEquals(Either.Right(null), repository.getNativePushRetryBackoff())
+        // The same or an older generation changes nothing.
+        repository.onNotificationTokenSaved(2)
+        repository.onNotificationTokenSaved(1)
+        assertEquals(writes + 1, dao.writes.size)
     }
 
     @Test
-    fun brokenStoredValuesReadAsNoWindow() = runTest {
-        dao.insertValue("garbage", NATIVE_PUSH_RETRY_AFTER_KEY)
-        dao.insertValue("", NATIVE_PUSH_RETRY_BACKOFF_KEY)
-        assertNull(repository.observeNativePushRetryAfter().first())
-        assertEquals(Either.Right(null), repository.getNativePushRetryBackoff())
+    fun transitionsOfOneAccountAreSerialized() = runTest {
+        val inside = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        launch {
+            repository.updateNativePushState<Unit> {
+                inside.complete(Unit)
+                release.await()
+                NativePushStateTransition(it.copy(backoffMs = 1), Unit)
+            }
+        }
+        runCurrent()
+        assertTrue(inside.isCompleted)
+        launch { repository.onNotificationTokenSaved(3) }
+        runCurrent()
+        // The second transition waits and then sees the first one's result.
+        assertNull(state().tokenGeneration)
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(1L, state().backoffMs)
+        assertEquals(3L, state().tokenGeneration)
     }
 
     @Test
-    fun failedWriteIsReportedAsStorageFailure() = runTest {
-        dao.failingWrites += NATIVE_PUSH_RETRY_AFTER_KEY
-        val result = repository.setNativePushRetryWindow(Instant.fromEpochMilliseconds(1), 1.days)
-        assertIs<StorageFailure.Generic>((result as Either.Left).value)
-        // The backoff written first survives, so the next rejection still grows the window.
-        assertEquals(Either.Right(1.days), repository.getNativePushRetryBackoff())
-        assertNull(repository.observeNativePushRetryAfter().first())
+    fun anUnchangedStateIsNotWritten() = runTest {
+        repository.updateNativePushState<Unit> { NativePushStateTransition(it, Unit) }
+        repository.updateNativePushState<Unit> { NativePushStateTransition(null, Unit) }
+        assertEquals(emptyList(), dao.writes)
     }
 
     @Test
-    fun everyTokenRefreshChangesTheRefreshId() = runTest {
-        repository.markNotificationTokenRefreshed()
-        val first = repository.observeNotificationTokenRefreshes().first()
-        repository.markNotificationTokenRefreshed()
-        assertNotEquals(first, repository.observeNotificationTokenRefreshes().first())
-        assertEquals(2, dao.writesOf(NOTIFICATION_TOKEN_REFRESH_KEY).size)
+    fun aBrokenRecordReadsAsANewAccount() = runTest {
+        dao.insertValue("garbage", NATIVE_PUSH_STATE_KEY)
+        assertTrue(state().pending)
+        assertNull(state().registeredClientId)
     }
 
     @Test
-    fun markersDefaultToFalseAndArePerRepository() = runTest {
-        assertEquals(Either.Right(false), repository.isNativePushLegacyRecoveryDone())
-        assertEquals(Either.Right(false), repository.isWebSocketFallbackPending())
-        repository.setNativePushLegacyRecoveryDone()
-        repository.setWebSocketFallbackPending(true)
-        assertEquals(Either.Right(true), repository.isNativePushLegacyRecoveryDone())
-        assertEquals(Either.Right(true), repository.isWebSocketFallbackPending())
-        assertEquals(Either.Right(false), PushTokenDataSource(FakeMetadataDAO()).isNativePushLegacyRecoveryDone())
-        repository.setWebSocketFallbackPending(false)
-        assertEquals(Either.Right(false), repository.isWebSocketFallbackPending())
+    fun readAndWriteFailuresAreReported() = runTest {
+        dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        val write = repository.setUpdateFirebaseTokenFlag(true)
+        assertIs<StorageFailure.Generic>((write as Either.Left).value)
+
+        dao.failingReads += NATIVE_PUSH_STATE_KEY
+        var ran = false
+        val read = repository.updateNativePushState<Unit> { ran = true; NativePushStateTransition(null, Unit) }
+        assertIs<Either.Left<*>>(read)
+        assertFalse(ran)
     }
 }
