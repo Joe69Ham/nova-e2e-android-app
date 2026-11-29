@@ -59,8 +59,10 @@ internal class SaveNotificationTokenUseCaseImpl(
                 .first()
                 .forEach { (selfUser, _) ->
                     try {
-                        userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
-                            .setUpdateFirebaseTokenFlag(true)
+                        val pushTokenRepository = userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
+                        // A new token may be accepted even if the backend rejected the last one with app-not-found.
+                        pushTokenRepository.allowNativePushRetryNow()
+                        pushTokenRepository.setUpdateFirebaseTokenFlag(true)
                     } catch (_: AccountBusyException) {
                         // Another process holds it; the next token save marks it.
                     }
