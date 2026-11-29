@@ -1337,6 +1337,33 @@ class PushTokenUpdaterTest {
         assertFalse(arrangement.state().cleanupPending)
     }
 
+    @Test
+    fun givenTurningTheWebSocketOnAgainFailsAfterAClientChangeInTheCleanup_thenTheFallbackStaysPending() = runTest {
+        val arrangement = Arrangement(this).withCleanupPending()
+        var writes = 0
+        arrangement.onStatusWrite = {
+            when (writes++) {
+                0 -> arrangement.withClient(CLIENT_B) // changes during the write that turns it off
+                1 -> arrangement.statusWriteFails = true // turning it on again fails
+                else -> arrangement.statusWriteFails = false
+            }
+        }
+        val barrier = Barrier().also { arrangement.registerBarrier = it }
+        arrangement.start()
+        assertTrue(barrier.reached.isCompleted)
+
+        // The new client's loop ran the pending fallback before its request: channel and marker are back.
+        assertTrue(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertFalse(arrangement.state().webSocketFallbackPending)
+        barrier.release.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(CLIENT_B to MOCK_TOKEN), arrangement.registered)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(false, true, false), arrangement.webSocketWrites)
+    }
+
     private class Arrangement(
         private val testScope: TestScope,
         val tokens: FakeNotificationTokenRepository = FakeNotificationTokenRepository(),
@@ -1367,6 +1394,9 @@ class PushTokenUpdaterTest {
         var webSocketOn = false
         var statusReadFails = false
         var statusWriteFails = false
+
+        /** Runs before every status write (before [statusWriteFails] is checked). */
+        var onStatusWrite: ((Boolean) -> Unit)? = null
         val webSocketWrites = mutableListOf<Boolean>()
         var bulkWrites = 0
         var bulkWriteFails = false
@@ -1413,6 +1443,7 @@ class PushTokenUpdaterTest {
                 if (statusReadFails) Either.Left(StorageFailure.Generic(IllegalStateException("read failed"))) else Either.Right(webSocketOn)
             }
             everySuspend { sessionRepository.updatePersistentWebSocketStatus(any(), any()) } calls { (_: UserId, enabled: Boolean) ->
+                onStatusWrite?.invoke(enabled)
                 if (statusWriteFails) {
                     Either.Left(StorageFailure.Generic(IllegalStateException("write failed")))
                 } else {

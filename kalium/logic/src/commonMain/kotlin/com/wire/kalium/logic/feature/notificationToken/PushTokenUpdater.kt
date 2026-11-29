@@ -550,6 +550,17 @@ internal class PushTokenUpdater(
                     if (sessionRepository.updatePersistentWebSocketStatus(userId, true).isRight()) {
                         return NativePushStateTransition(state.copy(cleanupPending = false), Unit)
                     }
+                    // Not on again: leave a pending fallback (the new client's loop runs it), never a finished cleanup
+                    // that dropped the channel and the marker.
+                    kaliumLogger.e("$TAG Failed to turn the websocket on again for the new client, retrying the fallback")
+                    return NativePushStateTransition(
+                        state.copy(
+                            webSocketAutoEnabled = false,
+                            webSocketFallbackPending = !state.blocksAutomaticWebSocket,
+                            cleanupPending = false,
+                        ),
+                        Unit
+                    )
                 }
             }
         }
