@@ -74,6 +74,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
@@ -1202,6 +1203,139 @@ class PushTokenUpdaterTest {
 
     /** The ServerConfiguration row that all accounts of one backend share. */
     private class ServerRow(var supported: Boolean)
+
+    // ---- Joe's decision: a websocket the user turned off stays off; one that is on without a marker stays on ------
+
+    @Test
+    fun givenTheUserTurnedTheWebSocketOff_thenLaterAppNotFoundNeverTurnsItOnAgain() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.userToggle(false)
+        assertTrue(arrangement.state().webSocketUserOff)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+
+        // Also after a restart.
+        arrangement.restart()
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF * 2)
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertTrue(state.webSocketUserOff)
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+    }
+
+    @Test
+    fun givenTheUserTurnedItOffAndTheStatusWriteFailed_thenTheNextAppNotFoundInTheSameRunWritesOffAndKeepsItOff() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+
+        arrangement.statusWriteFails = true
+        arrangement.userToggle(false)
+        assertEquals(false, arrangement.state().webSocketTarget)
+        assertTrue(arrangement.webSocketOn)
+        arrangement.statusWriteFails = false
+
+        // Same process: the loop did not restart for the user's choice.
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertNull(state.webSocketTarget)
+        assertTrue(state.webSocketUserOff)
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+    }
+
+    @Test
+    fun givenTheUserTurnedItOffWithoutAnyAutomaticWebSocket_thenAppNotFoundAfterARestartLeavesItOff() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.userToggle(false)
+        arrangement.setState { it.copy(pending = true) }
+        arrangement.withResults(APP_NOT_FOUND)
+        arrangement.start()
+
+        assertEquals(1, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(false), arrangement.webSocketWrites)
+        assertNotNull(arrangement.state().retryAfterEpochMs)
+    }
+
+    @Test
+    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserTurnedItOff_thenItIsNotForced() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.userToggle(false)
+        arrangement.setState { it.copy(pending = true) }
+        arrangement.withResults(APP_NOT_FOUND)
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.start()
+
+        assertEquals(1, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(false), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenTheUserTurnsItOnAgain_thenTheChoiceIsForgottenAndTheWebSocketStaysOn() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        arrangement.userToggle(false)
+        arrangement.userToggle(true)
+        assertFalse(arrangement.state().webSocketUserOff)
+
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.days)
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+        // The user's "on": never claimed by the app, so the success leaves it on.
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true, false, true), arrangement.webSocketWrites)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+    }
+
+    @Test
+    fun givenTheUserTurnsItOnAgainAndTheAutomaticFallbackIsNeededLater_thenItRunsAsUsual() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.userToggle(false)
+        arrangement.userToggle(true)
+        // Turned off by another path (e.g. an older version), not by the user's last choice.
+        arrangement.webSocketOn = false
+        arrangement.setState { it.copy(pending = true) }
+        arrangement.withResults(APP_NOT_FOUND)
+        arrangement.start()
+
+        assertTrue(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+    }
+
+    @Test
+    fun givenTheWebSocketIsOnWithoutMarker_thenAppNotFoundAndALaterSuccessLeaveItOn() = runTest {
+        // Forced on by an older version, which wrote no marker.
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.webSocketOn = true
+        arrangement.start()
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertFalse(arrangement.state().cleanupPending)
+    }
 
     private class Arrangement(
         private val testScope: TestScope,

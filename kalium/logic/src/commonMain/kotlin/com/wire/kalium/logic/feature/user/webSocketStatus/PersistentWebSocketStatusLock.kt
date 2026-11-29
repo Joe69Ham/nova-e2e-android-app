@@ -54,8 +54,17 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
     webSocketTarget = enabled,
     // A user choice replaces an earlier MDM value (the app only offers it while MDM does not enforce anything).
     webSocketMdm = if (byMdm) enabled else null,
+    // The user's own choice holds until the user changes it again; MDM does not decide it for them.
+    webSocketUserOff = if (byMdm) webSocketUserOff else !enabled,
     webSocketSettingRevision = webSocketSettingRevision + 1,
 )
+
+/**
+ * The app must not turn the persistent websocket on by itself: MDM set it, or the user turned it off (also while that
+ * choice is not written yet).
+ */
+internal val NativePushState.blocksAutomaticWebSocket: Boolean
+    get() = webSocketMdm != null || webSocketUserOff || webSocketTarget == false
 
 /** Something the app or an unfinished setting would still do with the websocket of this account. */
 internal val NativePushState.hasWebSocketClaim: Boolean

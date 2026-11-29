@@ -85,6 +85,12 @@ internal data class NativePushState(
     @SerialName("webSocketTarget") val webSocketTarget: Boolean? = null,
     /** Status MDM set for this account. The app never changes the websocket on its own while it is set. */
     @SerialName("webSocketMdm") val webSocketMdm: Boolean? = null,
+    /**
+     * The user turned the persistent websocket off. The app never turns it on again on its own (not even after
+     * `app-not-found`) until the user turns it on again. Recorded with [webSocketTarget], so it holds across restarts
+     * and failed status writes; MDM settings leave it as it is.
+     */
+    @SerialName("webSocketUserOff") val webSocketUserOff: Boolean = false,
     /** Counts user and MDM settings, so the app can tell whether one came in since it read the state. */
     @SerialName("webSocketSettingRevision") val webSocketSettingRevision: Long = 0,
 )

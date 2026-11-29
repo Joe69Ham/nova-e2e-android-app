@@ -40,6 +40,7 @@ import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.user.webSocketStatus.PersistentWebSocketStatusLock
+import com.wire.kalium.logic.feature.user.webSocketStatus.blocksAutomaticWebSocket
 import com.wire.kalium.logic.feature.user.webSocketStatus.finishWebSocketSetting
 import com.wire.kalium.network.exceptions.KaliumException
 import com.wire.kalium.util.DelicateKaliumApi
@@ -89,6 +90,8 @@ import kotlin.random.Random
  * the current ones; then it marks native push as supported. The cleanup is idempotent and resumed at the next start
  * until it finished. Neither the fallback nor the cleanup ever changes a websocket MDM set
  * ([NativePushState.webSocketMdm]), and both first write a user or MDM setting that was recorded but not written yet.
+ * A websocket the user turned off ([NativePushState.webSocketUserOff]) is never turned on again by the app, until the
+ * user turns it on; a websocket that is already on without a marker (e.g. forced by an older version) stays on.
  */
 @OptIn(DelicateKaliumApi::class)
 internal class PushTokenUpdater(
@@ -306,18 +309,20 @@ internal class PushTokenUpdater(
      */
     private suspend fun applyAppNotFound(clientId: ClientId, step: Step.Register): Outcome = webSocketLock.withLock {
         markUnmarkedForce()
+        // A user or MDM setting whose status write failed is written first, also when no fallback follows (user "off").
+        finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)
         var backoff = INITIAL_APP_NOT_FOUND_BACKOFF
         val outcome = pushTokenRepository.updateNativePushState<Outcome> { state ->
             when (currency(clientId.value, step.token.generation)) {
                 Currency.CURRENT -> Unit
                 // The new token may be accepted: no window, but keep a notification channel meanwhile.
                 Currency.TOKEN_CHANGED -> return@updateNativePushState NativePushStateTransition(
-                    state.copy(webSocketFallbackPending = true),
+                    state.copy(webSocketFallbackPending = !state.blocksAutomaticWebSocket),
                     Outcome.TokenChanged
                 )
 
                 Currency.UNKNOWN -> return@updateNativePushState NativePushStateTransition(
-                    state.copy(webSocketFallbackPending = true),
+                    state.copy(webSocketFallbackPending = !state.blocksAutomaticWebSocket),
                     Outcome.Stop
                 )
 
@@ -337,7 +342,8 @@ internal class PushTokenUpdater(
                     retryGeneration = step.token.generation,
                     backoffMs = backoff.inWholeMilliseconds,
                     transientRetries = 0,
-                    webSocketFallbackPending = true,
+                    // Not against the user's "off" or MDM: no fallback is recorded at all then.
+                    webSocketFallbackPending = !state.blocksAutomaticWebSocket,
                     cleanupPending = false,
                 ),
                 Outcome.WindowStored
@@ -350,7 +356,7 @@ internal class PushTokenUpdater(
             // Still keep a notification channel: the fallback alone is a smaller write, the marker comes before the
             // status as usual. Only if that fails too is the websocket forced without a marker (marked later).
             val fallbackRecorded = pushTokenRepository.updateNativePushState<Unit> { state ->
-                NativePushStateTransition(state.copy(webSocketFallbackPending = true), Unit)
+                NativePushStateTransition(state.copy(webSocketFallbackPending = !state.blocksAutomaticWebSocket), Unit)
             }
             if (fallbackRecorded.isRight()) runPendingWebSocketFallback() else forceWebSocketWithoutMarker()
             return@withLock Outcome.WindowNotStored(backoff)
@@ -396,7 +402,7 @@ internal class PushTokenUpdater(
             kaliumLogger.e("$TAG Failed to read the native push state, the websocket is not forced: $it")
             return
         }
-        if (state.webSocketMdm != null || state.webSocketTarget != null) return
+        if (state.blocksAutomaticWebSocket || state.webSocketTarget != null) return
         if (sessionRepository.persistentWebSocketStatus(userId).getOrNull() == false) {
             sessionRepository.updatePersistentWebSocketStatus(userId, true).fold({
                 kaliumLogger.e("$TAG Failed to force persistent websocket: $it")
@@ -417,7 +423,8 @@ internal class PushTokenUpdater(
             return
         }
         pushTokenRepository.updateNativePushState<Unit> { state ->
-            val unchanged = state.webSocketSettingRevision == revision && state.webSocketMdm == null && state.webSocketTarget == null
+            val unchanged = state.webSocketSettingRevision == revision && !state.blocksAutomaticWebSocket &&
+                    state.webSocketTarget == null
             NativePushStateTransition(if (unchanged) state.copy(webSocketAutoEnabled = true) else null, Unit)
         }.onSuccess { unmarkedForceRevision = null }
     }
@@ -434,9 +441,11 @@ internal class PushTokenUpdater(
             return false
         }
         if (!state.webSocketFallbackPending) return true
+        // Read before the target below is written and forgotten: a target "off" is the user's choice as well.
+        val blocked = state.blocksAutomaticWebSocket
         if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)) return false
-        if (state.webSocketMdm != null) {
-            // MDM set the websocket: the app never changes it, not even to keep a channel.
+        if (blocked) {
+            // MDM set the websocket or the user turned it off: the app never changes it, not even to keep a channel.
             return pushTokenRepository.updateNativePushState<Unit> { current ->
                 NativePushStateTransition(current.copy(webSocketFallbackPending = false), Unit)
             }.isRight()
@@ -448,7 +457,7 @@ internal class PushTokenUpdater(
         if (!enabled) {
             // Already on (by the user, MDM or an earlier rejection) keeps the marker as it is; only "off" is claimed.
             val stillPending = pushTokenRepository.updateNativePushState<Boolean> { current ->
-                if (current.webSocketFallbackPending && current.webSocketMdm == null && current.webSocketTarget == null) {
+                if (current.webSocketFallbackPending && !current.blocksAutomaticWebSocket && current.webSocketTarget == null) {
                     NativePushStateTransition(current.copy(webSocketAutoEnabled = true), true)
                 } else {
                     NativePushStateTransition(null, false)
