@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class PersistWebSocketStatusUseCaseTest {
 
@@ -88,15 +89,21 @@ class PersistWebSocketStatusUseCaseTest {
     }
 
     @Test
-    fun givenTheMarkerCannotBeCleared_thenTheUserSettingIsStillWritten() = runTest {
-        val (arrangement, useCase) = Arrangement()
-            .withSuccessfulResponse()
-            .arrange()
-        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+    fun givenTheMarkerCannotBeCleared_thenTheStatusIsNotWrittenSoItIsNeverMarkedAutomatic() = runTest {
+        for (enabled in listOf(true, false)) {
+            val (arrangement, useCase) = Arrangement()
+                .withSuccessfulResponse()
+                .arrange()
+            arrangement.pushTokenRepository.updateNativePushState<Unit> {
+                NativePushStateTransition(it.copy(webSocketAutoEnabled = true), Unit)
+            }
+            arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
 
-        useCase(true)
+            useCase(enabled)
 
-        verifySuspend(VerifyMode.exactly(1)) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), true) }
+            assertTrue(arrangement.state().webSocketAutoEnabled)
+            verifySuspend(VerifyMode.exactly(0)) { arrangement.sessionRepository.updatePersistentWebSocketStatus(any(), any()) }
+        }
     }
 
     private class Arrangement {

@@ -18,8 +18,8 @@
 
 package com.wire.kalium.logic.feature.user.webSocketStatus
 
+import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.fold
-import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logger.KaliumLogger
 import com.wire.kalium.logic.data.notification.NativePushStateTransition
@@ -47,14 +47,16 @@ internal class PersistPersistentWebSocketConnectionStatusUseCaseImpl(
 ) : PersistPersistentWebSocketConnectionStatusUseCase {
     override suspend operator fun invoke(enabled: Boolean) = webSocketLock.withLock {
         // The user decided, in one step with the change itself: the app must no longer turn the websocket off on its
-        // own after native push recovered, nor force it on for an earlier failed fallback. Cleared before the status
-        // is written, so a failed write leaves the websocket at most on without a marker, never marked as automatic.
-        pushTokenRepository.updateNativePushState<Unit> { state ->
+        // own after native push recovered, nor force it on for an earlier failed fallback. The marker is cleared
+        // first; if that fails the status is not written either, so a user setting is never marked as automatic.
+        val cleared = pushTokenRepository.updateNativePushState<Unit> { state ->
             NativePushStateTransition(state.copy(webSocketAutoEnabled = false, webSocketFallbackPending = false), Unit)
-        }.onFailure {
+        }
+        if (cleared is Either.Left) {
             kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
-                "Failed to record that the user changed the persistent websocket: $it"
+                "Failed to record that the user changed the persistent websocket, the status stays unchanged: ${cleared.value}"
             )
+            return@withLock
         }
         sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({
             kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(

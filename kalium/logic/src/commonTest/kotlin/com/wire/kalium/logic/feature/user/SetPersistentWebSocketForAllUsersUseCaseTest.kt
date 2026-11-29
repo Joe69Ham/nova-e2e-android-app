@@ -45,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SetPersistentWebSocketForAllUsersUseCaseTest {
@@ -69,15 +70,45 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     }
 
     @Test
-    fun givenAnAccountIsBusy_thenTheOthersAreStillUpdatedAndTheBulkWriteHappens() = runTest {
+    fun givenAnAccountIsBusy_thenOnlyTheOthersAreWrittenAndTheFailureIsReturned() = runTest {
         val busy = UserId("busy", "wire.test")
-        val fixture = Fixture(listOf(busy, UserId("free", "wire.test")))
+        val free = UserId("free", "wire.test")
+        val fixture = Fixture(listOf(busy, free))
         everySuspend { fixture.sessions.open(busy, any<UserSessionScope.() -> PushTokenRepository>()) } throws AccountBusyException(null)
         fixture.repositories.last().updateNativePushState<Unit> { NativePushStateTransition(it.copy(webSocketAutoEnabled = true), Unit) }
 
-        assertEquals(SetAllPersistentWebSocketEnabledResult.Success, fixture.useCase(true))
+        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
         assertFalse(fixture.states().last().webSocketAutoEnabled)
-        assertTrue(fixture.bulkEnabled == true)
+        assertNull(fixture.bulkEnabled)
+        assertEquals(mapOf(free to true), fixture.accountWrites)
+    }
+
+    @Test
+    fun givenTheMarkerOfAnAccountCannotBeCleared_thenItsSettingIsNotWritten() = runTest {
+        val broken = UserId("broken", "wire.test")
+        val fine = UserId("fine", "wire.test")
+        val fixture = Fixture(listOf(broken, fine))
+        fixture.repositories.forEach { repository ->
+            repository.updateNativePushState<Unit> { NativePushStateTransition(it.copy(webSocketAutoEnabled = true), Unit) }
+        }
+        fixture.daos.first().failingWrites += PushTokenDataSource.NATIVE_PUSH_STATE_KEY
+
+        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
+        // The broken account keeps its marker, but MDM did not write its status: it stays the app's own fallback.
+        assertTrue(fixture.states().first().webSocketAutoEnabled)
+        assertFalse(fixture.states().last().webSocketAutoEnabled)
+        assertNull(fixture.bulkEnabled)
+        assertEquals(mapOf(fine to true), fixture.accountWrites)
+    }
+
+    @Test
+    fun givenTheAccountsCannotBeRead_thenNothingIsWritten() = runTest {
+        val fixture = Fixture(listOf(UserId("a", "wire.test")))
+        everySuspend { fixture.sessionRepository.allValidSessions() } returns Either.Left(StorageFailure.DataNotFound)
+
+        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
+        assertNull(fixture.bulkEnabled)
+        assertEquals(emptyMap(), fixture.accountWrites)
     }
 
     @Test
@@ -90,8 +121,10 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     private class Fixture(users: List<UserId>) {
         val sessionRepository = mock<SessionRepository>()
         val sessions = mock<UserSessionScopeProvider>()
-        val repositories = users.map { PushTokenDataSource(FakeMetadataDAO()) }
+        val daos = users.map { FakeMetadataDAO() }
+        val repositories = daos.map { PushTokenDataSource(it) }
         var bulkEnabled: Boolean? = null
+        val accountWrites = mutableMapOf<UserId, Boolean>()
         var markersClearedBeforeBulk = false
         val useCase = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, sessions, Mutex())
 
@@ -100,6 +133,10 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
             everySuspend { sessionRepository.setAllPersistentWebSocketEnabled(any()) } calls { (enabled: Boolean) ->
                 markersClearedBeforeBulk = states().none { it.webSocketAutoEnabled }
                 bulkEnabled = enabled
+                Either.Right(Unit)
+            }
+            everySuspend { sessionRepository.updatePersistentWebSocketStatus(any(), any()) } calls { (userId: UserId, enabled: Boolean) ->
+                accountWrites[userId] = enabled
                 Either.Right(Unit)
             }
             users.zip(repositories).forEach { (user, repository) ->
