@@ -19,16 +19,64 @@
 package com.wire.kalium.logic.data.notification
 
 import com.wire.kalium.common.error.StorageFailure
-import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.error.wrapStorageNullableRequest
 import com.wire.kalium.common.error.wrapStorageRequest
+import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.map
+import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.persistence.dao.MetadataDAO
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlin.random.Random
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
+
+/**
+ * Native push registration state of one account, stored as one record so every transition is a single write.
+ *
+ * Token generations come from the globally stored notification token (they count its changes); client ids are the
+ * account's own clients. A registration is needed while [pending] is set or while the generation and client that
+ * were registered last differ from the current ones.
+ */
+@Serializable
+internal data class NativePushState(
+    /** An explicit registration request (new account, logout, update flag of older versions). */
+    @SerialName("pending") val pending: Boolean = true,
+    /** Changes with every explicit request; a result clears [pending] only if no newer request came in. */
+    @SerialName("requestId") val requestId: Long = 0,
+    /** Latest token generation a token save announced to this account. */
+    @SerialName("tokenGeneration") val tokenGeneration: Long? = null,
+    @SerialName("registeredClientId") val registeredClientId: String? = null,
+    @SerialName("registeredGeneration") val registeredGeneration: Long? = null,
+    /** Client and generation of the registration request that is running (or was interrupted). */
+    @SerialName("attemptClientId") val attemptClientId: String? = null,
+    @SerialName("attemptGeneration") val attemptGeneration: Long? = null,
+    /** No new attempt before this time after `app-not-found`, for [retryClientId] and [retryGeneration] only. */
+    @SerialName("retryAfterEpochMs") val retryAfterEpochMs: Long? = null,
+    @SerialName("retryClientId") val retryClientId: String? = null,
+    @SerialName("retryGeneration") val retryGeneration: Long? = null,
+    /** Last `app-not-found` backoff; kept across token refreshes so repeated rejections keep growing it. */
+    @SerialName("backoffMs") val backoffMs: Long? = null,
+    /** This record replaced the state of an older version (whose one-time registration attempt it includes). */
+    @SerialName("legacyRecoveryDone") val legacyRecoveryDone: Boolean = false,
+    /** The app, not the user or MDM, turned the persistent websocket on after `app-not-found`. */
+    @SerialName("webSocketAutoEnabled") val webSocketAutoEnabled: Boolean = false,
+    /** Turning the persistent websocket on after `app-not-found` failed or its status was unknown; retried later. */
+    @SerialName("webSocketFallbackPending") val webSocketFallbackPending: Boolean = false,
+    /** A registration succeeded and its follow-up steps (websocket off, server flag) are not finished yet. */
+    @SerialName("cleanupPending") val cleanupPending: Boolean = false,
+)
+
+/**
+ * Result of a state transition: [newState] is written (unless `null` or unchanged) and [result] returned.
+ */
+internal data class NativePushStateTransition<T>(val newState: NativePushState?, val result: T)
 
 internal interface PushTokenRepository {
     /**
@@ -43,148 +91,116 @@ internal interface PushTokenRepository {
      */
     suspend fun setUpdateFirebaseTokenFlag(shouldUpdate: Boolean): Either<StorageFailure, Unit>
 
-    /**
-     * Observes the earliest time this account may retry native push registration after the backend
-     * rejected it with `app-not-found`. `null` means a registration attempt is allowed right away.
-     */
-    fun observeNativePushRetryAfter(): Flow<Instant?>
+    fun observeNativePushState(): Flow<NativePushState>
+
+    suspend fun getNativePushState(): Either<StorageFailure, NativePushState>
 
     /**
-     * Last backoff applied after an `app-not-found` rejection, or `null` if none is pending.
+     * Runs [transition] on the current state and writes the state it returns, serialized with every other transition
+     * of this account (read-modify-write). [transition] must not call back into this repository.
+     * @return the result of [transition], or the failure to read or write the state
      */
-    suspend fun getNativePushRetryBackoff(): Either<StorageFailure, Duration?>
+    suspend fun <T> updateNativePushState(
+        transition: suspend (NativePushState) -> NativePushStateTransition<T>
+    ): Either<StorageFailure, T>
 
     /**
-     * Stores the backoff window after an `app-not-found` rejection: no new attempt before [retryAfter].
+     * The app saved a different notification token with [generation]: announces it to this account and drops its
+     * retry window in the same step. A save of an older or the same generation changes nothing.
      */
-    suspend fun setNativePushRetryWindow(retryAfter: Instant, backoff: Duration): Either<StorageFailure, Unit>
-
-    /**
-     * Allows an immediate registration attempt (e.g. after a token refresh) while keeping the
-     * current backoff, so a repeated rejection keeps growing the window.
-     */
-    suspend fun allowNativePushRetryNow(): Either<StorageFailure, Unit>
-
-    /**
-     * Forgets any backoff, called once a registration succeeded.
-     */
-    suspend fun clearNativePushRetryWindow(): Either<StorageFailure, Unit>
-
-    /**
-     * Changes every time the app saved a (possibly identical) notification token, so a running registration
-     * can restart for it even when the update flag already was `true`.
-     */
-    fun observeNotificationTokenRefreshes(): Flow<String?>
-
-    /**
-     * Records that the app saved a notification token, see [observeNotificationTokenRefreshes].
-     */
-    suspend fun markNotificationTokenRefreshed(): Either<StorageFailure, Unit>
-
-    /**
-     * Whether this account already ran the one-time recovery from the permanent native push opt-out
-     * that older versions stored after `app-not-found`.
-     */
-    suspend fun isNativePushLegacyRecoveryDone(): Either<StorageFailure, Boolean>
-
-    suspend fun setNativePushLegacyRecoveryDone(): Either<StorageFailure, Unit>
-
-    /**
-     * Whether forcing the persistent websocket after `app-not-found` failed and still has to be retried.
-     */
-    suspend fun isWebSocketFallbackPending(): Either<StorageFailure, Boolean>
-
-    suspend fun setWebSocketFallbackPending(pending: Boolean): Either<StorageFailure, Unit>
-
-    /**
-     * Whether the app itself turned the persistent websocket on after `app-not-found` (and the user has not
-     * changed the setting since), so it may turn it off again once native push works.
-     */
-    suspend fun isPersistentWebSocketAutoEnabled(): Either<StorageFailure, Boolean>
-
-    suspend fun setPersistentWebSocketAutoEnabled(autoEnabled: Boolean): Either<StorageFailure, Unit>
+    suspend fun onNotificationTokenSaved(generation: Long): Either<StorageFailure, Unit>
 }
 
-internal class PushTokenDataSource internal constructor(private val metadataDAO: MetadataDAO) : PushTokenRepository {
+/**
+ * @param stateMutex must be shared by all instances for the same account, see UserSessionScope.
+ */
+internal class PushTokenDataSource internal constructor(
+    private val metadataDAO: MetadataDAO,
+    private val stateMutex: Mutex = Mutex(),
+) : PushTokenRepository {
 
-    override suspend fun setUpdateFirebaseTokenFlag(shouldUpdate: Boolean) =
-        wrapStorageRequest { metadataDAO.insertValue(shouldUpdate.toString(), SHOULD_UPDATE_FIREBASE_TOKEN_KEY) }
+    override fun observeUpdateFirebaseTokenFlag(): Flow<Boolean> =
+        observeNativePushState().map { it.pending }.distinctUntilChanged()
 
-    override fun observeUpdateFirebaseTokenFlag() = metadataDAO.valueByKeyFlow(SHOULD_UPDATE_FIREBASE_TOKEN_KEY)
-        .map {
-            // if the flag is absent (null, or empty) it means it's a new user
-            // so we need to register Firebase token for such a user too
-            it.isNullOrEmpty() || it.toBoolean()
+    override suspend fun setUpdateFirebaseTokenFlag(shouldUpdate: Boolean): Either<StorageFailure, Unit> =
+        updateNativePushState { state ->
+            val newState = if (shouldUpdate) {
+                state.copy(pending = true, requestId = newRequestId(state.requestId))
+            } else {
+                state.copy(pending = false)
+            }
+            NativePushStateTransition(newState, Unit)
         }
 
-    override fun observeNativePushRetryAfter(): Flow<Instant?> = metadataDAO.valueByKeyFlow(NATIVE_PUSH_RETRY_AFTER_KEY)
-        .map { value -> value?.toLongOrNull()?.let { Instant.fromEpochMilliseconds(it) } }
+    override fun observeNativePushState(): Flow<NativePushState> =
+        metadataDAO.valueByKeyFlow(NATIVE_PUSH_STATE_KEY).map { decodeOrMigrate(it) }.distinctUntilChanged()
 
-    override suspend fun getNativePushRetryBackoff(): Either<StorageFailure, Duration?> = wrapStorageNullableRequest {
-        metadataDAO.valueByKey(NATIVE_PUSH_RETRY_BACKOFF_KEY)?.toLongOrNull()?.milliseconds
-    }
+    override suspend fun getNativePushState(): Either<StorageFailure, NativePushState> =
+        wrapStorageNullableRequest { metadataDAO.valueByKey(NATIVE_PUSH_STATE_KEY) }.map { decodeOrMigrate(it) }
 
-    override suspend fun setNativePushRetryWindow(retryAfter: Instant, backoff: Duration) = wrapStorageRequest {
-        // Backoff first: if the process dies in between, the next rejection still grows the window.
-        metadataDAO.insertValue(backoff.inWholeMilliseconds.toString(), NATIVE_PUSH_RETRY_BACKOFF_KEY)
-        metadataDAO.insertValue(retryAfter.toEpochMilliseconds().toString(), NATIVE_PUSH_RETRY_AFTER_KEY)
-    }
-
-    override suspend fun allowNativePushRetryNow() = wrapStorageRequest {
-        metadataDAO.deleteValue(NATIVE_PUSH_RETRY_AFTER_KEY)
-    }
-
-    override suspend fun clearNativePushRetryWindow() = wrapStorageRequest {
-        metadataDAO.deleteValue(NATIVE_PUSH_RETRY_AFTER_KEY)
-        metadataDAO.deleteValue(NATIVE_PUSH_RETRY_BACKOFF_KEY)
-    }
-
-    override fun observeNotificationTokenRefreshes(): Flow<String?> = metadataDAO.valueByKeyFlow(NOTIFICATION_TOKEN_REFRESH_KEY)
-
-    override suspend fun markNotificationTokenRefreshed() = wrapStorageRequest {
-        metadataDAO.insertValue(Random.nextLong().toString(RADIX), NOTIFICATION_TOKEN_REFRESH_KEY)
-    }
-
-    override suspend fun isNativePushLegacyRecoveryDone(): Either<StorageFailure, Boolean> = wrapStorageRequest {
-        metadataDAO.valueByKey(NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY).toBoolean()
-    }
-
-    override suspend fun setNativePushLegacyRecoveryDone() = wrapStorageRequest {
-        metadataDAO.insertValue(true.toString(), NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY)
-    }
-
-    override suspend fun isWebSocketFallbackPending(): Either<StorageFailure, Boolean> = wrapStorageRequest {
-        metadataDAO.valueByKey(WEBSOCKET_FALLBACK_PENDING_KEY).toBoolean()
-    }
-
-    override suspend fun setWebSocketFallbackPending(pending: Boolean) = wrapStorageRequest {
-        if (pending) {
-            metadataDAO.insertValue(true.toString(), WEBSOCKET_FALLBACK_PENDING_KEY)
+    override suspend fun <T> updateNativePushState(
+        transition: suspend (NativePushState) -> NativePushStateTransition<T>
+    ): Either<StorageFailure, T> = stateMutex.withLock {
+        val current = when (val read = getNativePushState()) {
+            is Either.Left -> return@withLock read
+            is Either.Right -> read.value
+        }
+        val (newState, result) = transition(current)
+        if (newState == null || newState == current) {
+            Either.Right(result)
         } else {
-            metadataDAO.deleteValue(WEBSOCKET_FALLBACK_PENDING_KEY)
+            wrapStorageRequest {
+                metadataDAO.insertValue(json.encodeToString(NativePushState.serializer(), newState), NATIVE_PUSH_STATE_KEY)
+            }.map { result }
         }
     }
 
-    override suspend fun isPersistentWebSocketAutoEnabled(): Either<StorageFailure, Boolean> = wrapStorageRequest {
-        metadataDAO.valueByKey(PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY).toBoolean()
+    override suspend fun onNotificationTokenSaved(generation: Long): Either<StorageFailure, Unit> =
+        updateNativePushState { state ->
+            val known = state.tokenGeneration
+            val newState = if (known != null && known >= generation) {
+                null
+            } else {
+                state.copy(tokenGeneration = generation, retryAfterEpochMs = null, retryClientId = null, retryGeneration = null)
+            }
+            NativePushStateTransition(newState, Unit)
+        }
+
+    /**
+     * No record yet: a new account, an account whose metadata was cleared on logout, or an account of an older
+     * version, which kept only the update flag (and possibly `isNativePushSupportedByServer = false` after
+     * app-not-found). Nothing was registered by this version yet, so the account registers once in every case.
+     */
+    private suspend fun decodeOrMigrate(value: String?): NativePushState {
+        if (value != null) {
+            try {
+                return json.decodeFromString(NativePushState.serializer(), value)
+            } catch (e: SerializationException) {
+                kaliumLogger.e("$TAG Broken native push state, registering again: $e")
+            } catch (e: IllegalArgumentException) {
+                kaliumLogger.e("$TAG Broken native push state, registering again: $e")
+            }
+        }
+        val legacyFlag = wrapStorageNullableRequest { metadataDAO.valueByKey(SHOULD_UPDATE_FIREBASE_TOKEN_KEY) }
+        val pending = legacyFlag.fold({ true }, { it.isNullOrEmpty() || it.toBoolean() })
+        return NativePushState(pending = pending, legacyRecoveryDone = true)
     }
 
-    override suspend fun setPersistentWebSocketAutoEnabled(autoEnabled: Boolean) = wrapStorageRequest {
-        if (autoEnabled) {
-            metadataDAO.insertValue(true.toString(), PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY)
-        } else {
-            metadataDAO.deleteValue(PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY)
-        }
+    private fun newRequestId(previous: Long): Long {
+        var id = Random.nextLong()
+        while (id == previous) id = Random.nextLong()
+        return id
     }
 
     internal companion object {
-        private const val RADIX = 36
+        private const val TAG = "PushTokenDataSource"
+        private val json = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+
+        /** Update flag of older versions, read once to create the first [NativePushState]. */
         internal const val SHOULD_UPDATE_FIREBASE_TOKEN_KEY = "shouldUpdateFirebaseCloudToken"
-        internal const val NATIVE_PUSH_RETRY_AFTER_KEY = "nativePushRetryAfterEpochMs"
-        internal const val NATIVE_PUSH_RETRY_BACKOFF_KEY = "nativePushRetryBackoffMs"
-        internal const val NOTIFICATION_TOKEN_REFRESH_KEY = "nativePushTokenRefreshId"
-        internal const val NATIVE_PUSH_LEGACY_RECOVERY_DONE_KEY = "nativePushLegacyRecoveryDone"
-        internal const val WEBSOCKET_FALLBACK_PENDING_KEY = "nativePushWebSocketFallbackPending"
-        internal const val PERSISTENT_WEBSOCKET_AUTO_ENABLED_KEY = "persistentWebSocketAutoEnabled"
+        internal const val NATIVE_PUSH_STATE_KEY = "nativePushState"
     }
 }

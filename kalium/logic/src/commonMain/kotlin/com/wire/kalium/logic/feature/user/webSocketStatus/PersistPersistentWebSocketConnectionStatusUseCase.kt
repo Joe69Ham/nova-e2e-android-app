@@ -22,9 +22,12 @@ import com.wire.kalium.common.functional.fold
 import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logger.KaliumLogger
+import com.wire.kalium.logic.data.notification.NativePushStateTransition
 import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * This use case is responsible for persisting the persistent web socket connection status of the current user.
@@ -40,12 +43,17 @@ internal class PersistPersistentWebSocketConnectionStatusUseCaseImpl(
     private val userId: UserId,
     private val sessionRepository: SessionRepository,
     private val pushTokenRepository: PushTokenRepository,
+    private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : PersistPersistentWebSocketConnectionStatusUseCase {
-    override suspend operator fun invoke(enabled: Boolean) {
-        // The user decided: the app must no longer turn the websocket off on its own after native push recovered.
-        pushTokenRepository.setPersistentWebSocketAutoEnabled(false).onFailure {
+    override suspend operator fun invoke(enabled: Boolean) = webSocketLock.withLock {
+        // The user decided, in one step with the change itself: the app must no longer turn the websocket off on its
+        // own after native push recovered, nor force it on for an earlier failed fallback. Cleared before the status
+        // is written, so a failed write leaves the websocket at most on without a marker, never marked as automatic.
+        pushTokenRepository.updateNativePushState<Unit> { state ->
+            NativePushStateTransition(state.copy(webSocketAutoEnabled = false, webSocketFallbackPending = false), Unit)
+        }.onFailure {
             kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
-                "Failed to clear the websocket auto-enabled marker: $it"
+                "Failed to record that the user changed the persistent websocket: $it"
             )
         }
         sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({

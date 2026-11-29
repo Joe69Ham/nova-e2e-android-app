@@ -23,10 +23,12 @@ import com.wire.kalium.logic.configuration.notification.NotificationTokenReposit
 import com.wire.kalium.logic.feature.AccountBusyException
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
-import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.getOrElse
 import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Saves the push notification token for the users registered in the device.
@@ -45,45 +47,43 @@ public interface SaveNotificationTokenUseCase {
 internal class SaveNotificationTokenUseCaseImpl(
     private val notificationTokenRepository: NotificationTokenRepository,
     private val observeValidAccounts: ObserveValidAccountsUseCase,
-    private val userSessionScopeProvider: UserSessionScopeProvider
+    private val userSessionScopeProvider: UserSessionScopeProvider,
+    private val tokenSaveLock: Mutex = NotificationTokenSaveLock,
 ) : SaveNotificationTokenUseCase {
 
     override suspend operator fun invoke(
         token: String,
         type: String,
         applicationId: String
-    ): Result =
-        notificationTokenRepository.persistNotificationToken(token, type, applicationId).fold({
-            Result.Failure.Generic(it)
-        }, {
-            // Every account must schedule registration even when the app token has not changed.
-            observeValidAccounts()
-                .first()
-                .forEach { (selfUser, _) ->
-                    try {
-                        val pushTokenRepository = userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
-                        // A new token may be accepted even if the backend rejected the last one with app-not-found.
-                        pushTokenRepository.allowNativePushRetryNow().onFailure {
-                            kaliumLogger.e("$TAG Failed to allow an immediate native push retry: $it")
-                        }
-                        pushTokenRepository.setUpdateFirebaseTokenFlag(true).onFailure {
-                            kaliumLogger.e("$TAG Failed to schedule the token registration: $it")
-                        }
-                        // Restarts a registration that is already running, also when the flag was already set.
-                        pushTokenRepository.markNotificationTokenRefreshed().onFailure {
-                            kaliumLogger.e("$TAG Failed to signal the token refresh: $it")
-                        }
-                    } catch (_: AccountBusyException) {
-                        // Another process holds it; the next token save marks it.
-                    }
+    ): Result {
+        // Serialized: the generation of the stored token must grow by one per different token.
+        val saved = tokenSaveLock.withLock { notificationTokenRepository.persistNotificationToken(token, type, applicationId) }
+            .getOrElse { return Result.Failure.Generic(it) }
+        // Saving the same token again changes nothing, so repeated saves cannot bypass an app-not-found backoff.
+        // Accounts that still have to register it do so on their own: they compare the generation they registered.
+        if (!saved.changed) return Result.Success
+        observeValidAccounts()
+            .first()
+            .forEach { (selfUser, _) ->
+                try {
+                    // Announces the new generation and drops the retry window in one step; a running registration restarts.
+                    userSessionScopeProvider.open(selfUser.id) { pushTokenRepository }
+                        .onNotificationTokenSaved(saved.generation)
+                        .onFailure { kaliumLogger.e("$TAG Failed to announce the new notification token: $it") }
+                } catch (_: AccountBusyException) {
+                    // Another process holds it; the account registers the new generation once it is opened.
                 }
-            Result.Success
-        })
+            }
+        return Result.Success
+    }
 
     private companion object {
         const val TAG = "SaveNotificationTokenUseCase"
     }
 }
+
+/** Process-wide, like the stored notification token. */
+private val NotificationTokenSaveLock = Mutex()
 
 public sealed class Result {
     public data object Success : Result()
