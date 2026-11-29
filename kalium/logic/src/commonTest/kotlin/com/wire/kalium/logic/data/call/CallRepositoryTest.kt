@@ -1485,8 +1485,8 @@ class CallRepositoryTest {
             .givenPersistMessageSuccessful()
             .arrange()
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
@@ -1510,13 +1510,13 @@ class CallRepositoryTest {
             Either.Right(Unit)
         }
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         // The duplicate REJECT from the second self conversation must not delete anything else.
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         advanceUntilIdle()
 
         val id = assertNotNull(storedId)
@@ -1544,9 +1544,9 @@ class CallRepositoryTest {
             .givenPersistMessageSuccessful()
             .arrange()
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup, null)
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, secondSetup, null)
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 3.seconds, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, secondSetup)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 3.seconds)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(firstSetup.epochSeconds)
         )
@@ -1569,11 +1569,11 @@ class CallRepositoryTest {
             .arrange()
         everySuspend { arrangement.messageDAO.deleteMessage(any(), any()) } calls { error("database closed") }
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         advanceUntilIdle()
 
         verifySuspend(VerifyMode.exactly(1)) {
@@ -1597,11 +1597,11 @@ class CallRepositoryTest {
         everySuspend { arrangement.persistMessage.invoke(any()) } calls {
             storedId = (it.args[0] as Message).id
             // The own answer is handled by the event pipeline while the insert is still running.
-            repository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+            repository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
             Either.Right(Unit)
         }
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
@@ -1627,11 +1627,11 @@ class CallRepositoryTest {
             error("no collector")
         }
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         advanceUntilIdle()
 
         verifySuspend(VerifyMode.exactly(1)) {
@@ -1648,11 +1648,11 @@ class CallRepositoryTest {
             .givenPersistMessageSuccessful()
             .arrange()
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupAt)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
         )
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds, null)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 6.seconds)
         // A repeated AVS report for the same call is now refused, not left half-claimed.
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupAt.epochSeconds)
@@ -1679,9 +1679,9 @@ class CallRepositoryTest {
             .givenPersistMessageSuccessful()
             .arrange()
 
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup, null)
-        callRepository.noteIncomingCallSetup(Arrangement.conversationId, secondCaller, secondSetup, null)
-        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 4.seconds, null)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, firstSetup)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, secondCaller, secondSetup)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, secondSetup + 4.seconds)
         callRepository.persistMissedCall(
             Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(firstSetup.epochSeconds)
         )
@@ -1695,6 +1695,29 @@ class CallRepositoryTest {
         }
         verifySuspend(VerifyMode.not) {
             arrangement.persistMessage.invoke(any())
+        }
+    }
+
+    @Test
+    fun givenRecallWhoseSetupNeverArrived_whenAnotherSelfClientAnswersIt_thenTheEarlierMissedCallIsKept() = runTest {
+        val setupA = Instant.fromEpochMilliseconds(1_700_000_000_400)
+        val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenMissedCallAlreadyStored(false)
+            .givenPersistMessageSuccessful()
+            .arrange()
+
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, Arrangement.callerId, setupA)
+        callRepository.persistMissedCall(
+            Arrangement.conversationId, Arrangement.callerId, Instant.fromEpochSeconds(setupA.epochSeconds)
+        )
+        // Call B at 60 s never reached this device; another own client answers B at 70 s.
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupA + 70.seconds)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.persistMessage.invoke(any()) }
+        verifySuspend(VerifyMode.not) {
+            arrangement.messageDAO.deleteMessage(any(), any())
+            arrangement.notificationEventsManager.scheduleDeleteMessageNotification(any())
         }
     }
 

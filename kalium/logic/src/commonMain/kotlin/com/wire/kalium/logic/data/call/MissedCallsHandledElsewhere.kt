@@ -21,7 +21,7 @@ import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /**
@@ -34,11 +34,13 @@ import kotlin.time.Instant
  *
  * An answer (own SETUP with `resp: true`) or REJECT from another own client at time `T` is attributed
  * to an incoming SETUP in the same conversation that is not later than `T` and at most [answerWindow]
- * older. A 1:1 call only rings for about a minute, so an answer or reject outside that window cannot
- * belong to that call. Among those, a SETUP with the same econn `sessid` wins; only when no SETUP shares
- * the sessid (or a side has none) the newest one is taken. The sessid is not required to match, because
- * in 1:1 econn the answering client may send its own session id, and requiring it would then never
- * recognise an answer.
+ * older. A classic 1:1 SETUP rings at most [RING_DURATION] (AVS `timeout_setup`); after that nobody can
+ * answer or reject it, so a later signal belongs to another call, e.g. a new call whose SETUP never
+ * reached this device. [ANSWER_TOLERANCE] covers that both instants are backend receive times: the
+ * SETUP reaches the answering device and its answer reaches the backend a few seconds late.
+ * Among those, the newest SETUP is taken. The econn `sessid` is not used: in 1:1 the answer and the
+ * REJECT carry the answering client's own local session id, never the caller's, so it cannot tie them
+ * to a SETUP.
  *
  * Pure in-memory state, updated lock-free by compare-and-set and bounded to [maxEntries] calls,
  * so it is safe to call from the event pipeline and from the AVS callback thread.
@@ -66,7 +68,7 @@ internal class MissedCallsHandledElsewhere(
         data object Kept : Status
     }
 
-    private data class Setup(val key: CallKey, val time: Instant, val sessionId: String?)
+    private data class Setup(val key: CallKey, val time: Instant)
 
     private data class State(
         val setups: List<Setup> = emptyList(),
@@ -76,8 +78,8 @@ internal class MissedCallsHandledElsewhere(
     private val state = MutableStateFlow(State())
 
     /** An incoming SETUP offer from [callerId] (never the self user) in [conversationId]. */
-    fun onIncomingSetup(conversationId: ConversationId, callerId: UserId, time: Instant, sessionId: String?) {
-        val setup = Setup(CallKey(conversationId, callerId, time.epochSeconds), time, sessionId?.takeIf { it.isNotBlank() })
+    fun onIncomingSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
+        val setup = Setup(CallKey(conversationId, callerId, time.epochSeconds), time)
         mutate { current ->
             val setups = (current.setups.filterNot { it.key == setup.key } + setup).takeLast(maxEntries)
             current.copy(setups = setups) to Unit
@@ -89,16 +91,10 @@ internal class MissedCallsHandledElsewhere(
      * Returns the missed call this process already stored for exactly that call, which the caller should
      * delete; null otherwise.
      */
-    fun onHandledOnAnotherSelfClient(
-        conversationId: ConversationId,
-        time: Instant,
-        sessionId: String?,
-    ): StoredMissedCall? = mutate { current ->
-        val candidates = current.setups
+    fun onHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant): StoredMissedCall? = mutate { current ->
+        val setup = current.setups
             .filter { it.key.conversationId == conversationId && it.time <= time && time - it.time <= answerWindow }
-        val session = sessionId?.takeIf { it.isNotBlank() }
-        val setup = candidates.filter { session != null && it.sessionId == session }.maxByOrNull { it.time }
-            ?: candidates.maxByOrNull { it.time }
+            .maxByOrNull { it.time }
             ?: return@mutate current to null
         val previous = current.statuses[setup.key]
         val next = current.copy(statuses = current.statuses.withStatus(setup.key, Status.Handled))
@@ -160,6 +156,8 @@ internal class MissedCallsHandledElsewhere(
 
     internal companion object {
         const val MAX_ENTRIES = 32
-        val ANSWER_WINDOW: Duration = 2.minutes
+        val RING_DURATION: Duration = 60.seconds
+        val ANSWER_TOLERANCE: Duration = 5.seconds
+        val ANSWER_WINDOW: Duration = RING_DURATION + ANSWER_TOLERANCE
     }
 }
