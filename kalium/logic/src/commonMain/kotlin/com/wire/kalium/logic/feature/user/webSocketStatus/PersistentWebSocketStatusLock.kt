@@ -60,17 +60,24 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
 )
 
 /**
- * The build default forces the persistent websocket on (the switch is fixed "on"): forgets every claim of the app and
- * records "on" as the target, in one write before the status itself, like [withWebSocketSetting]. It is neither MDM
- * ([NativePushState.webSocketMdm] stays as it is) nor a user choice: a user "off" cannot exist while the switch is fixed.
+ * The build default forces the persistent websocket on (the switch is fixed "on"): records "on" as the target, in one
+ * write before the status itself, like [withWebSocketSetting]. It is neither MDM nor a user choice: a user "off" cannot
+ * exist while the switch is fixed, so [NativePushState.webSocketUserOff] is cleared. The app's own markers
+ * ([NativePushState.webSocketAutoEnabled], [NativePushState.webSocketFallbackPending]) are kept: under the build default
+ * they are only ignored, so a later build without it behaves as before.
+ * @return `null` if MDM set the websocket of this account ([NativePushState.webSocketMdm], "on" or "off"): MDM wins,
+ * the account is skipped.
  */
-internal fun NativePushState.withBuildDefaultWebSocket(): NativePushState = copy(
-    webSocketAutoEnabled = false,
-    webSocketFallbackPending = false,
-    webSocketTarget = true,
-    webSocketUserOff = false,
-    webSocketSettingRevision = webSocketSettingRevision + 1,
-)
+internal fun NativePushState.withBuildDefaultWebSocket(): NativePushState? =
+    if (webSocketMdm != null) {
+        null
+    } else {
+        copy(
+            webSocketTarget = true,
+            webSocketUserOff = false,
+            webSocketSettingRevision = webSocketSettingRevision + 1,
+        )
+    }
 
 /**
  * The app must not turn the persistent websocket on by itself: MDM set it, or the user turned it off (also while that

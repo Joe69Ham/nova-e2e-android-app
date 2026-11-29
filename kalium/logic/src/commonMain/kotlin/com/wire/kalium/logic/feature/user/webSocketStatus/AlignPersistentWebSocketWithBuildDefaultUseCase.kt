@@ -19,43 +19,56 @@
 package com.wire.kalium.logic.feature.user.webSocketStatus
 
 import com.wire.kalium.common.error.CoreFailure
-import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.common.functional.fold
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * For builds whose default forces the persistent websocket on (the switch is fixed "on"): turns it on for every valid
- * account. Unlike [SetPersistentWebSocketForAllUsersUseCase] (MDM) it does not record an MDM setting; it forgets the
- * websocket the app turned on by itself after `app-not-found` and a user "off" (which the fixed switch cannot offer).
+ * For builds whose default forces the persistent websocket on (the switch is fixed "on",
+ * KaliumConfigs.persistentWebSocketForcedByBuildDefault): turns it on for every valid account MDM did not set. Unlike
+ * [SetPersistentWebSocketForAllUsersUseCase] (MDM) it does not record an MDM setting. It clears a user "off" (which the
+ * fixed switch cannot offer) and keeps the markers of the native push fallback (ignored under the build default).
+ * Without the build default it does nothing.
  */
 public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
     public suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult
 }
 
+/**
+ * - [Success]: every valid account is on now, or was skipped because MDM set its websocket ("on" or "off": MDM wins).
+ *   A written target that could not be forgotten is written again (same value) at the account's next start.
+ * - [NotForced]: the build default does not force the websocket; nothing was read or changed.
+ * - [Failure]: not every account could be turned on. This can be a partial result: other accounts may already be on.
+ *   An account that could not be recorded (storage failure, held by another process) is unchanged; one whose status
+ *   write failed keeps "on" as its target and is turned on by its PushTokenUpdater at its next start. Calling again later
+ *   is safe (idempotent).
+ */
 public sealed class AlignPersistentWebSocketWithBuildDefaultResult {
     public data object Success : AlignPersistentWebSocketWithBuildDefaultResult()
+    public data object NotForced : AlignPersistentWebSocketWithBuildDefaultResult()
     public data class Failure(val failure: CoreFailure) : AlignPersistentWebSocketWithBuildDefaultResult()
 }
 
 /**
- * Same lock and order as MDM and the user: every account records "on" as its target (and drops the app's own markers)
- * before the status is written; a target that was not written is written by the account's PushTokenUpdater at its next
- * start. An account whose setting cannot be recorded (storage failure, held by another process) is not written, the
- * result is then a failure and the caller may try again later.
+ * Same lock and order as MDM and the user: every account records "on" as its target before the status is written; a
+ * target that was not written is written by the account's PushTokenUpdater at its next start. An account MDM set is
+ * skipped inside the same locked state update, so MDM cannot be overtaken in between.
  */
 internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
     private val sessionRepository: SessionRepository,
     private val userSessionScopeProvider: UserSessionScopeProvider,
+    private val forcedByBuildDefault: Boolean,
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : AlignPersistentWebSocketWithBuildDefaultUseCase {
-    @Suppress("TooGenericExceptionCaught")
-    override suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult = try {
-        webSocketLock.withLock {
+    override suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult {
+        if (!forcedByBuildDefault) {
+            kaliumLogger.i("$TAG The build default does not force the persistent websocket, nothing to align")
+            return AlignPersistentWebSocketWithBuildDefaultResult.NotForced
+        }
+        return webSocketLock.withLock {
             writeWebSocketSettingForAllAccounts(
                 sessionRepository,
                 userSessionScopeProvider,
@@ -66,11 +79,6 @@ internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
             { AlignPersistentWebSocketWithBuildDefaultResult.Failure(it) },
             { AlignPersistentWebSocketWithBuildDefaultResult.Success }
         )
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        kaliumLogger.e("$TAG Failed to align the persistent websocket with the build default: ${e::class.simpleName}")
-        AlignPersistentWebSocketWithBuildDefaultResult.Failure(StorageFailure.Generic(e))
     }
 
     private companion object {
