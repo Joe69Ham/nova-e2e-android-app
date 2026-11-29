@@ -81,4 +81,7 @@ public data class KaliumConfigs(
     // See HttpTrafficObserver's documentation for how this differs from KaliumHttpLogger.
     val httpTrafficObserver: HttpTrafficObserver? = null,
     val pendingConnections: Boolean = false,
+    // The build forces the persistent websocket on (its switch is fixed "on"): the native push fallback never turns it
+    // on or off by itself. Not MDM; see AlignPersistentWebSocketWithBuildDefaultUseCase.
+    val persistentWebSocketForcedByBuildDefault: Boolean = false,
 )
