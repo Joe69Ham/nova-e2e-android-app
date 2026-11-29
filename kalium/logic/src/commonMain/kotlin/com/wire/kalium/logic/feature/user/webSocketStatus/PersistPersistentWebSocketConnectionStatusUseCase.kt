@@ -18,8 +18,10 @@
 
 package com.wire.kalium.logic.feature.user.webSocketStatus
 
-import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.fold
+import com.wire.kalium.common.functional.getOrElse
+import com.wire.kalium.common.functional.getOrNull
+import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logger.KaliumLogger
 import com.wire.kalium.logic.data.notification.NativePushStateTransition
@@ -46,27 +48,33 @@ internal class PersistPersistentWebSocketConnectionStatusUseCaseImpl(
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : PersistPersistentWebSocketConnectionStatusUseCase {
     override suspend operator fun invoke(enabled: Boolean) = webSocketLock.withLock {
-        // The user decided, in one step with the change itself: the app must no longer turn the websocket off on its
-        // own after native push recovered, nor force it on for an earlier failed fallback. The marker is cleared
-        // first; if that fails the status is not written either, so a user setting is never marked as automatic.
-        val cleared = pushTokenRepository.updateNativePushState<Unit> { state ->
-            NativePushStateTransition(state.copy(webSocketAutoEnabled = false, webSocketFallbackPending = false), Unit)
-        }
-        if (cleared is Either.Left) {
-            kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
-                "Failed to record that the user changed the persistent websocket, the status stays unchanged: ${cleared.value}"
-            )
-            return@withLock
+        val logger = kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE)
+        // The user decided: the app must no longer turn the websocket off on its own after native push recovered, nor
+        // force it on for an earlier failed fallback. The choice is recorded first, together with forgetting those
+        // claims; if the status write below fails, the next start writes it (finishWebSocketSetting).
+        val revision = pushTokenRepository.updateNativePushState { state ->
+            val recorded = state.withWebSocketSetting(enabled, byMdm = false)
+            NativePushStateTransition(recorded, recorded.webSocketSettingRevision)
+        }.getOrElse { failure ->
+            // Nothing recorded. Writing the status is still safe if the app claims nothing that could undo it later.
+            val state = pushTokenRepository.getNativePushState().getOrNull()
+            if (state == null || state.hasWebSocketClaim) {
+                logger.e("Failed to record the user's websocket setting, the status stays unchanged: $failure")
+                return@withLock
+            }
+            logger.w("Failed to record the user's websocket setting, writing it without a record: $failure")
+            null
         }
         sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({
-            kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).e(
-                "DataNotFound when persisting web socket status  : $it"
-            )
+            logger.e("Failed to persist the web socket status, retrying on the next start if it was recorded: $it")
         }, {
-            kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.LOCAL_STORAGE).d(
-                "Persistent WebSocket Connection Status Persisted successfully"
-            )
+            logger.d("Persistent WebSocket Connection Status Persisted successfully")
+            revision?.let { written ->
+                pushTokenRepository.forgetWebSocketTarget(written)
+                    .onFailure { logger.e("Failed to forget the written websocket setting, written again on the next start: $it") }
+            }
+            Unit
         })
+        Unit
     }
-
 }

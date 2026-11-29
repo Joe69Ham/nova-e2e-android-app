@@ -77,6 +77,16 @@ internal data class NativePushState(
     @SerialName("webSocketFallbackPending") val webSocketFallbackPending: Boolean = false,
     /** A registration succeeded and its follow-up steps (websocket off, server flag) are not finished yet. */
     @SerialName("cleanupPending") val cleanupPending: Boolean = false,
+    /**
+     * Status the user or MDM chose that may not be written yet. Recorded in the same write that forgets the app's own
+     * claims, before the status itself; whoever holds the websocket lock next writes it first (see
+     * PersistentWebSocketStatusLock), so a failed status write is finished at the next start.
+     */
+    @SerialName("webSocketTarget") val webSocketTarget: Boolean? = null,
+    /** Status MDM set for this account. The app never changes the websocket on its own while it is set. */
+    @SerialName("webSocketMdm") val webSocketMdm: Boolean? = null,
+    /** Counts user and MDM settings, so the app can tell whether one came in since it read the state. */
+    @SerialName("webSocketSettingRevision") val webSocketSettingRevision: Long = 0,
 )
 
 /**

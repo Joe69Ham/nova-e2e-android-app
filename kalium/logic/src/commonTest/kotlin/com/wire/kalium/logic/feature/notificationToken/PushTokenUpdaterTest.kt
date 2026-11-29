@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -923,6 +924,240 @@ class PushTokenUpdaterTest {
         assertEquals(listOf(true), arrangement.webSocketWrites)
     }
 
+    // ---- Round 5: identity changes during the cleanup ------------------------------------------------------------
+
+    @Test
+    fun givenTheClientChangesWhileTheCleanupReadsTheStatus_thenTheWebSocketIsNotTurnedOff() = runTest {
+        val arrangement = Arrangement(this).withCleanupPending().withResults(APP_NOT_FOUND)
+        val barrier = Barrier().also { arrangement.statusReadBarrier = it }
+        arrangement.start()
+        assertTrue(barrier.reached.isCompleted)
+
+        arrangement.withClient(CLIENT_B)
+        barrier.release.complete(Unit)
+        runCurrent()
+
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(CLIENT_B to MOCK_TOKEN), arrangement.registered)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertFalse(arrangement.state().cleanupPending)
+    }
+
+    @Test
+    fun givenATokenSaveDuringTheCleanup_thenTheTokenChangesOnlyAfterTheCleanupDecided() = runTest {
+        val arrangement = Arrangement(this).withCleanupPending()
+        val barrier = Barrier().also { arrangement.statusReadBarrier = it }
+        arrangement.start()
+        assertTrue(barrier.reached.isCompleted)
+
+        launch { arrangement.saveToken(NEW_TOKEN) }
+        runCurrent()
+        assertEquals(MOCK_TOKEN, arrangement.tokens.token?.token)
+        barrier.release.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(false), arrangement.webSocketWrites)
+        assertEquals(listOf(CLIENT_A to NEW_TOKEN), arrangement.registered)
+    }
+
+    // ---- Round 5: user and MDM settings that are recorded before they are written ---------------------------------
+
+    @Test
+    fun givenTheUserStatusWriteFails_thenTheChoiceIsWrittenAtTheNextStartAndNoAutomaticWebSocketStays() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.start()
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.statusWriteFails = true
+        arrangement.userToggle(false)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(false, arrangement.state().webSocketTarget)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.statusWriteFails = false
+        arrangement.restart()
+        assertFalse(arrangement.webSocketOn)
+        assertNull(arrangement.state().webSocketTarget)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenTheUserTurnsItOnAndTheWriteFails_thenTheCleanupWritesTheChoiceInsteadOfTurningItOff() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.start()
+        arrangement.webSocketOn = false // e.g. turned off by another path, the status write below fails
+        arrangement.statusWriteFails = true
+        arrangement.userToggle(true)
+        arrangement.statusWriteFails = false
+
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true, true), arrangement.webSocketWrites)
+        assertNull(arrangement.state().webSocketTarget)
+    }
+
+    @Test
+    fun givenTheUserRecordCannotBeWrittenButTheAppClaimsNothing_thenTheToggleIsStillApplied() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.userToggle(true)
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenTheMdmStatusWriteFails_thenTheNextStartWritesIt() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.bulkWriteFails = true
+        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(arrangement.mdm(true))
+        assertEquals(true, arrangement.state().webSocketTarget)
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+        assertNull(arrangement.state().webSocketTarget)
+        assertEquals(true, arrangement.state().webSocketMdm)
+    }
+
+    @Test
+    fun givenMdmTurnedTheWebSocketOff_thenALaterAppNotFoundDoesNotTurnItOn() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        assertEquals(SetAllPersistentWebSocketEnabledResult.Success, arrangement.mdm(false))
+        arrangement.start()
+        advanceTimeBy(1.hours)
+        runCurrent()
+
+        assertEquals(1, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+        assertEquals(false, state.webSocketMdm)
+    }
+
+    @Test
+    fun givenMdmTurnedTheWebSocketOn_thenALaterSuccessLeavesItOn() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        assertEquals(SetAllPersistentWebSocketEnabledResult.Success, arrangement.mdm(true))
+        arrangement.start()
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertFalse(arrangement.state().cleanupPending)
+    }
+
+    @Test
+    fun givenMdmTurnedTheWebSocketOffAndNoStateCanBeWritten_thenAppNotFoundDoesNotForceIt() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.mdm(false)
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.start()
+        assertEquals(1, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+    }
+
+    // ---- Round 5: duplicate requests, clock, failed window writes, same token ------------------------------------
+
+    @Test
+    fun givenTheAnnouncementFollowsTheSaveWhileTheRequestRuns_thenTheRequestIsSentOnce() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.start()
+        val request = Barrier().also { arrangement.registerBarrier = it }
+        val saved = arrangement.saveTokenWithoutAnnouncement(NEW_TOKEN)
+        runCurrent()
+        assertTrue(request.reached.isCompleted)
+
+        arrangement.pushTokens.onNotificationTokenSaved(saved.generation)
+        runCurrent()
+        request.release.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf(CLIENT_A to NEW_TOKEN), arrangement.registered)
+        assertEquals(saved.generation, arrangement.state().registeredGeneration)
+    }
+
+    @Test
+    fun givenTheClockWasSetBack_thenARestartDoesNotWaitTheFullCapAgain() = runTest {
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.days, backoff = 2.days)
+        arrangement.start()
+        assertEquals((arrangement.now() + 2.days).toEpochMilliseconds(), arrangement.state().retryAfterEpochMs)
+        advanceTimeBy(1.days)
+        runCurrent()
+        arrangement.restart()
+
+        advanceTimeBy(1.days - 1.milliseconds)
+        runCurrent()
+        assertEquals(0, arrangement.registerCalls)
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(1, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenTheWindowCannotBeStored_thenTheFallbackIsStillMarkedAndASuccessAfterARestartTurnsItOff() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.dao.failWrite = { key, value -> key == NATIVE_PUSH_STATE_KEY && value != null && decode(value).retryAfterEpochMs != null }
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.dao.failWrite = { _, _ -> false }
+        arrangement.restart()
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenNoStateCanBeWrittenAtAppNotFound_thenTheMarkerFollowsAndTheNextSuccessTurnsItOff() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+
+        arrangement.dao.failingWrites -= NATIVE_PUSH_STATE_KEY
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserChangesTheSetting_thenItIsNeverMarkedLater() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
+        arrangement.start()
+        assertTrue(arrangement.webSocketOn)
+
+        arrangement.dao.failingWrites -= NATIVE_PUSH_STATE_KEY
+        arrangement.userToggle(true)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true, true), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenTheSameTokenIsSavedAgain_thenTheAccountRegistersAgain() = runTest {
+        val arrangement = Arrangement(this).withRegistered()
+        arrangement.start()
+        arrangement.saveToken(MOCK_TOKEN)
+        runCurrent()
+        assertEquals(listOf(CLIENT_A to MOCK_TOKEN), arrangement.registered)
+        assertFalse(arrangement.state().pending)
+    }
+
     // ---- Several accounts --------------------------------------------------------------------------------------------
 
     @Test
@@ -979,6 +1214,7 @@ class PushTokenUpdaterTest {
         val dao = FakeMetadataDAO()
         val pushTokens = PushTokenDataSource(dao, Mutex())
         private val webSocketLock = Mutex()
+        private val tokenSaveLock = Mutex()
         private val clientRepository: ClientRepository = mock(mode = MockMode.autoUnit)
         private val sessionRepository: SessionRepository = mock(mode = MockMode.autoUnit)
         private val clients = MutableStateFlow<ClientId?>(ClientId(CLIENT_A))
@@ -999,11 +1235,12 @@ class PushTokenUpdaterTest {
         var statusWriteFails = false
         val webSocketWrites = mutableListOf<Boolean>()
         var bulkWrites = 0
+        var bulkWriteFails = false
 
         private val clock = object : Clock {
             override fun now(): Instant = START + testScope.testScheduler.currentTime.milliseconds
         }
-        private val updater = PushTokenUpdater(clientRepository, tokens, pushTokens, sessionRepository, userId, clock, webSocketLock)
+        private val updater = PushTokenUpdater(clientRepository, tokens, pushTokens, sessionRepository, userId, clock, webSocketLock, tokenSaveLock)
         private val userToggleUseCase =
             PersistPersistentWebSocketConnectionStatusUseCaseImpl(userId, sessionRepository, pushTokens, webSocketLock)
         private val sessions = mock<UserSessionScopeProvider>()
@@ -1053,6 +1290,7 @@ class PushTokenUpdaterTest {
             }
             everySuspend { sessionRepository.allValidSessions() } returns Either.Right(listOf(AccountInfo.Valid(userId)))
             everySuspend { sessionRepository.setAllPersistentWebSocketEnabled(any()) } calls { (enabled: Boolean) ->
+                if (bulkWriteFails) return@calls Either.Left(StorageFailure.Generic(IllegalStateException("write failed")))
                 bulkWrites++
                 webSocketOn = enabled
                 Either.Right(Unit)
@@ -1118,8 +1356,8 @@ class PushTokenUpdaterTest {
 
         /** What SaveNotificationTokenUseCase does for one account. */
         suspend fun saveToken(token: String) {
-            val saved = saveTokenWithoutAnnouncement(token)
-            if (saved.changed) pushTokens.onNotificationTokenSaved(saved.generation)
+            val saved = tokenSaveLock.withLock { saveTokenWithoutAnnouncement(token) }
+            if (saved.changed) pushTokens.onNotificationTokenSaved(saved.generation) else pushTokens.setUpdateFirebaseTokenFlag(true)
         }
 
         /** A token save whose announcement to this account failed (or did not happen yet). */
