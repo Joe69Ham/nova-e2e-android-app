@@ -21,8 +21,8 @@ package com.wire.android
 import android.content.Context
 import com.wire.android.datastore.UserDataStoreProvider
 import com.wire.android.di.ApplicationContext
-import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.di.KaliumCoreLogic
+import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.notification.NotificationChannelsManager
 import com.wire.android.notification.MeetingReminderScheduler
 import com.wire.android.notification.WireNotificationManager
@@ -109,7 +109,10 @@ class GlobalObserversManager @Inject constructor(
 
     private suspend fun alignPersistentWebSocketWithBuildDefault() {
         val result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
-        if (result !is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) return
+        if (result !is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) {
+            appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, no alignment with the build default")
+            return
+        }
         coreLogic.getGlobalScope().observeValidAccounts()
             .map { accounts -> accounts.map { it.first.id } }
             .combine(result.persistentWebSocketStatusListFlow) { ids, statuses -> ids to statuses }

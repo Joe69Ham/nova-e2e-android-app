@@ -26,6 +26,7 @@ import com.wire.android.util.isWebsocketEnabledByDefault
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.PersistentWebSocketStatus
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -56,8 +57,12 @@ class AlignPersistentWebSocketWithDefaultUseCase(
         if (!anyValidAccountOff || !isAlwaysOn()) return
         try {
             // only ever writes true; same global writer as the MDM path in WireActivityViewModel
-            coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)
-            appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
+            when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
+                is SetAllPersistentWebSocketEnabledResult.Success ->
+                    appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
+                is SetAllPersistentWebSocketEnabledResult.Failure ->
+                    appLogger.e("Nova: could not turn on the stored persistent connection value: ${result.failure}")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

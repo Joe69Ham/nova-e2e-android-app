@@ -18,12 +18,12 @@
 package com.wire.android
 
 import android.content.Context
-import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.common.runTestWithCancellation
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.config.mockUri
 import com.wire.android.datastore.UserDataStoreProvider
+import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.NotificationChannelsManager
 import com.wire.android.notification.MeetingReminderScheduler

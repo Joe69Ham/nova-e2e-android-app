@@ -18,9 +18,11 @@
 
 package com.wire.android.feature
 
+import com.wire.kalium.common.error.StorageFailure
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.PersistentWebSocketStatus
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -83,6 +85,16 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
     fun `given always-on build, when writing fails, then the error is caught`() = runTest {
         val setAll = setAllUseCase
         coEvery { setAll(true) } throws IllegalStateException("db")
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+
+        coVerify(exactly = 1) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when the storage reports a failure, then it is only logged`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound)
 
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
