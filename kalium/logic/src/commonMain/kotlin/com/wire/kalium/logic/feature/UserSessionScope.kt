@@ -3152,7 +3152,8 @@ public class UserSessionScope internal constructor(
         notificationTokenRepository,
         pushTokenRepository,
         globalScope.sessionRepository,
-        userId
+        userId,
+        webSocketForcedByBuildDefault = kaliumConfigs.persistentWebSocketForcedByBuildDefault,
     )
 
     private val fetchMLSVerificationStatusUseCase: FetchMLSVerificationStatusUseCase by lazy {

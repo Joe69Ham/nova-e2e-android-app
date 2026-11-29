@@ -69,6 +69,8 @@ import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCaseImpl
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCase
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCaseImpl
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultUseCase
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultUseCaseImpl
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCase
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCaseImpl
 import com.wire.kalium.logic.featureFlags.KaliumConfigs
@@ -133,6 +135,10 @@ public class GlobalKaliumScope internal constructor(
 
     public val setAllPersistentWebSocketEnabled: SetPersistentWebSocketForAllUsersUseCase
         get() = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, userSessionScopeProvider.value)
+
+    /** For builds whose default forces the persistent websocket on; not an MDM setting. */
+    public val alignPersistentWebSocketWithBuildDefault: AlignPersistentWebSocketWithBuildDefaultUseCase
+        get() = AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(sessionRepository, userSessionScopeProvider.value)
 
     private val notificationTokenRepository: NotificationTokenRepository
         get() = NotificationTokenDataSource(globalPreferences.tokenStorage)

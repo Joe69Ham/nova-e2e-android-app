@@ -33,8 +33,8 @@ import kotlinx.coroutines.sync.Mutex
 
 /**
  * Serializes every change of the persistent websocket status that has to stay consistent with who made it: the user
- * (PersistPersistentWebSocketConnectionStatusUseCase), MDM (SetPersistentWebSocketForAllUsersUseCase) and the
- * native push fallback (PushTokenUpdater).
+ * (PersistPersistentWebSocketConnectionStatusUseCase), MDM (SetPersistentWebSocketForAllUsersUseCase), the build
+ * default (AlignPersistentWebSocketWithBuildDefaultUseCase) and the native push fallback (PushTokenUpdater).
  *
  * Lock order: this lock first, then the notification token save lock, then the native push state of an account
  * (PushTokenRepository.updateNativePushState).
@@ -56,6 +56,19 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
     webSocketMdm = if (byMdm) enabled else null,
     // The user's own choice holds until the user changes it again; MDM does not decide it for them.
     webSocketUserOff = if (byMdm) webSocketUserOff else !enabled,
+    webSocketSettingRevision = webSocketSettingRevision + 1,
+)
+
+/**
+ * The build default forces the persistent websocket on (the switch is fixed "on"): forgets every claim of the app and
+ * records "on" as the target, in one write before the status itself, like [withWebSocketSetting]. It is neither MDM
+ * ([NativePushState.webSocketMdm] stays as it is) nor a user choice: a user "off" cannot exist while the switch is fixed.
+ */
+internal fun NativePushState.withBuildDefaultWebSocket(): NativePushState = copy(
+    webSocketAutoEnabled = false,
+    webSocketFallbackPending = false,
+    webSocketTarget = true,
+    webSocketUserOff = false,
     webSocketSettingRevision = webSocketSettingRevision + 1,
 )
 
