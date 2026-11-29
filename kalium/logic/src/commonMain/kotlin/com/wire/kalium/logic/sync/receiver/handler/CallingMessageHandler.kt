@@ -96,17 +96,16 @@ internal class CallingMessageHandlerImpl internal constructor(
         try {
             val signal = json.decodeFromString(CallSignal.serializer(), content.value)
             val isAnswer = (signal.resp as? JsonPrimitive)?.booleanOrNull == true
-            val sessionId = (signal.sessid as? JsonPrimitive)?.takeIf { it.isString }?.content
             val fromSelfUser = message.senderUserId == selfUserId
             when {
                 !fromSelfUser && signal.type == SETUP_TYPE && !isAnswer ->
-                    callRepository.noteIncomingCallSetup(conversationId, message.senderUserId, message.date, sessionId)
+                    callRepository.noteIncomingCallSetup(conversationId, message.senderUserId, message.date)
 
                 fromSelfUser && ((signal.type == SETUP_TYPE && isAnswer) || signal.type == REJECT_TYPE) -> {
                     val selfClientId = currentClientIdProvider().getOrNull() ?: return
                     if (message.senderClientId == selfClientId) return
                     callingLogger.i("$tagWithUserId: Call answered or rejected on another own client")
-                    callRepository.noteCallHandledOnAnotherSelfClient(conversationId, message.date, sessionId)
+                    callRepository.noteCallHandledOnAnotherSelfClient(conversationId, message.date)
                 }
             }
         } catch (e: CancellationException) {
@@ -116,12 +115,11 @@ internal class CallingMessageHandlerImpl internal constructor(
         }
     }
 
-    /** Only what the missed-call check needs; `resp` and `sessid` stay raw so no value can fail decoding. */
+    /** Only what the missed-call check needs; `resp` stays raw so no value of it can fail decoding. */
     @Serializable
     private data class CallSignal(
         val type: String? = null,
         val resp: JsonElement? = null,
-        val sessid: JsonElement? = null,
     )
 
     private suspend fun handleRemoteMuteMessage(
