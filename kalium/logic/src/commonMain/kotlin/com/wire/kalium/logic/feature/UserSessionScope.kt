@@ -1127,8 +1127,11 @@ public class UserSessionScope internal constructor(
             selfApi = authenticatedNetworkContainer.selfApi
         )
 
+    /** Serializes all native push state transitions of this account, across the repository instances below. */
+    private val nativePushStateMutex = Mutex()
+
     internal val pushTokenRepository: PushTokenRepository
-        get() = PushTokenDataSource(userStorage.database.metadataDAO)
+        get() = PushTokenDataSource(userStorage.database.metadataDAO, nativePushStateMutex)
 
     private val teamRepository: TeamRepository
         get() = TeamDataSource(
@@ -2887,7 +2890,7 @@ public class UserSessionScope internal constructor(
             kaliumConfigs = kaliumConfigs,
         )
     public val persistPersistentWebSocketConnectionStatus: PersistPersistentWebSocketConnectionStatusUseCase
-        get() = PersistPersistentWebSocketConnectionStatusUseCaseImpl(userId, globalScope.sessionRepository)
+        get() = PersistPersistentWebSocketConnectionStatusUseCaseImpl(userId, globalScope.sessionRepository, pushTokenRepository)
 
     public val getPersistentWebSocketStatus: GetPersistentWebSocketStatus
         get() = GetPersistentWebSocketStatusImpl(userId, globalScope.sessionRepository)
