@@ -24,11 +24,25 @@ import com.wire.kalium.common.functional.map
 import com.wire.kalium.common.error.wrapStorageRequest
 import com.wire.kalium.persistence.client.TokenStorage
 
-internal data class NotificationToken(val token: String, val transport: String, val applicationId: String)
+/**
+ * @property generation increases every time the app saves a different token, see [NotificationTokenRepository].
+ */
+internal data class NotificationToken(
+    val token: String,
+    val transport: String,
+    val applicationId: String,
+    val generation: Long = 0,
+)
+
+/**
+ * @property generation the generation of the stored token
+ * @property changed whether the save replaced a different token; saving the same token again keeps its generation
+ */
+internal data class SavedNotificationToken(val generation: Long, val changed: Boolean)
 
 internal interface NotificationTokenRepository {
 
-    fun persistNotificationToken(token: String, transport: String, applicationId: String): Either<StorageFailure, Unit>
+    fun persistNotificationToken(token: String, transport: String, applicationId: String): Either<StorageFailure, SavedNotificationToken>
     fun getNotificationToken(): Either<StorageFailure, NotificationToken>
 }
 
@@ -36,12 +50,18 @@ internal class NotificationTokenDataSource(
     private val tokenStorage: TokenStorage
 ) : NotificationTokenRepository {
 
-    override fun persistNotificationToken(token: String, transport: String, applicationId: String): Either<StorageFailure, Unit> =
-        wrapStorageRequest { tokenStorage.saveToken(token, transport, applicationId) }
+    override fun persistNotificationToken(
+        token: String,
+        transport: String,
+        applicationId: String
+    ): Either<StorageFailure, SavedNotificationToken> = wrapStorageRequest {
+        val changed = tokenStorage.saveToken(token, transport, applicationId)
+        SavedNotificationToken(generation = tokenStorage.getToken()?.generation ?: 0, changed = changed)
+    }
 
     override fun getNotificationToken(): Either<StorageFailure, NotificationToken> = wrapStorageRequest {
         tokenStorage.getToken()
     }.map {
-        with(it) { NotificationToken(token, transport, applicationId) }
+        with(it) { NotificationToken(token, transport, applicationId, generation) }
     }
 }
