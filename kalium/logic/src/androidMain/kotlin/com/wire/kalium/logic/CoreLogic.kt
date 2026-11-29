@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,7 +20,6 @@
 package com.wire.kalium.logic
 
 import android.content.Context
-import com.waz.audioeffect.AudioEffect
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.UserSessionScope
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
@@ -129,8 +129,8 @@ public actual class CoreLogic(
     }
 
     public actual override val audioNormalizedLoudnessBuilder: AudioNormalizedLoudnessBuilder = AudioNormalizedLoudnessBuilderImpl(
+        // Nova E2E: no AVS AudioEffect any more (SIGFPE on silent audio), see AudioNormalizedLoudnessBuilderImpl
         dispatcher = KaliumDispatcherImpl.io,
-        audioEffect = AudioEffect(appContext),
     )
 }
 
