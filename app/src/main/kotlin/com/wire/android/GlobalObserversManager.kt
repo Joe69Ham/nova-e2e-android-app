@@ -21,6 +21,7 @@ package com.wire.android
 import android.content.Context
 import com.wire.android.datastore.UserDataStoreProvider
 import com.wire.android.di.ApplicationContext
+import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.android.notification.NotificationChannelsManager
 import com.wire.android.notification.MeetingReminderScheduler
@@ -79,6 +80,7 @@ class GlobalObserversManager @Inject constructor(
     private val sendPendingMessagesAfterForegroundSync: SendPendingMessagesAfterForegroundSyncUseCase,
     private val networkStateObserver: NetworkStateObserver,
     private val kaliumConfigs: KaliumConfigs,
+    private val alignPersistentWebSocketWithDefault: AlignPersistentWebSocketWithDefaultUseCase,
 ) {
     // TODO(tests): refactor so scope/dispatcher can be injected and properly stopped
     private val scope = CoroutineScope(SupervisorJob() + dispatcherProvider.io())
@@ -86,6 +88,8 @@ class GlobalObserversManager @Inject constructor(
     fun observe() {
         scope.launch { meetingReminderScheduler.observe() }
         scope.launch { setUpNotifications() }
+        // Nova E2E: keep the stored per-account value in line with a build that keeps the connection always on
+        scope.launch { alignPersistentWebSocketWithBuildDefault() }
         scope.launch {
             coreLogic.getGlobalScope().observeValidAccounts().distinctUntilChanged().collectLatest {
                 coroutineScope {
@@ -101,6 +105,16 @@ class GlobalObserversManager @Inject constructor(
         if (kaliumConfigs.pendingMessages) {
             scope.retryPendingMessagesOnAppOpen()
         }
+    }
+
+    private suspend fun alignPersistentWebSocketWithBuildDefault() {
+        val result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
+        if (result !is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) return
+        coreLogic.getGlobalScope().observeValidAccounts()
+            .map { accounts -> accounts.map { it.first.id } }
+            .combine(result.persistentWebSocketStatusListFlow) { ids, statuses -> ids to statuses }
+            .distinctUntilChanged()
+            .collectLatest { (ids, statuses) -> alignPersistentWebSocketWithDefault(ids, statuses) }
     }
 
     private suspend fun setUpNotifications() {

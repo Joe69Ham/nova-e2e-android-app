@@ -18,6 +18,7 @@
 package com.wire.android
 
 import android.content.Context
+import com.wire.android.feature.AlignPersistentWebSocketWithDefaultUseCase
 import com.wire.android.common.runTestWithCancellation
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
@@ -46,6 +47,7 @@ import com.wire.kalium.logic.featureFlags.KaliumConfigs
 import com.wire.kalium.logic.feature.message.MessageScope
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCase
+import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCase
 import com.wire.kalium.network.NetworkState
 import com.wire.kalium.network.NetworkStateObserver
 import io.mockk.MockKAnnotations
@@ -102,6 +104,35 @@ class GlobalObserversManagerTest {
         manager.observe()
         coVerify(exactly = 1) { arrangement.notificationChannelsManager.createUserNotificationChannels(accounts) }
         coVerify(exactly = 1) { arrangement.notificationManager.observeNotificationsAndCallsWhileRunning(any(), any()) }
+    }
+
+    @Test
+    fun `given always-on websocket build and a valid account that stored off, when observing, then turn the stored value on`() {
+        val (arrangement, manager) = Arrangement()
+            .withValidAccounts(listOf(TestUser.SELF_USER to null))
+            .withPersistentWebSocketConnectionStatuses(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
+            .withWebsocketAlwaysOn()
+            .withSetAllPersistentWebSocket()
+            .arrange()
+
+        manager.observe()
+
+        val setAll = arrangement.setAllPersistentWebSocketEnabled
+        coVerify(exactly = 1) { setAll(true) }
+    }
+
+    @Test
+    fun `given websocket optional build and a valid account that stored off, when observing, then keep the stored value`() {
+        val (arrangement, manager) = Arrangement()
+            .withValidAccounts(listOf(TestUser.SELF_USER to null))
+            .withPersistentWebSocketConnectionStatuses(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
+            .withSetAllPersistentWebSocket()
+            .arrange()
+
+        manager.observe()
+
+        val setAll = arrangement.setAllPersistentWebSocketEnabled
+        coVerify(exactly = 0) { setAll(any()) }
     }
 
     @Test
@@ -544,6 +575,8 @@ class GlobalObserversManagerTest {
         lateinit var meetingReminderScheduler: MeetingReminderScheduler
 
         private var pendingMessagesEnabled = true
+        private var websocketAlwaysOn = false
+        val setAllPersistentWebSocketEnabled: SetPersistentWebSocketForAllUsersUseCase = mockk(relaxed = true)
         private var wipeOnDeviceRemoval = false
         private var wipeOnCookieInvalid = false
 
@@ -568,6 +601,7 @@ class GlobalObserversManagerTest {
                     wipeOnDeviceRemoval = wipeOnDeviceRemoval,
                     wipeOnCookieInvalid = wipeOnCookieInvalid,
                 ),
+                alignPersistentWebSocketWithDefault = AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { websocketAlwaysOn },
             )
         }
 
@@ -640,6 +674,14 @@ class GlobalObserversManagerTest {
 
         fun withUserDataStoreClearThrowing(exception: Throwable) = apply {
             coEvery { userDataStoreProvider.getOrCreate(any()).clear() } throws exception
+        }
+
+        fun withWebsocketAlwaysOn() = apply {
+            websocketAlwaysOn = true
+        }
+
+        fun withSetAllPersistentWebSocket() = apply {
+            every { coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled } returns setAllPersistentWebSocketEnabled
         }
 
         fun withPendingMessagesDisabled() = apply {
