@@ -20,11 +20,13 @@ package com.wire.kalium.logic.feature.user.webSocketStatus
 
 import com.wire.kalium.common.error.CoreFailure
 import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.fold
 import com.wire.kalium.common.functional.getOrElse
 import com.wire.kalium.common.functional.map
 import com.wire.kalium.common.functional.onFailure
 import com.wire.kalium.common.logger.kaliumLogger
+import com.wire.kalium.logic.data.notification.NativePushState
 import com.wire.kalium.logic.data.notification.NativePushStateTransition
 import com.wire.kalium.logic.data.notification.PushTokenRepository
 import com.wire.kalium.logic.data.session.SessionRepository
@@ -64,55 +66,74 @@ internal class SetPersistentWebSocketForAllUsersUseCaseImpl(
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : SetPersistentWebSocketForAllUsersUseCase {
     override suspend operator fun invoke(enabled: Boolean): SetAllPersistentWebSocketEnabledResult = webSocketLock.withLock {
-        val accounts = sessionRepository.allValidSessions().getOrElse {
-            kaliumLogger.e("$TAG Failed to read the accounts, MDM websocket setting not applied: $it")
-            return@withLock SetAllPersistentWebSocketEnabledResult.Failure(it)
-        }
-        // Recorded first: if the process dies before the status write, the target is written at the next start.
-        val recorded = accounts.map { it.userId }.associateWith { record(it, enabled) }
-        val notRecorded = recorded.count { it.value == null }
-        val result = if (notRecorded == 0) {
-            sessionRepository.setAllPersistentWebSocketEnabled(enabled).fold({
-                SetAllPersistentWebSocketEnabledResult.Failure(it)
-            }, {
-                recorded.values.forEach { it?.forget() }
-                SetAllPersistentWebSocketEnabledResult.Success
-            })
-        } else {
-            var failure: CoreFailure = StorageFailure.Generic(
-                IllegalStateException("$notRecorded account(s) could not record the MDM websocket setting")
-            )
-            recorded.forEach { (userId, record) ->
-                if (record == null) return@forEach
-                sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({ failure = it }, { record.forget() })
-            }
-            SetAllPersistentWebSocketEnabledResult.Failure(failure)
-        }
-        result
-    }
-
-    private class Recorded(val repository: PushTokenRepository, val revision: Long) {
-        suspend fun forget() {
-            repository.forgetWebSocketTarget(revision)
-                .onFailure { kaliumLogger.e("$TAG Failed to forget the written MDM websocket setting, written again on the next start: $it") }
-        }
-    }
-
-    private suspend fun record(userId: UserId, enabled: Boolean): Recorded? = try {
-        val repository = userSessionScopeProvider.open(userId) { pushTokenRepository }
-        repository.updateNativePushState { state ->
-            val recorded = state.withWebSocketSetting(enabled, byMdm = true)
-            NativePushStateTransition(recorded, recorded.webSocketSettingRevision)
-        }.map { Recorded(repository, it) }.getOrElse {
-            kaliumLogger.e("$TAG Failed to record the MDM websocket setting for an account, not writing it: $it")
-            null
-        }
-    } catch (_: AccountBusyException) {
-        kaliumLogger.w("$TAG Account held by another process, its websocket setting is not written now")
-        null
-    }
-
-    private companion object {
-        const val TAG = "SetPersistentWebSocketForAllUsers"
+        writeWebSocketSettingForAllAccounts(sessionRepository, userSessionScopeProvider, enabled, "MDM") {
+            it.withWebSocketSetting(enabled, byMdm = true)
+        }.fold({ SetAllPersistentWebSocketEnabledResult.Failure(it) }, { SetAllPersistentWebSocketEnabledResult.Success })
     }
 }
+
+/**
+ * Must run inside [PersistentWebSocketStatusLock]. Records the setting ([record], which must set
+ * [NativePushState.webSocketTarget] and bump [NativePushState.webSocketSettingRevision]) in the native push state of every
+ * valid account, then writes the status [enabled] and forgets the targets that were written. An account whose setting
+ * cannot be recorded (storage failure, held by another process) is not written; the result is then a failure.
+ * [origin] only names the setting in the logs.
+ */
+internal suspend fun writeWebSocketSettingForAllAccounts(
+    sessionRepository: SessionRepository,
+    userSessionScopeProvider: UserSessionScopeProvider,
+    enabled: Boolean,
+    origin: String,
+    record: (NativePushState) -> NativePushState,
+): Either<CoreFailure, Unit> {
+    val accounts = sessionRepository.allValidSessions().getOrElse {
+        kaliumLogger.e("$ALL_ACCOUNTS_TAG Failed to read the accounts, $origin websocket setting not applied: $it")
+        return Either.Left(it)
+    }
+    // Recorded first: if the process dies before the status write, the target is written at the next start.
+    val recorded = accounts.map { it.userId }.associateWith { recordSetting(userSessionScopeProvider, it, origin, record) }
+    val notRecorded = recorded.count { it.value == null }
+    return if (notRecorded == 0) {
+        sessionRepository.setAllPersistentWebSocketEnabled(enabled).map {
+            recorded.values.forEach { it?.forget(origin) }
+        }
+    } else {
+        var failure: CoreFailure = StorageFailure.Generic(
+            IllegalStateException("$notRecorded account(s) could not record the $origin websocket setting")
+        )
+        recorded.forEach { (userId, record) ->
+            if (record == null) return@forEach
+            sessionRepository.updatePersistentWebSocketStatus(userId, enabled).fold({ failure = it }, { record.forget(origin) })
+        }
+        Either.Left(failure)
+    }
+}
+
+private class RecordedSetting(val repository: PushTokenRepository, val revision: Long) {
+    suspend fun forget(origin: String) {
+        repository.forgetWebSocketTarget(revision).onFailure {
+            kaliumLogger.e("$ALL_ACCOUNTS_TAG Failed to forget the written $origin websocket setting, written again on the next start: $it")
+        }
+    }
+}
+
+private suspend fun recordSetting(
+    userSessionScopeProvider: UserSessionScopeProvider,
+    userId: UserId,
+    origin: String,
+    record: (NativePushState) -> NativePushState,
+): RecordedSetting? = try {
+    val repository = userSessionScopeProvider.open(userId) { pushTokenRepository }
+    repository.updateNativePushState { state ->
+        val recorded = record(state)
+        NativePushStateTransition(recorded, recorded.webSocketSettingRevision)
+    }.map { RecordedSetting(repository, it) }.getOrElse {
+        kaliumLogger.e("$ALL_ACCOUNTS_TAG Failed to record the $origin websocket setting for an account, not writing it: $it")
+        null
+    }
+} catch (_: AccountBusyException) {
+    kaliumLogger.w("$ALL_ACCOUNTS_TAG Account held by another process, its websocket setting is not written now")
+    null
+}
+
+private const val ALL_ACCOUNTS_TAG = "SetPersistentWebSocketForAllUsers"

@@ -31,6 +31,8 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.AccountBusyException
 import com.wire.kalium.logic.feature.UserSessionScope
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultResult
+import com.wire.kalium.logic.feature.user.webSocketStatus.AlignPersistentWebSocketWithBuildDefaultUseCaseImpl
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCaseImpl
 import dev.mokkery.answering.calls
@@ -118,6 +120,36 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
         assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
     }
 
+    @Test
+    fun givenTheBuildDefault_whenAligned_thenEveryAccountIsOnWithoutAnMdmRecordAndWithoutTheAppAndUserClaims() = runTest {
+        val fixture = Fixture(listOf(UserId("a", "wire.test"), UserId("b", "wire.test")))
+        fixture.repositories.forEach { repository ->
+            repository.updateNativePushState<Unit> {
+                NativePushStateTransition(it.copy(webSocketAutoEnabled = true, webSocketUserOff = true), Unit)
+            }
+        }
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, fixture.alignUseCase())
+
+        assertEquals(true, fixture.bulkEnabled)
+        assertTrue(fixture.markersClearedBeforeBulk)
+        fixture.states().forEach {
+            assertNull(it.webSocketMdm)
+            assertFalse(it.webSocketUserOff)
+            assertFalse(it.webSocketAutoEnabled)
+            assertNull(it.webSocketTarget)
+        }
+    }
+
+    @Test
+    fun givenReadingTheAccountsThrows_whenAligned_thenAFailureIsReturnedInsteadOfTheException() = runTest {
+        val fixture = Fixture(listOf(UserId("a", "wire.test")))
+        everySuspend { fixture.sessionRepository.allValidSessions() } throws IllegalStateException("broken")
+
+        assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(fixture.alignUseCase())
+        assertNull(fixture.bulkEnabled)
+    }
+
     private class Fixture(users: List<UserId>) {
         val sessionRepository = mock<SessionRepository>()
         val sessions = mock<UserSessionScopeProvider>()
@@ -127,6 +159,7 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
         val accountWrites = mutableMapOf<UserId, Boolean>()
         var markersClearedBeforeBulk = false
         val useCase = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, sessions, Mutex())
+        val alignUseCase = AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(sessionRepository, sessions, Mutex())
 
         init {
             everySuspend { sessionRepository.allValidSessions() } returns Either.Right(users.map { AccountInfo.Valid(it) })
