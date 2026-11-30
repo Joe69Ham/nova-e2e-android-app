@@ -27,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -201,4 +202,44 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
 
         assertEquals(listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes, 10.minutes), (0..4).map { useCase.retryDelay(it) })
     }
+
+    @Test
+    fun `given always-on build, when the write hangs, then the attempt times out and is retried`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } coAnswers {
+            delay(10.minutes)
+            SetAllPersistentWebSocketEnabledResult.Success
+        }
+        var scheduled = 0
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, maxAttempts = 2, onAligned = { scheduled++ }) { true }(
+            listOf(userA),
+            listOf(PersistentWebSocketStatus(userA, false))
+        )
+
+        coVerify(exactly = 2) { setAll(true) }
+        assertEquals(0, scheduled)
+    }
+
+    @Test
+    fun `given always-on build, when scheduling failed after the write and all are on now, then schedule on the next call`() =
+        runTest {
+            val setAll = setAllUseCase
+            coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Success
+            var calls = 0
+            var scheduled = 0
+            val useCase = AlignPersistentWebSocketWithDefaultUseCase(
+                coreLogic,
+                maxAttempts = 1,
+                onAligned = { if (++calls == 1) error("no work manager") else scheduled++ },
+            ) { true }
+
+            useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+            // the own write emitted "on" and cancelled the run before its retry; the next call sees all accounts on
+            useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, true)))
+            useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, true)))
+
+            assertEquals(1, scheduled)
+            coVerify(exactly = 2) { setAll(true) }
+        }
 }

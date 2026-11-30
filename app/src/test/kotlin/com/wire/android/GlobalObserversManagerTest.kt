@@ -77,6 +77,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(CoroutineTestExtension::class)
@@ -112,6 +113,21 @@ class GlobalObserversManagerTest {
         val (arrangement, manager) = Arrangement()
             .withValidAccounts(listOf(TestUser.SELF_USER to null))
             .withPersistentWebSocketConnectionStatuses(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
+            .withWebsocketAlwaysOn()
+            .withSetAllPersistentWebSocket()
+            .arrange()
+
+        manager.observe()
+
+        val setAll = arrangement.setAllPersistentWebSocketEnabled
+        coVerify(exactly = 1) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when reading the statuses fails once, then read again and turn the stored value on`() {
+        val (arrangement, manager) = Arrangement()
+            .withValidAccounts(listOf(TestUser.SELF_USER to null))
+            .withPersistentWebSocketStatusReadFailingOnce(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
             .withWebsocketAlwaysOn()
             .withSetAllPersistentWebSocket()
             .arrange()
@@ -602,7 +618,12 @@ class GlobalObserversManagerTest {
                     wipeOnDeviceRemoval = wipeOnDeviceRemoval,
                     wipeOnCookieInvalid = wipeOnCookieInvalid,
                 ),
-                alignPersistentWebSocketWithDefault = AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { websocketAlwaysOn },
+                alignPersistentWebSocketWithDefault = AlignPersistentWebSocketWithDefaultUseCase(
+                    coreLogic,
+                    retryDelays = emptyList(),
+                    laterRetryDelay = Duration.ZERO,
+                    maxAttempts = 3, // no endless immediate retries in tests where the setter is not stubbed
+                ) { websocketAlwaysOn },
             )
         }
 
@@ -637,6 +658,13 @@ class GlobalObserversManagerTest {
 
         fun withValidAccountsFlow(flow: MutableStateFlow<List<Pair<SelfUser, Team?>>>): Arrangement = apply {
             coEvery { coreLogic.getGlobalScope().observeValidAccounts() } returns flow
+        }
+
+        fun withPersistentWebSocketStatusReadFailingOnce(list: List<PersistentWebSocketStatus>): Arrangement = apply {
+            coEvery { coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus() } returnsMany listOf(
+                ObservePersistentWebSocketConnectionStatusUseCase.Result.Failure.StorageFailure,
+                ObservePersistentWebSocketConnectionStatusUseCase.Result.Success(flowOf(list)),
+            )
         }
 
         fun withPersistentWebSocketConnectionStatuses(list: List<PersistentWebSocketStatus>): Arrangement = apply {

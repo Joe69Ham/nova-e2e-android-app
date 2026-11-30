@@ -111,12 +111,25 @@ class GlobalObserversManager @Inject constructor(
     }
 
     private suspend fun alignPersistentWebSocketWithBuildDefault() {
-        val statusFlow = persistentWebSocketStatusesWithRetry()
-        coreLogic.getGlobalScope().observeValidAccounts()
-            .map { accounts -> accounts.map { it.first.id } }
-            .combine(statusFlow) { ids, statuses -> ids to statuses }
-            .distinctUntilChanged()
-            .collectLatest { (ids, statuses) -> alignPersistentWebSocketWithDefault(ids, statuses) }
+        var retry = 0
+        while (true) {
+            try {
+                val statusFlow = persistentWebSocketStatusesWithRetry()
+                coreLogic.getGlobalScope().observeValidAccounts()
+                    .map { accounts -> accounts.map { it.first.id } }
+                    .combine(statusFlow) { ids, statuses -> ids to statuses }
+                    .distinctUntilChanged()
+                    .collectLatest { (ids, statuses) -> alignPersistentWebSocketWithDefault(ids, statuses) }
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // an error while collecting must not end the alignment for the rest of the process: subscribe again
+                val wait = alignPersistentWebSocketWithDefault.retryDelay(retry++)
+                appLogger.w("GlobalObserversManager: observing persistent web socket statuses failed, observing again in $wait", e)
+                delay(wait)
+            }
+        }
     }
 
     /** Reads the stored persistent web socket statuses; a failure or exception is retried like the alignment itself. */

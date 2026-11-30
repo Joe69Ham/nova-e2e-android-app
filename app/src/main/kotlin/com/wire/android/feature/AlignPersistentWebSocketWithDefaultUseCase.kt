@@ -36,6 +36,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -60,6 +61,7 @@ class AlignPersistentWebSocketWithDefaultUseCase(
     private val retryDelays: List<Duration> = DEFAULT_RETRY_DELAYS,
     private val laterRetryDelay: Duration = LATER_RETRY_DELAY,
     private val maxAttempts: Int = Int.MAX_VALUE,
+    private val attemptTimeout: Duration = ATTEMPT_TIMEOUT,
     private val onAligned: () -> Unit = {},
     private val isAlwaysOn: () -> Boolean,
 ) {
@@ -76,10 +78,15 @@ class AlignPersistentWebSocketWithDefaultUseCase(
         isAlwaysOn = { isWebsocketEnabledByDefault(context) },
     )
 
+    @Volatile
+    private var checkSchedulingPending = false
+
     suspend operator fun invoke(validUserIds: List<UserId>, statuses: List<PersistentWebSocketStatus>) {
         if (validUserIds.isEmpty()) return
         val anyValidAccountOff = statuses.any { it.userId in validUserIds && !it.isPersistentWebSocketEnabled }
-        if (!anyValidAccountOff || !isAlwaysOn()) return
+        // also when all are on already but the check was not scheduled after the last write (the own status emission can
+        // cancel the run before its retry; turning on again is idempotent)
+        if ((!anyValidAccountOff && !checkSchedulingPending) || !isAlwaysOn()) return
         var attempt = 0
         while (!tryAlign(attempt)) {
             attempt++
@@ -97,18 +104,23 @@ class AlignPersistentWebSocketWithDefaultUseCase(
      */
     private suspend fun tryAlign(attempt: Int): Boolean = try {
         withContext(NonCancellable) {
-            // only ever writes true; same global writer as the MDM path in WireActivityViewModel; idempotent
-            when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
-                is SetAllPersistentWebSocketEnabledResult.Success -> {
-                    onAligned()
-                    appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
-                    true
+            // bounded, so a stuck write cannot hold the non-cancellable part (logout, process end); a timeout is retried
+            withTimeoutOrNull(attemptTimeout) {
+                // only ever writes true; same global writer as the MDM path in WireActivityViewModel; idempotent
+                when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
+                    is SetAllPersistentWebSocketEnabledResult.Success -> {
+                        checkSchedulingPending = true
+                        onAligned()
+                        checkSchedulingPending = false
+                        appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
+                        true
+                    }
+                    is SetAllPersistentWebSocketEnabledResult.Failure -> {
+                        logFailure(attempt, "could not turn on the stored persistent connection value: ${result.failure}")
+                        false
+                    }
                 }
-                is SetAllPersistentWebSocketEnabledResult.Failure -> {
-                    logFailure(attempt, "could not turn on the stored persistent connection value: ${result.failure}")
-                    false
-                }
-            }
+            } ?: false.also { logFailure(attempt, "turning on the stored persistent connection value timed out after $attemptTimeout") }
         }
     } catch (e: CancellationException) {
         throw e
@@ -126,5 +138,6 @@ class AlignPersistentWebSocketWithDefaultUseCase(
     companion object {
         val DEFAULT_RETRY_DELAYS: List<Duration> = listOf(5.seconds, 30.seconds, 2.minutes)
         val LATER_RETRY_DELAY: Duration = 10.minutes
+        val ATTEMPT_TIMEOUT: Duration = 60.seconds
     }
 }
