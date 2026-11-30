@@ -45,6 +45,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -116,12 +117,13 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     @Test
     fun givenTheBulkWriteFails_thenTheFailureIsReturned() = runTest {
         val fixture = Fixture(emptyList())
-        everySuspend { fixture.sessionRepository.setAllPersistentWebSocketEnabled(any()) } returns Either.Left(StorageFailure.DataNotFound)
+        everySuspend { fixture.sessionRepository.setPersistentWebSocketEnabled(any(), any()) } returns
+                Either.Left(StorageFailure.DataNotFound)
         assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
     }
 
     @Test
-    fun givenTheBuildDefault_whenAligned_thenEveryAccountIsOnWithoutAnMdmRecordOrUserOffAndKeepsTheAppMarkers() = runTest {
+    fun givenTheBuildDefault_whenAligned_thenEveryAccountIsOnWithoutAnMdmRecordAndKeepsTheUserOffAndTheAppMarkers() = runTest {
         val fixture = Fixture(listOf(UserId("a", "wire.test"), UserId("b", "wire.test")))
         fixture.repositories.forEach { repository ->
             repository.updateNativePushState<Unit> {
@@ -134,10 +136,49 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
         assertEquals(true, fixture.bulkEnabled)
         fixture.states().forEach {
             assertNull(it.webSocketMdm)
-            assertFalse(it.webSocketUserOff)
+            // Joe's rule: the user's "off" is never cleared by the app.
+            assertTrue(it.webSocketUserOff)
             assertTrue(it.webSocketAutoEnabled)
             assertNull(it.webSocketTarget)
+            assertFalse(it.webSocketTargetByBuildDefault)
         }
+    }
+
+    @Test
+    fun givenAnAccountIsAddedAfterTheAccountsWereRead_whenAligned_thenTheBulkWriteCoversOnlyTheCheckedAccounts() = runTest {
+        val a = UserId("a", "wire.test")
+        val b = UserId("b", "wire.test")
+        val added = UserId("added", "wire.test")
+        val fixture = Fixture(listOf(a, b))
+        var reads = 0
+        everySuspend { fixture.sessionRepository.allValidSessions() } calls {
+            reads++
+            // Every later read already sees the new account; the write must not pick it up.
+            Either.Right((if (reads == 1) listOf(a, b) else listOf(a, b, added)).map { AccountInfo.Valid(it) })
+        }
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, fixture.alignUseCase())
+
+        assertEquals(1, reads)
+        assertEquals(listOf(a, b), fixture.bulkUsers)
+        assertEquals(true, fixture.bulkEnabled)
+    }
+
+    @Test
+    fun givenAnAccountIsAddedAfterTheAccountsWereRead_whenMdmIsApplied_thenTheBulkWriteCoversOnlyTheRecordedAccounts() = runTest {
+        val a = UserId("a", "wire.test")
+        val added = UserId("added", "wire.test")
+        val fixture = Fixture(listOf(a))
+        var reads = 0
+        everySuspend { fixture.sessionRepository.allValidSessions() } calls {
+            reads++
+            Either.Right((if (reads == 1) listOf(a) else listOf(a, added)).map { AccountInfo.Valid(it) })
+        }
+
+        assertEquals(SetAllPersistentWebSocketEnabledResult.Success, fixture.useCase(false))
+
+        assertEquals(listOf(a), fixture.bulkUsers)
+        assertEquals(false, fixture.bulkEnabled)
     }
 
     @Test
@@ -199,8 +240,9 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
 
         assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(fixture.alignUseCase())
 
-        // Written by the account's PushTokenUpdater at its next start.
+        // Written by the account's PushTokenUpdater at its next start, while the build default still forces it.
         assertEquals(true, fixture.states().last().webSocketTarget)
+        assertTrue(fixture.states().last().webSocketTargetByBuildDefault)
         assertNull(fixture.states().first().webSocketTarget)
     }
 
@@ -214,11 +256,11 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     }
 
     @Test
-    fun givenReadingTheAccountsThrows_whenMdmIsApplied_thenAFailureIsReturnedInsteadOfTheException() = runTest {
+    fun givenReadingTheAccountsThrows_whenMdmIsApplied_thenTheExceptionIsThrownAsBefore() = runTest {
         val fixture = Fixture(listOf(UserId("a", "wire.test")))
         everySuspend { fixture.sessionRepository.allValidSessions() } throws IllegalStateException("broken")
 
-        assertIs<SetAllPersistentWebSocketEnabledResult.Failure>(fixture.useCase(true))
+        assertFailsWith<IllegalStateException> { fixture.useCase(true) }
         assertNull(fixture.bulkEnabled)
     }
 
@@ -228,6 +270,7 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
         val daos = users.map { FakeMetadataDAO() }
         val repositories = daos.map { PushTokenDataSource(it) }
         var bulkEnabled: Boolean? = null
+        var bulkUsers: List<UserId>? = null
         val accountWrites = mutableMapOf<UserId, Boolean>()
         var markersClearedBeforeBulk = false
         val useCase = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, sessions, Mutex())
@@ -235,8 +278,11 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
 
         init {
             everySuspend { sessionRepository.allValidSessions() } returns Either.Right(users.map { AccountInfo.Valid(it) })
-            everySuspend { sessionRepository.setAllPersistentWebSocketEnabled(any()) } calls { (enabled: Boolean) ->
+            everySuspend {
+                sessionRepository.setPersistentWebSocketEnabled(any(), any())
+            } calls { (userIds: List<UserId>, enabled: Boolean) ->
                 markersClearedBeforeBulk = states().none { it.webSocketAutoEnabled }
+                bulkUsers = userIds
                 bulkEnabled = enabled
                 Either.Right(Unit)
             }

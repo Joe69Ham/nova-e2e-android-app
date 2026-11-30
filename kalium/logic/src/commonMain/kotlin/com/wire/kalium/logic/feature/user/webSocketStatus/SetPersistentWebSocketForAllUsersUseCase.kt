@@ -33,7 +33,6 @@ import com.wire.kalium.logic.data.session.SessionRepository
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.AccountBusyException
 import com.wire.kalium.logic.feature.UserSessionScopeProvider
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -77,33 +76,19 @@ internal class SetPersistentWebSocketForAllUsersUseCaseImpl(
  * Must run inside [PersistentWebSocketStatusLock]. Records the setting ([record], which must set
  * [NativePushState.webSocketTarget] and bump [NativePushState.webSocketSettingRevision], or return `null` to skip the
  * account) in the native push state of every valid account, then writes the status [enabled] for the recorded accounts
- * and forgets the targets that were written. With every account recorded this is one bulk write; otherwise each
- * recorded account is written on its own, a skipped one is not written at all.
+ * and forgets the targets that were written. With every account recorded this is one bulk write of exactly the
+ * accounts read and recorded here (an account added in between is not written); otherwise each recorded account is
+ * written on its own, a skipped one is not written at all.
  *
  * Result: [Either.Right] if every account was either written or skipped. [Either.Left] if the accounts could not be read,
- * an account could not be recorded (storage failure, held by another process; it is not written), a status write
- * failed or an unexpected exception was thrown. A failure can be partial: other accounts may already be written, and a
- * recorded target whose status write failed stays and is written by the account's PushTokenUpdater at its next start.
- * A target that was written but could not be forgotten is only logged (the result stays a success): it is written
- * again, with the same value, at the next start. [origin] only names the setting in the logs.
+ * an account could not be recorded (storage failure, held by another process; it is not written) or a status write
+ * failed. A failure can be partial: other accounts may already be written, and a recorded target whose status write
+ * failed stays and is written by the account's PushTokenUpdater at its next start. A target that was written but could
+ * not be forgotten is only logged (the result stays a success): it is written again, with the same value, at the next
+ * start. Unexpected exceptions are not caught here (as for MDM before); the caller decides. [origin] only names the
+ * setting in the logs.
  */
-@Suppress("TooGenericExceptionCaught")
 internal suspend fun writeWebSocketSettingForAllAccounts(
-    sessionRepository: SessionRepository,
-    userSessionScopeProvider: UserSessionScopeProvider,
-    enabled: Boolean,
-    origin: String,
-    record: (NativePushState) -> NativePushState?,
-): Either<CoreFailure, Unit> = try {
-    writeForAllAccounts(sessionRepository, userSessionScopeProvider, enabled, origin, record)
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    kaliumLogger.e("$ALL_ACCOUNTS_TAG Failed to apply the $origin websocket setting: ${e::class.simpleName}")
-    Either.Left(StorageFailure.Generic(e))
-}
-
-private suspend fun writeForAllAccounts(
     sessionRepository: SessionRepository,
     userSessionScopeProvider: UserSessionScopeProvider,
     enabled: Boolean,
@@ -119,7 +104,7 @@ private suspend fun writeForAllAccounts(
     val notRecorded = outcomes.count { it.value == RecordOutcome.NotRecorded }
     val skipped = outcomes.count { it.value == RecordOutcome.Skipped }
     if (notRecorded == 0 && skipped == 0) {
-        return sessionRepository.setAllPersistentWebSocketEnabled(enabled).map {
+        return sessionRepository.setPersistentWebSocketEnabled(outcomes.keys.toList(), enabled).map {
             outcomes.values.forEach { (it as RecordOutcome.Recorded).forget(origin) }
         }
     }

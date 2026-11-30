@@ -1311,6 +1311,26 @@ class PushTokenUpdaterTest {
     }
 
     @Test
+    fun givenTheBuildDefaultAndAPendingFallback_whenTheRegistrationSucceeds_thenAProcessWithoutItStillRunsTheFallback() = runTest {
+        // Not registered yet: the start registers, the success is applied under the build default.
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true)
+        arrangement.setState { it.copy(webSocketFallbackPending = true) }
+        arrangement.start()
+
+        assertEquals(1, arrangement.registerCalls)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertTrue(arrangement.state().webSocketFallbackPending)
+        assertFalse(arrangement.state().pending)
+
+        arrangement.newProcess(webSocketForcedByBuildDefault = false)
+
+        assertEquals(1, arrangement.registerCalls)
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertFalse(arrangement.state().webSocketFallbackPending)
+    }
+
+    @Test
     fun givenTheBuildDefaultAndAPendingFallback_whenAppNotFound_thenTheFallbackIsKeptAndNothingIsTurnedOn() = runTest {
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withResults(APP_NOT_FOUND)
         arrangement.setState { it.copy(webSocketFallbackPending = true) }
@@ -1323,7 +1343,7 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenTheBuildDefault_whenAligned_thenTheWebSocketIsOnWithoutMdmTheUserOffIsClearedAndTheAppMarkersAreKept() = runTest {
+    fun givenTheBuildDefault_whenAligned_thenTheWebSocketIsOnWithoutMdmAndTheUserOffAndTheAppMarkersAreKept() = runTest {
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withRegistered()
         arrangement.setState { it.copy(webSocketAutoEnabled = true, webSocketFallbackPending = true, webSocketUserOff = true) }
 
@@ -1333,10 +1353,89 @@ class PushTokenUpdaterTest {
         assertEquals(1, arrangement.bulkWrites)
         val state = arrangement.state()
         assertNull(state.webSocketMdm)
-        assertFalse(state.webSocketUserOff)
+        // Joe's rule: the user's "off" stays stored, a later build without the build default respects it again.
+        assertTrue(state.webSocketUserOff)
         assertTrue(state.webSocketAutoEnabled)
         assertTrue(state.webSocketFallbackPending)
         assertNull(state.webSocketTarget)
+        assertFalse(state.webSocketTargetByBuildDefault)
+    }
+
+    @Test
+    fun givenTheUserTurnedItOff_whenAlignedAndABuildWithoutTheDefaultGetsAppNotFound_thenTheAppDoesNotTurnItOnByItself() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.userToggle(false)
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault())
+        assertTrue(arrangement.state().webSocketUserOff)
+
+        // A build without the build default; the status is off again (e.g. restored), then the bridge rejects.
+        arrangement.webSocketOn = false
+        arrangement.newProcess(webSocketForcedByBuildDefault = false)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+
+        assertEquals(2, arrangement.registerCalls)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(false), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertTrue(state.webSocketUserOff)
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+    }
+
+    @Test
+    fun givenAnUnwrittenBuildDefaultTarget_whenABuildWithoutTheDefaultStarts_thenItIsDroppedWithoutAStatusChange() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withRegistered()
+        arrangement.bulkWriteFails = true
+        assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(arrangement.alignWithBuildDefault())
+        assertEquals(true, arrangement.state().webSocketTarget)
+        assertTrue(arrangement.state().webSocketTargetByBuildDefault)
+
+        arrangement.newProcess(webSocketForcedByBuildDefault = false)
+
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertNull(state.webSocketTarget)
+        assertFalse(state.webSocketTargetByBuildDefault)
+        assertFalse(state.webSocketAutoEnabled)
+    }
+
+    @Test
+    fun givenAnUnwrittenUserTarget_whenABuildWithoutTheDefaultStarts_thenItIsStillWritten() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
+        arrangement.statusWriteFails = true
+        arrangement.userToggle(true)
+        arrangement.statusWriteFails = false
+        assertEquals(true, arrangement.state().webSocketTarget)
+        assertFalse(arrangement.state().webSocketTargetByBuildDefault)
+
+        arrangement.start()
+
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+        assertNull(arrangement.state().webSocketTarget)
+    }
+
+    @Test
+    fun givenAnOldMarkerNextToAnMdmValue_whenTheCleanupRunsUnderTheBuildDefault_thenTheMarkerAndTheCleanupAreKept() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withCleanupPending()
+        arrangement.setState { it.copy(webSocketMdm = true) }
+        arrangement.start()
+
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertTrue(state.webSocketAutoEnabled)
+        assertTrue(state.cleanupPending)
+
+        // Without the build default the cleanup handles it as before: MDM wins, the marker is dropped, nothing is off.
+        arrangement.newProcess(webSocketForcedByBuildDefault = false)
+
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+        assertFalse(arrangement.state().cleanupPending)
     }
 
     @Test
@@ -1397,6 +1496,7 @@ class PushTokenUpdaterTest {
         arrangement.bulkWriteFails = true
         assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(arrangement.alignWithBuildDefault())
         assertEquals(true, arrangement.state().webSocketTarget)
+        assertTrue(arrangement.state().webSocketTargetByBuildDefault)
 
         arrangement.start()
         assertTrue(arrangement.webSocketOn)
@@ -1687,7 +1787,7 @@ class PushTokenUpdaterTest {
                 }
             }
             everySuspend { sessionRepository.allValidSessions() } returns Either.Right(listOf(AccountInfo.Valid(userId)))
-            everySuspend { sessionRepository.setAllPersistentWebSocketEnabled(any()) } calls { (enabled: Boolean) ->
+            everySuspend { sessionRepository.setPersistentWebSocketEnabled(any(), any()) } calls { (_: List<UserId>, enabled: Boolean) ->
                 if (bulkWriteFails) return@calls Either.Left(StorageFailure.Generic(IllegalStateException("write failed")))
                 bulkWrites++
                 webSocketOn = enabled

@@ -96,8 +96,10 @@ import kotlin.random.Random
  * With [webSocketForcedByBuildDefault] (the build forces the persistent websocket on, the switch is fixed "on") the
  * fallback and the cleanup never change the websocket and no new marker or fallback is recorded;
  * AlignPersistentWebSocketWithBuildDefaultUseCase keeps it on. Markers and pending fallbacks of an earlier process are
- * kept and only ignored (a cleanup that would turn an automatic websocket off stays pending), so a later process
- * without the build default acts on them as before. The retry window works as without it.
+ * kept and only ignored (a cleanup that would turn an automatic websocket off stays pending, also next to an MDM value),
+ * so a later process without the build default acts on them as before. An unwritten setting of the build default
+ * ([NativePushState.webSocketTargetByBuildDefault]) is written only while the build default forces the websocket;
+ * without it, it is dropped without changing the status. The retry window works as without it.
  */
 @OptIn(DelicateKaliumApi::class)
 internal class PushTokenUpdater(
@@ -122,7 +124,9 @@ internal class PushTokenUpdater(
     suspend fun monitorTokenChanges() {
         withContext(NonCancellable) {
             // A user or MDM setting whose status write failed or was cut off comes first.
-            webSocketLock.withLock { finishWebSocketSetting(pushTokenRepository, sessionRepository, userId) }
+            webSocketLock.withLock {
+                finishWebSocketSetting(pushTokenRepository, sessionRepository, userId, webSocketForcedByBuildDefault)
+            }
             finishCleanup()
             retryPendingWebSocketFallback()
         }
@@ -314,7 +318,9 @@ internal class PushTokenUpdater(
                     retryGeneration = null,
                     backoffMs = null,
                     transientRetries = 0,
-                    webSocketFallbackPending = false,
+                    // Under the build default a pending fallback is only ignored, like the other markers: kept for a
+                    // later process without it.
+                    webSocketFallbackPending = webSocketForcedByBuildDefault && state.webSocketFallbackPending,
                     cleanupPending = true,
                 ),
                 Outcome.Registered
@@ -332,7 +338,7 @@ internal class PushTokenUpdater(
     private suspend fun applyAppNotFound(clientId: ClientId, step: Step.Register): Outcome = webSocketLock.withLock {
         markUnmarkedForce()
         // A user or MDM setting whose status write failed is written first, also when no fallback follows (user "off").
-        finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)
+        finishWebSocketSetting(pushTokenRepository, sessionRepository, userId, webSocketForcedByBuildDefault)
         var backoff = INITIAL_APP_NOT_FOUND_BACKOFF
         val outcome = pushTokenRepository.updateNativePushState<Outcome> { state ->
             when (currency(clientId.value, step.token.generation)) {
@@ -466,7 +472,7 @@ internal class PushTokenUpdater(
         if (!state.hasActionableFallback) return true
         // Read before the target below is written and forgotten: a target "off" is the user's choice as well.
         val blocked = state.blocksAutomaticWebSocket
-        if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)) return false
+        if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId, webSocketForcedByBuildDefault)) return false
         if (blocked) {
             // MDM set the websocket or the user turned it off: the app never changes it, not even to keep a channel.
             return pushTokenRepository.updateNativePushState<Unit> { current ->
@@ -535,7 +541,7 @@ internal class PushTokenUpdater(
         webSocketLock.withLock {
             markUnmarkedForce()
             // A user or MDM setting is written first; the cleanup waits for it.
-            if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)) return@withLock
+            if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId, webSocketForcedByBuildDefault)) return@withLock
             // The token cannot change while the websocket goes off for the registered one.
             tokenSaveLock.withLock { pushTokenRepository.updateNativePushState<Unit> { state -> cleanupTransition(state) } }
                 .onFailure { kaliumLogger.e("$TAG Failed to finish the native push cleanup, retrying on the next start: $it") }
@@ -547,9 +553,10 @@ internal class PushTokenUpdater(
         val currencyBefore = currency(state.registeredClientId, state.registeredGeneration)
         if (currencyBefore != Currency.CURRENT) return cleanupForChangedIdentity(state, currencyBefore)
         // The build default forces the websocket: an automatic one is not turned off now, but its marker and this
-        // cleanup are kept for a later process without the build default.
-        val deferred = webSocketForcedByBuildDefault && state.webSocketAutoEnabled && state.webSocketMdm == null
-        // MDM set the websocket: never turned off by the app (the marker is dropped).
+        // cleanup are kept as they are for a later process without the build default (also next to an MDM value, which
+        // that process handles as before).
+        val deferred = webSocketForcedByBuildDefault && state.webSocketAutoEnabled
+        // MDM set the websocket: never turned off by the app (without the build default the marker is dropped).
         var autoEnabled = state.webSocketAutoEnabled && state.webSocketMdm == null && !webSocketForcedByBuildDefault
         var finished = true
         if (autoEnabled) {
