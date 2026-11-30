@@ -98,8 +98,9 @@ import kotlin.random.Random
  * AlignPersistentWebSocketWithBuildDefaultUseCase keeps it on. Markers and pending fallbacks of an earlier process are
  * kept and only ignored (a cleanup that would turn an automatic websocket off stays pending, also next to an MDM value),
  * so a later process without the build default acts on them as before. An unwritten setting of the build default
- * ([NativePushState.webSocketTargetByBuildDefault]) is written only while the build default forces the websocket;
- * without it, it is dropped without changing the status. The retry window works as without it.
+ * ([NativePushState.webSocketTargetByBuildDefault]) is written only while the build default forces the websocket or if
+ * the app forced it at runtime ([NativePushState.webSocketTargetForcedAtRuntime]); otherwise it is dropped without
+ * changing the status. The retry window works as without it.
  */
 @OptIn(DelicateKaliumApi::class)
 internal class PushTokenUpdater(

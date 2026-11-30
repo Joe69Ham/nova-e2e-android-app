@@ -53,6 +53,7 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
     webSocketFallbackPending = false,
     webSocketTarget = enabled,
     webSocketTargetByBuildDefault = false,
+    webSocketTargetForcedAtRuntime = false,
     // A user choice replaces an earlier MDM value (the app only offers it while MDM does not enforce anything).
     webSocketMdm = if (byMdm) enabled else null,
     // The user's own choice holds until the user changes it again; MDM does not decide it for them.
@@ -72,14 +73,17 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
  * a user or MDM setting is still unwritten ([NativePushState.webSocketTarget] not of the build default): the account is
  * skipped and that setting stays as it is, so its PushTokenUpdater still writes it at the next start (also in a build
  * without the build default). Replacing it would lose e.g. a user "off" whose status write failed.
+ * @param forcedAtRuntime the app forced the alignment at runtime while the fixed build default does not force the
+ * websocket ([NativePushState.webSocketTargetForcedAtRuntime])
  */
-internal fun NativePushState.withBuildDefaultWebSocket(): NativePushState? =
+internal fun NativePushState.withBuildDefaultWebSocket(forcedAtRuntime: Boolean): NativePushState? =
     if (webSocketMdm != null || (webSocketTarget != null && !webSocketTargetByBuildDefault)) {
         null
     } else {
         copy(
             webSocketTarget = true,
             webSocketTargetByBuildDefault = true,
+            webSocketTargetForcedAtRuntime = forcedAtRuntime,
             webSocketSettingRevision = webSocketSettingRevision + 1,
         )
     }
@@ -99,15 +103,20 @@ internal val NativePushState.hasWebSocketClaim: Boolean
 internal suspend fun PushTokenRepository.forgetWebSocketTarget(revision: Long): Either<StorageFailure, Unit> =
     updateNativePushState { state ->
         val written = state.webSocketTarget != null && state.webSocketSettingRevision == revision
-        val forgotten = state.copy(webSocketTarget = null, webSocketTargetByBuildDefault = false)
+        val forgotten = state.copy(
+            webSocketTarget = null,
+            webSocketTargetByBuildDefault = false,
+            webSocketTargetForcedAtRuntime = false,
+        )
         NativePushStateTransition(if (written) forgotten else null, Unit)
     }
 
 /**
  * Must run inside [PersistentWebSocketStatusLock]. Writes a user or MDM target that was recorded but maybe not written
  * (failed write, process death), then forgets it. A target of the build default
- * ([NativePushState.webSocketTargetByBuildDefault]) is written only while [forcedByBuildDefault] is set; otherwise (a
- * build without it started meanwhile) it is dropped without changing the status.
+ * ([NativePushState.webSocketTargetByBuildDefault]) is written only while [forcedByBuildDefault] (the fixed build value)
+ * is set or if the app forced it at runtime ([NativePushState.webSocketTargetForcedAtRuntime], e.g. no Google services);
+ * otherwise (a build without the fixed build default started meanwhile) it is dropped without changing the status.
  * @return `true` if no target is left, so the app may act on the websocket
  */
 internal suspend fun finishWebSocketSetting(
@@ -121,7 +130,7 @@ internal suspend fun finishWebSocketSetting(
         return false
     }
     val target = state.webSocketTarget ?: return true
-    if (state.webSocketTargetByBuildDefault && !forcedByBuildDefault) {
+    if (state.webSocketTargetByBuildDefault && !forcedByBuildDefault && !state.webSocketTargetForcedAtRuntime) {
         kaliumLogger.i("The build default no longer forces the websocket, dropping its unwritten setting")
         return pushTokenRepository.forgetWebSocketTarget(state.webSocketSettingRevision)
             .onFailure { kaliumLogger.e("Failed to drop the unwritten websocket setting of the build default: $it") }

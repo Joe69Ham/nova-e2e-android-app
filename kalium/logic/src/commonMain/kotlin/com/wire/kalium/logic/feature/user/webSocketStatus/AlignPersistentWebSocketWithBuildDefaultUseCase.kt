@@ -35,10 +35,17 @@ import kotlinx.coroutines.sync.withLock
  * [SetPersistentWebSocketForAllUsersUseCase] (MDM) it records neither an MDM setting nor a user choice: a user "off"
  * and the markers of the native push fallback stay stored (ignored under the build default), so a later build without
  * the build default respects them again and never turns the websocket on for a user who turned it off. Its unwritten
- * target is marked as the build default's and dropped by such a build. Without the build default it does nothing.
+ * target is marked as the build default's and dropped by such a build, unless the app forced it at runtime while the
+ * fixed build value was not set (then it is written at the next start in any build). Not forced, it does nothing.
  */
 public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
-    public suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult
+    /**
+     * @param forced the app's runtime value whether the websocket is on by default (e.g. the build value or no Google
+     * services on the device). Only this decides whether the accounts are aligned, also if the fixed build value
+     * (KaliumConfigs.persistentWebSocketForcedByBuildDefault) is not set; `false` returns
+     * [AlignPersistentWebSocketWithBuildDefaultResult.NotForced].
+     */
+    public suspend operator fun invoke(forced: Boolean): AlignPersistentWebSocketWithBuildDefaultResult
 }
 
 /**
@@ -46,7 +53,7 @@ public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
  *   touched) is on now, or was skipped: MDM set its websocket ("on" or "off": MDM wins), or a user or MDM setting of it
  *   is still unwritten (kept, its PushTokenUpdater writes it at the account's next start). A written target that could
  *   not be forgotten is written again (same value) at the account's next start.
- * - [NotForced]: the build default does not force the websocket; nothing was read or changed.
+ * - [NotForced]: called with `forced = false`; nothing was read or changed.
  * - [Failure]: not every account could be turned on. This can be a partial result: other accounts may already be on.
  *   An account that could not be recorded (storage failure, held by another process) is unchanged; one whose status
  *   write failed keeps "on" as its target and is turned on by its PushTokenUpdater at its next start (only if the build
@@ -71,19 +78,20 @@ internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
     private val forcedByBuildDefault: Boolean,
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : AlignPersistentWebSocketWithBuildDefaultUseCase {
-    override suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult {
-        if (!forcedByBuildDefault) {
-            kaliumLogger.i("$TAG The build default does not force the persistent websocket, nothing to align")
+    override suspend operator fun invoke(forced: Boolean): AlignPersistentWebSocketWithBuildDefaultResult {
+        if (!forced) {
+            kaliumLogger.i("$TAG The persistent websocket is not forced by default, nothing to align")
             return AlignPersistentWebSocketWithBuildDefaultResult.NotForced
         }
-        return alignAllAccounts().fold(
+        // Forced only at runtime: its unwritten target must survive a process without the fixed build value.
+        return alignAllAccounts(forcedAtRuntime = !forcedByBuildDefault).fold(
             { AlignPersistentWebSocketWithBuildDefaultResult.Failure(it) },
             { AlignPersistentWebSocketWithBuildDefaultResult.Success }
         )
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun alignAllAccounts(): Either<CoreFailure, Unit> = try {
+    private suspend fun alignAllAccounts(forcedAtRuntime: Boolean): Either<CoreFailure, Unit> = try {
         webSocketLock.withLock {
             writeWebSocketSettingForAllAccounts(
                 sessionRepository,
@@ -91,7 +99,7 @@ internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
                 enabled = true,
                 origin = "build default",
                 bulkWriteOnlyRecordedAccounts = true,
-            ) { it.withBuildDefaultWebSocket() }
+            ) { it.withBuildDefaultWebSocket(forcedAtRuntime) }
         }
     } catch (e: CancellationException) {
         throw e

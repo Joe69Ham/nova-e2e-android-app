@@ -89,6 +89,13 @@ internal data class NativePushState(
      * it drops the target without changing the status.
      */
     @SerialName("webSocketTargetByBuildDefault") val webSocketTargetByBuildDefault: Boolean = false,
+    /**
+     * Only together with [webSocketTargetByBuildDefault]: the alignment was forced by the app at runtime (e.g. no Google
+     * services on the device) while the fixed build default did not force the websocket. Such a target is also written
+     * by a process without the fixed build default. Default `false`: a target stored before this field existed keeps
+     * its meaning (recorded under the fixed build default). Cleared together with [webSocketTargetByBuildDefault].
+     */
+    @SerialName("webSocketTargetForcedAtRuntime") val webSocketTargetForcedAtRuntime: Boolean = false,
     /** Status MDM set for this account. The app never changes the websocket on its own while it is set. */
     @SerialName("webSocketMdm") val webSocketMdm: Boolean? = null,
     /**

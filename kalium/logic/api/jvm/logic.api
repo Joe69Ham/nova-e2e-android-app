@@ -8231,7 +8231,7 @@ public final class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersi
 }
 
 public abstract interface class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultUseCase {
-	public abstract fun invoke (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun invoke (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/wire/kalium/logic/feature/user/webSocketStatus/GetPersistentWebSocketStatus {

@@ -1419,6 +1419,42 @@ class PushTokenUpdaterTest {
     }
 
     @Test
+    fun givenAnUnwrittenTargetForcedOnlyAtRuntime_whenABuildWithoutTheDefaultStarts_thenItIsStillWritten() = runTest {
+        // E.g. a Play build without WEBSOCKET_ENABLED_BY_DEFAULT on a device without Google services.
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
+        arrangement.bulkWriteFails = true
+        assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(arrangement.alignWithBuildDefault(forced = true))
+        assertEquals(true, arrangement.state().webSocketTarget)
+        assertTrue(arrangement.state().webSocketTargetByBuildDefault)
+        assertTrue(arrangement.state().webSocketTargetForcedAtRuntime)
+
+        arrangement.newProcess(webSocketForcedByBuildDefault = false)
+
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true), arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertNull(state.webSocketTarget)
+        assertFalse(state.webSocketTargetByBuildDefault)
+        assertFalse(state.webSocketTargetForcedAtRuntime)
+        assertNull(state.webSocketMdm)
+        assertFalse(state.webSocketAutoEnabled)
+    }
+
+    @Test
+    fun givenOnlyTheAppForcesTheWebSocketAtRuntime_whenAligned_thenTheWebSocketIsOnAndTheUserOffIsKept() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
+        arrangement.setState { it.copy(webSocketUserOff = true) }
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault(forced = true))
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.NotForced, arrangement.alignWithBuildDefault(forced = false))
+
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(1, arrangement.bulkWrites)
+        assertTrue(arrangement.state().webSocketUserOff)
+        assertNull(arrangement.state().webSocketTarget)
+    }
+
+    @Test
     fun givenAnUnwrittenBuildDefaultTarget_whenABuildWithoutTheDefaultStarts_thenItIsDroppedWithoutAStatusChange() = runTest {
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withRegistered()
         arrangement.bulkWriteFails = true
@@ -1496,7 +1532,7 @@ class PushTokenUpdaterTest {
         val before = arrangement.state()
         val writes = arrangement.webSocketWrites.toList()
 
-        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.NotForced, arrangement.alignWithBuildDefault())
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.NotForced, arrangement.alignWithBuildDefault(forced = false))
 
         assertFalse(arrangement.webSocketOn)
         assertEquals(0, arrangement.bulkWrites)
@@ -1908,7 +1944,8 @@ class PushTokenUpdaterTest {
 
         suspend fun mdm(enabled: Boolean) = mdmUseCase(enabled)
 
-        suspend fun alignWithBuildDefault() = alignUseCase()
+        /** [forced]: the app's runtime value; the fixed build value is the arrangement's webSocketForcedByBuildDefault. */
+        suspend fun alignWithBuildDefault(forced: Boolean = true) = alignUseCase(forced)
 
         fun start() {
             job = testScope.backgroundScope.launch { updater.monitorTokenChanges() }
