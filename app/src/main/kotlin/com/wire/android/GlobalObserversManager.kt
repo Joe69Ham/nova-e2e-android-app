@@ -32,6 +32,7 @@ import com.wire.android.util.CurrentScreenManager
 import com.wire.android.util.deleteFileProviderSharedCacheDirectory
 import com.wire.android.util.deleteUserDownloads
 import com.wire.android.util.dispatchers.DispatcherProvider
+import com.wire.kalium.logic.data.auth.PersistentWebSocketStatus
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.logout.LogoutReason
 import com.wire.kalium.logic.data.user.UserId
@@ -46,6 +47,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -109,22 +111,33 @@ class GlobalObserversManager @Inject constructor(
     }
 
     private suspend fun alignPersistentWebSocketWithBuildDefault() {
-        var result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
-        for (wait in alignPersistentWebSocketWithDefault.retryDelays) {
-            if (result is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) break
-            appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, retrying the alignment in $wait")
-            delay(wait)
-            result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
-        }
-        if (result !is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) {
-            appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, no alignment with the build default")
-            return
-        }
+        val statusFlow = persistentWebSocketStatusesWithRetry()
         coreLogic.getGlobalScope().observeValidAccounts()
             .map { accounts -> accounts.map { it.first.id } }
-            .combine(result.persistentWebSocketStatusListFlow) { ids, statuses -> ids to statuses }
+            .combine(statusFlow) { ids, statuses -> ids to statuses }
             .distinctUntilChanged()
             .collectLatest { (ids, statuses) -> alignPersistentWebSocketWithDefault(ids, statuses) }
+    }
+
+    /** Reads the stored persistent web socket statuses; a failure or exception is retried like the alignment itself. */
+    private suspend fun persistentWebSocketStatusesWithRetry(): Flow<List<PersistentWebSocketStatus>> {
+        var retry = 0
+        while (true) {
+            val result = try {
+                coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                appLogger.w("GlobalObserversManager: reading persistent web socket statuses threw", e)
+                null
+            }
+            if (result is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) {
+                return result.persistentWebSocketStatusListFlow
+            }
+            val wait = alignPersistentWebSocketWithDefault.retryDelay(retry++)
+            appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, retrying the alignment in $wait")
+            delay(wait)
+        }
     }
 
     private suspend fun setUpNotifications() {

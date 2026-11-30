@@ -33,7 +33,9 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -44,16 +46,20 @@ import kotlin.time.Duration.Companion.seconds
  * an older build) would then show "ON" but never get the connection, and without push they would receive nothing in the
  * background. This turns the stored value on, so the screen and the real behaviour match. It never turns anything off.
  * Called with every change of the valid accounts or of the stored values (GlobalObserversManager). A failed attempt (storage
- * failure, account busy, exception) is retried after [retryDelays] while nothing changes; a change cancels the retries and
- * starts a new alignment with the new values (collectLatest). After the last retry it waits for the next change or app start.
+ * failure, account busy, exception, failed scheduling) is retried after [retryDelays] and then every [laterRetryDelay] while
+ * nothing changes and the process lives; a change cancels the retries and starts a new alignment with the new values
+ * (collectLatest).
  * The PersistentWebSocketService is not started from here (a background start is restricted on Android 12+): WireActivityViewModel
  * starts it as soon as an account is on, and after a successful alignment the PersistentWebsocketCheckWorker is scheduled, which
- * starts it also when no activity runs.
+ * starts it also when no activity runs. Whether that worker may start a foreground service from the background (Android 12+)
+ * is unchanged Wire upstream behaviour (PersistentWebsocketCheckWorker, StartPersistentWebsocketIfNecessaryUseCase).
  */
 @SingleIn(AppScope::class)
 class AlignPersistentWebSocketWithDefaultUseCase(
     @KaliumCoreLogic private val coreLogic: CoreLogic,
-    val retryDelays: List<Duration> = DEFAULT_RETRY_DELAYS,
+    private val retryDelays: List<Duration> = DEFAULT_RETRY_DELAYS,
+    private val laterRetryDelay: Duration = LATER_RETRY_DELAY,
+    private val maxAttempts: Int = Int.MAX_VALUE,
     private val onAligned: () -> Unit = {},
     private val isAlwaysOn: () -> Boolean,
 ) {
@@ -74,40 +80,51 @@ class AlignPersistentWebSocketWithDefaultUseCase(
         if (validUserIds.isEmpty()) return
         val anyValidAccountOff = statuses.any { it.userId in validUserIds && !it.isPersistentWebSocketEnabled }
         if (!anyValidAccountOff || !isAlwaysOn()) return
-        if (tryAlign()) return
-        for (wait in retryDelays) {
-            delay(wait)
-            if (tryAlign()) return
+        var attempt = 0
+        while (!tryAlign(attempt)) {
+            attempt++
+            if (attempt >= maxAttempts) return
+            delay(retryDelay(attempt - 1))
         }
-        appLogger.e("Nova: gave up turning on the stored persistent connection value until the next change or app start")
     }
 
-    /** @return `true` if the stored values were turned on */
-    private suspend fun tryAlign(): Boolean = try {
-        // only ever writes true; same global writer as the MDM path in WireActivityViewModel
-        when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
-            is SetAllPersistentWebSocketEnabledResult.Success -> {
-                appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
-                try {
+    /** Wait before retry number [retry] (0-based): the short [retryDelays] first, then [laterRetryDelay] for as long as needed. */
+    fun retryDelay(retry: Int): Duration = retryDelays.getOrElse(retry) { laterRetryDelay }
+
+    /**
+     * @return `true` if the stored values were turned on and the connection check was scheduled. Runs non-cancellable: the
+     * status this writes is observed by the caller (collectLatest), whose emission must not cancel the scheduling after the write.
+     */
+    private suspend fun tryAlign(attempt: Int): Boolean = try {
+        withContext(NonCancellable) {
+            // only ever writes true; same global writer as the MDM path in WireActivityViewModel; idempotent
+            when (val result = coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled(true)) {
+                is SetAllPersistentWebSocketEnabledResult.Success -> {
                     onAligned()
-                } catch (e: Exception) {
-                    appLogger.e("Nova: could not schedule the persistent connection check", e)
+                    appLogger.i("Nova: persistent connection is always on in this build, stored value turned on")
+                    true
                 }
-                true
-            }
-            is SetAllPersistentWebSocketEnabledResult.Failure -> {
-                appLogger.e("Nova: could not turn on the stored persistent connection value: ${result.failure}")
-                false
+                is SetAllPersistentWebSocketEnabledResult.Failure -> {
+                    logFailure(attempt, "could not turn on the stored persistent connection value: ${result.failure}")
+                    false
+                }
             }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        appLogger.e("Nova: could not turn on the stored persistent connection value", e)
+        // also a failed scheduling of the connection check: retried, turning on again is idempotent
+        logFailure(attempt, "could not turn on the stored persistent connection value or schedule its check", e)
         false
+    }
+
+    private fun logFailure(attempt: Int, message: String, e: Exception? = null) {
+        // the first attempts are errors; the long-running retries afterwards only warn, so the log is not flooded
+        if (attempt < retryDelays.size) appLogger.e("Nova: $message", e) else appLogger.w("Nova: $message", e)
     }
 
     companion object {
         val DEFAULT_RETRY_DELAYS: List<Duration> = listOf(5.seconds, 30.seconds, 2.minutes)
+        val LATER_RETRY_DELAY: Duration = 10.minutes
     }
 }

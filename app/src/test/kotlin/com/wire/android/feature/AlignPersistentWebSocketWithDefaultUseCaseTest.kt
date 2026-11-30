@@ -26,9 +26,13 @@ import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSoc
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class AlignPersistentWebSocketWithDefaultUseCaseTest {
 
@@ -89,9 +93,9 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
         val setAll = setAllUseCase
         coEvery { setAll(true) } throws IllegalStateException("db")
 
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, maxAttempts = 4) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
-        // first attempt plus three retries, then it waits for the next change or app start
+        // bounded here; in the app it keeps retrying every 10 minutes while nothing changes
         coVerify(exactly = 4) { setAll(true) }
     }
 
@@ -100,7 +104,7 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
         val setAll = setAllUseCase
         coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound)
 
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, maxAttempts = 4) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
         coVerify(exactly = 4) { setAll(true) }
     }
@@ -148,7 +152,7 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
         coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound)
         var scheduled = 0
 
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { scheduled++ }) { true }(
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, maxAttempts = 4, onAligned = { scheduled++ }) { true }(
             listOf(userA),
             listOf(PersistentWebSocketStatus(userA, false))
         )
@@ -157,15 +161,44 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
     }
 
     @Test
-    fun `given always-on build, when scheduling the check throws, then the alignment still counts as done`() = runTest {
+    fun `given always-on build, when scheduling the check throws, then the alignment is retried until it is scheduled`() = runTest {
         val setAll = setAllUseCase
         coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Success
+        var calls = 0
 
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { error("no work manager") }) { true }(
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { if (++calls < 3) error("no work manager") }) { true }(
             listOf(userA),
             listOf(PersistentWebSocketStatus(userA, false))
         )
 
-        coVerify(exactly = 1) { setAll(true) }
+        assertEquals(3, calls)
+        coVerify(exactly = 3) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when the own write cancels the caller (collectLatest), then the check is still scheduled once`() =
+        runTest {
+            val setAll = setAllUseCase
+            var scheduled = 0
+            lateinit var job: Job
+            // the status written by setAll is observed by the caller; its emission cancels the running alignment
+            coEvery { setAll(true) } coAnswers {
+                job.cancel()
+                SetAllPersistentWebSocketEnabledResult.Success
+            }
+            val useCase = AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { scheduled++ }) { true }
+
+            job = launch { useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, false))) }
+            job.join()
+
+            assertEquals(1, scheduled)
+            coVerify(exactly = 1) { setAll(true) }
+        }
+
+    @Test
+    fun `retry delays are the short ones first, then every ten minutes`() {
+        val useCase = AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }
+
+        assertEquals(listOf(5.seconds, 30.seconds, 2.minutes, 10.minutes, 10.minutes), (0..4).map { useCase.retryDelay(it) })
     }
 }
