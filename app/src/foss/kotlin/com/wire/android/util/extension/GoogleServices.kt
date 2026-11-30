@@ -22,6 +22,9 @@ package com.wire.android.util.extension
 
 import android.content.Context
 
+/** This build has no Google services at all; fixed per build, unlike the runtime check. */
+const val GOOGLE_SERVICES_IN_BUILD: Boolean = false
+
 fun Context.isGoogleServicesAvailable(): Boolean {
     val returnValue: Boolean = false
     return returnValue

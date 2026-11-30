@@ -8216,6 +8216,13 @@ public final class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersi
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult$NotForced : com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult {
+	public static final field INSTANCE Lcom/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult$NotForced;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult$Success : com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult {
 	public static final field INSTANCE Lcom/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultResult$Success;
 	public fun equals (Ljava/lang/Object;)Z
@@ -8224,7 +8231,7 @@ public final class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersi
 }
 
 public abstract interface class com/wire/kalium/logic/feature/user/webSocketStatus/AlignPersistentWebSocketWithBuildDefaultUseCase {
-	public abstract fun invoke (Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun invoke (ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/wire/kalium/logic/feature/user/webSocketStatus/GetPersistentWebSocketStatus {

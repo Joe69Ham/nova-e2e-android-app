@@ -25,6 +25,12 @@ import android.content.Context
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 
+/**
+ * This build contains Google services; fixed per build, unlike the runtime check whether the device offers them
+ * ([isGoogleServicesAvailable]).
+ */
+const val GOOGLE_SERVICES_IN_BUILD: Boolean = true
+
 fun Context.isGoogleServicesAvailable(): Boolean {
     val status = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this)
     return status == ConnectionResult.SUCCESS

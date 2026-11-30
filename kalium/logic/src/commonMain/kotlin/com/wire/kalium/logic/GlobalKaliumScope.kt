@@ -136,9 +136,16 @@ public class GlobalKaliumScope internal constructor(
     public val setAllPersistentWebSocketEnabled: SetPersistentWebSocketForAllUsersUseCase
         get() = SetPersistentWebSocketForAllUsersUseCaseImpl(sessionRepository, userSessionScopeProvider.value)
 
-    /** For builds whose default forces the persistent websocket on; not an MDM setting. */
+    /**
+     * Turns the persistent websocket on for the accounts while the app forces it by default (called with the app's
+     * runtime value); not an MDM setting. The fixed build value only decides how an unwritten target is resumed.
+     */
     public val alignPersistentWebSocketWithBuildDefault: AlignPersistentWebSocketWithBuildDefaultUseCase
-        get() = AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(sessionRepository, userSessionScopeProvider.value)
+        get() = AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
+            sessionRepository,
+            userSessionScopeProvider.value,
+            kaliumConfigs.persistentWebSocketForcedByBuildDefault,
+        )
 
     private val notificationTokenRepository: NotificationTokenRepository
         get() = NotificationTokenDataSource(globalPreferences.tokenStorage)

@@ -20,6 +20,7 @@ package com.wire.kalium.logic.feature.user.webSocketStatus
 
 import com.wire.kalium.common.error.CoreFailure
 import com.wire.kalium.common.error.StorageFailure
+import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.fold
 import com.wire.kalium.common.logger.kaliumLogger
 import com.wire.kalium.logic.data.session.SessionRepository
@@ -29,48 +30,86 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * For builds whose default forces the persistent websocket on (the switch is fixed "on"): turns it on for every valid
- * account. Unlike [SetPersistentWebSocketForAllUsersUseCase] (MDM) it does not record an MDM setting; it forgets the
- * websocket the app turned on by itself after `app-not-found` and a user "off" (which the fixed switch cannot offer).
+ * For builds whose default forces the persistent websocket on (the switch is fixed "on",
+ * KaliumConfigs.persistentWebSocketForcedByBuildDefault): turns it on for every valid account MDM did not set. Unlike
+ * [SetPersistentWebSocketForAllUsersUseCase] (MDM) it records neither an MDM setting nor a user choice: a user "off"
+ * and the markers of the native push fallback stay stored (ignored under the build default), so a later build without
+ * the build default respects them again and never turns the websocket on for a user who turned it off. Forced only at
+ * runtime (the fixed build value not set), the automatic marker and a pending fallback of an aligned account are
+ * forgotten instead, so a pending cleanup cannot turn the aligned websocket off again. Its unwritten
+ * target is marked as the build default's and written at the next start only while the fixed build value is set;
+ * otherwise it is dropped, also if the app forced the alignment at runtime (the app aligns again at every start with its
+ * current runtime value and records a target that still applies again). Not forced, it does nothing.
  */
 public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
-    public suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult
+    /**
+     * @param forced the app's runtime value whether the websocket is on by default (e.g. the build value or no Google
+     * services on the device). Only this decides whether the accounts are aligned, also if the fixed build value
+     * (KaliumConfigs.persistentWebSocketForcedByBuildDefault) is not set; `false` returns
+     * [AlignPersistentWebSocketWithBuildDefaultResult.NotForced].
+     */
+    public suspend operator fun invoke(forced: Boolean): AlignPersistentWebSocketWithBuildDefaultResult
 }
 
+/**
+ * - [Success]: every account captured by this alignment (the valid accounts read at its start; one added later is not
+ *   touched) is on now, or was skipped: MDM set its websocket ("on" or "off": MDM wins), or a user or MDM setting of it
+ *   is still unwritten (kept, its PushTokenUpdater writes it at the account's next start), or it was logged out
+ *   meanwhile (the bulk status write only covers accounts that are still valid, `logout_reason IS NULL`). A written
+ *   target that could not be forgotten is written again (same value) at the account's next start.
+ * - [NotForced]: called with `forced = false`; nothing was read or changed.
+ * - [Failure]: not every account could be turned on. This can be a partial result: other accounts may already be on.
+ *   An account that could not be recorded (storage failure, held by another process) is unchanged; one whose status
+ *   write failed keeps "on" as its target and is turned on by its PushTokenUpdater at its next start only if the fixed
+ *   build default forces the websocket then; otherwise the target is dropped and the next alignment writes it again. An unexpected exception is returned as a failure too. Calling again later
+ *   is safe (idempotent).
+ */
 public sealed class AlignPersistentWebSocketWithBuildDefaultResult {
     public data object Success : AlignPersistentWebSocketWithBuildDefaultResult()
+    public data object NotForced : AlignPersistentWebSocketWithBuildDefaultResult()
     public data class Failure(val failure: CoreFailure) : AlignPersistentWebSocketWithBuildDefaultResult()
 }
 
 /**
- * Same lock and order as MDM and the user: every account records "on" as its target (and drops the app's own markers)
- * before the status is written; a target that was not written is written by the account's PushTokenUpdater at its next
- * start. An account whose setting cannot be recorded (storage failure, held by another process) is not written, the
- * result is then a failure and the caller may try again later.
+ * Same lock and order as MDM and the user: every account records "on" as its target before the status is written; a
+ * target that was not written is written by the account's PushTokenUpdater at its next start. An account MDM set is
+ * skipped inside the same locked state update, so MDM cannot be overtaken in between; so is an account with an unwritten
+ * user or MDM setting, which is never replaced.
  */
 internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
     private val sessionRepository: SessionRepository,
     private val userSessionScopeProvider: UserSessionScopeProvider,
+    private val forcedByBuildDefault: Boolean,
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : AlignPersistentWebSocketWithBuildDefaultUseCase {
+    override suspend operator fun invoke(forced: Boolean): AlignPersistentWebSocketWithBuildDefaultResult {
+        if (!forced) {
+            kaliumLogger.i("$TAG The persistent websocket is not forced by default, nothing to align")
+            return AlignPersistentWebSocketWithBuildDefaultResult.NotForced
+        }
+        // Forced only at runtime: the app's markers of an aligned account are forgotten (see withBuildDefaultWebSocket).
+        return alignAllAccounts(forcedAtRuntime = !forcedByBuildDefault).fold(
+            { AlignPersistentWebSocketWithBuildDefaultResult.Failure(it) },
+            { AlignPersistentWebSocketWithBuildDefaultResult.Success }
+        )
+    }
+
     @Suppress("TooGenericExceptionCaught")
-    override suspend operator fun invoke(): AlignPersistentWebSocketWithBuildDefaultResult = try {
+    private suspend fun alignAllAccounts(forcedAtRuntime: Boolean): Either<CoreFailure, Unit> = try {
         webSocketLock.withLock {
             writeWebSocketSettingForAllAccounts(
                 sessionRepository,
                 userSessionScopeProvider,
                 enabled = true,
                 origin = "build default",
-            ) { it.withBuildDefaultWebSocket() }
-        }.fold(
-            { AlignPersistentWebSocketWithBuildDefaultResult.Failure(it) },
-            { AlignPersistentWebSocketWithBuildDefaultResult.Success }
-        )
+                bulkWriteOnlyRecordedAccounts = true,
+            ) { it.withBuildDefaultWebSocket(forcedAtRuntime) }
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        kaliumLogger.e("$TAG Failed to align the persistent websocket with the build default: ${e::class.simpleName}")
-        AlignPersistentWebSocketWithBuildDefaultResult.Failure(StorageFailure.Generic(e))
+        kaliumLogger.e("$TAG Failed to align the persistent websocket: ${e::class.simpleName}")
+        Either.Left(StorageFailure.Generic(e))
     }
 
     private companion object {

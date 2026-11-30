@@ -93,6 +93,9 @@ UPDATE Accounts SET isPersistentWebSocketEnabled = :isPersistentWebSocketEnabled
 updateAllPersistentWebSocketStatus:
 UPDATE Accounts SET isPersistentWebSocketEnabled = :enabled WHERE logout_reason IS NULL;
 
+updatePersistentWebSocketStatusOfAccounts:
+UPDATE Accounts SET isPersistentWebSocketEnabled = :enabled WHERE logout_reason IS NULL AND id IN :userIds;
+
 updateSsoId:
 UPDATE Accounts SET scim_external_id = :scimExternalId, subject = :subject, tenant = :tenant WHERE id = :userId;
 
