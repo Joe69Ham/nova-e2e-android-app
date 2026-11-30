@@ -94,7 +94,8 @@ internal class SetPersistentWebSocketForAllUsersUseCaseImpl(
  * failed stays and is written by the account's PushTokenUpdater at its next start. A target that was written but could
  * not be forgotten is only logged (the result stays a success): it is written again, with the same value, at the next
  * start. Unexpected exceptions are not caught here (as for MDM before); the caller decides. [origin] only names the
- * setting in the logs.
+ * setting in the logs. With [forgetAppMarkersWhenWritten] a written target is forgotten together with the app's markers
+ * (see [forgetWebSocketTarget]); an account whose status write failed keeps them.
  */
 internal suspend fun writeWebSocketSettingForAllAccounts(
     sessionRepository: SessionRepository,
@@ -102,6 +103,7 @@ internal suspend fun writeWebSocketSettingForAllAccounts(
     enabled: Boolean,
     origin: String,
     bulkWriteOnlyRecordedAccounts: Boolean,
+    forgetAppMarkersWhenWritten: Boolean = false,
     record: (NativePushState) -> NativePushState?,
 ): Either<CoreFailure, Unit> {
     val accounts = sessionRepository.allValidSessions().getOrElse {
@@ -109,7 +111,7 @@ internal suspend fun writeWebSocketSettingForAllAccounts(
         return Either.Left(it)
     }
     // Recorded first: if the process dies before the status write, the target is written at the next start.
-    val outcomes = accounts.map { it.userId }.associateWith { recordSetting(userSessionScopeProvider, it, origin, record) }
+    val outcomes = accounts.map { it.userId }.associateWith { recordSetting(userSessionScopeProvider, it, origin, forgetAppMarkersWhenWritten, record) }
     val notRecorded = outcomes.count { it.value == RecordOutcome.NotRecorded }
     val skipped = outcomes.count { it.value == RecordOutcome.Skipped }
     if (notRecorded == 0 && skipped == 0) {
@@ -136,9 +138,13 @@ internal suspend fun writeWebSocketSettingForAllAccounts(
 }
 
 private sealed interface RecordOutcome {
-    class Recorded(val repository: PushTokenRepository, val revision: Long) : RecordOutcome {
+    class Recorded(
+        val repository: PushTokenRepository,
+        val revision: Long,
+        val forgetAppMarkers: Boolean,
+    ) : RecordOutcome {
         suspend fun forget(origin: String) {
-            repository.forgetWebSocketTarget(revision).onFailure {
+            repository.forgetWebSocketTarget(revision, alsoForgetAppMarkers = forgetAppMarkers).onFailure {
                 kaliumLogger.e(
                     "$ALL_ACCOUNTS_TAG Failed to forget the written $origin websocket setting, written again on the next start: $it"
                 )
@@ -157,6 +163,7 @@ private suspend fun recordSetting(
     userSessionScopeProvider: UserSessionScopeProvider,
     userId: UserId,
     origin: String,
+    forgetAppMarkers: Boolean,
     record: (NativePushState) -> NativePushState?,
 ): RecordOutcome = try {
     val repository = userSessionScopeProvider.open(userId) { pushTokenRepository }
@@ -167,7 +174,7 @@ private suspend fun recordSetting(
         kaliumLogger.e("$ALL_ACCOUNTS_TAG Failed to record the $origin websocket setting for an account, not writing it: $it")
         RecordOutcome.NotRecorded
     }, { revision ->
-        if (revision == null) RecordOutcome.Skipped else RecordOutcome.Recorded(repository, revision)
+        if (revision == null) RecordOutcome.Skipped else RecordOutcome.Recorded(repository, revision, forgetAppMarkers)
     })
 } catch (_: AccountBusyException) {
     kaliumLogger.w("$ALL_ACCOUNTS_TAG Account held by another process, its websocket setting is not written now")
