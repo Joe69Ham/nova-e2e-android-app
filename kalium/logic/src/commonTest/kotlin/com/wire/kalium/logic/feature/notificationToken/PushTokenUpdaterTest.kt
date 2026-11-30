@@ -1311,22 +1311,23 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenTheBuildDefaultAndAPendingFallback_whenTheRegistrationSucceeds_thenAProcessWithoutItStillRunsTheFallback() = runTest {
-        // Not registered yet: the start registers, the success is applied under the build default.
+    fun givenTheBuildDefaultAndAPendingFallback_whenTheRegistrationSucceeds_thenAProcessWithoutItDoesNotTurnTheWebSocketOn() = runTest {
+        // Not registered yet: the start registers, the success is applied under the build default. Push works now, so the
+        // pending fallback is dropped and a later process without the build default must not turn the websocket on.
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true)
         arrangement.setState { it.copy(webSocketFallbackPending = true) }
         arrangement.start()
 
         assertEquals(1, arrangement.registerCalls)
         assertEquals(emptyList(), arrangement.webSocketWrites)
-        assertTrue(arrangement.state().webSocketFallbackPending)
+        assertFalse(arrangement.state().webSocketFallbackPending)
         assertFalse(arrangement.state().pending)
 
         arrangement.newProcess(webSocketForcedByBuildDefault = false)
 
         assertEquals(1, arrangement.registerCalls)
-        assertEquals(listOf(true), arrangement.webSocketWrites)
-        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
+        assertFalse(arrangement.state().webSocketAutoEnabled)
         assertFalse(arrangement.state().webSocketFallbackPending)
     }
 

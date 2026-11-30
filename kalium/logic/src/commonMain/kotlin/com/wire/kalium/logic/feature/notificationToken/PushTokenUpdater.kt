@@ -318,9 +318,9 @@ internal class PushTokenUpdater(
                     retryGeneration = null,
                     backoffMs = null,
                     transientRetries = 0,
-                    // Under the build default a pending fallback is only ignored, like the other markers: kept for a
-                    // later process without it.
-                    webSocketFallbackPending = webSocketForcedByBuildDefault && state.webSocketFallbackPending,
+                    // Native push works now: a pending fallback is no longer needed, also not for a later process
+                    // without the build default (it would turn the websocket on although push works).
+                    webSocketFallbackPending = false,
                     cleanupPending = true,
                 ),
                 Outcome.Registered
