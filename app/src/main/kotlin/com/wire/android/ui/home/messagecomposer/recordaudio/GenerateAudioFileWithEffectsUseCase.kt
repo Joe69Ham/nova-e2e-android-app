@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.SingleIn
+import java.io.File
 
 @SingleIn(AppScope::class)
 class GenerateAudioFileWithEffectsUseCase @Inject constructor(
@@ -34,13 +35,13 @@ class GenerateAudioFileWithEffectsUseCase @Inject constructor(
      * Note: This UseCase can't be tested as we cannot mock `AudioEffect` from AVS.
      * Generates audio file with effects on received path from the original file path.
      *
-     * @return Unit, as the content of audio with effects will be saved directly to received file path.
+     * @return true if the effects file was written; on failure it is removed and false is returned.
      */
     suspend operator fun invoke(
         context: Context,
         originalFilePath: String,
         effectsFilePath: String
-    ) = withContext(dispatchers.io()) {
+    ): Boolean = withContext(dispatchers.io()) {
         appLogger.i("[$TAG] -> Start generating audio file with effects")
 
         val audioEffect = AudioEffect(context)
@@ -56,8 +57,12 @@ class GenerateAudioFileWithEffectsUseCase @Inject constructor(
 
         if (audioEffectsResult > -1) {
             appLogger.i("[$TAG] -> Audio file with effects generated successfully.")
+            true
         } else {
             appLogger.w("[$TAG] -> There was an issue with generating audio file with effects.")
+            // Nova E2E: never keep a partial effects file, the unfiltered recording is used instead
+            File(effectsFilePath).delete()
+            false
         }
     }
 

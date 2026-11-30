@@ -18,6 +18,7 @@
 package com.wire.android.ui.home.messagecomposer.recordaudio
 
 import android.content.Context
+import android.net.Uri
 import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
@@ -29,6 +30,7 @@ import com.wire.android.media.audiomessage.RecordAudioMessagePlayer
 import com.wire.android.ui.home.messagecomposer.recordaudio.RecordAudioViewModelTest.Arrangement.Companion.ASSET_SIZE_LIMIT
 import com.wire.android.util.CurrentScreen
 import com.wire.android.util.CurrentScreenManager
+import com.wire.android.util.fromNioPathToContentUri
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
@@ -43,6 +45,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -50,6 +53,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import okio.Path.Companion.toOkioPath
+import java.io.File
 
 @ExtendWith(CoroutineTestExtension::class)
 class RecordAudioViewModelTest {
@@ -363,6 +368,60 @@ class RecordAudioViewModelTest {
             }
         }
 
+    @Test
+    fun `given the m4a conversion fails, when sending the recording, then the wav is sent instead of crashing`() =
+        runTest {
+            // given
+            val wav = realWavFile()
+            val (arrangement, viewModel) = Arrangement()
+                .withFilterEnabled(false)
+                .withRecordingFile(wav)
+                .withConversionResult(false)
+                .arrange()
+            viewModel.startRecording()
+            viewModel.stopRecording()
+
+            viewModel.actions.test {
+                // when
+                viewModel.sendRecording()
+                // then
+                val action = awaitItem() as RecordAudioViewActions.Recorded
+                assertEquals("audio/wav", action.uriAsset.mimeType)
+                assert(wav.exists()) // the sent file is kept until it was copied
+                coVerify(exactly = 1) { arrangement.audioMediaRecorder.convertWavToM4a(wav.toString()) }
+            }
+        }
+
+    @Test
+    fun `given a recording, when sending twice, then it is sent once`() =
+        runTest {
+            // given
+            val wav = realWavFile()
+            val (arrangement, viewModel) = Arrangement()
+                .withFilterEnabled(false)
+                .withRecordingFile(wav)
+                .withConversionResult(true)
+                .arrange()
+            viewModel.startRecording()
+            viewModel.stopRecording()
+
+            viewModel.actions.test {
+                // when
+                viewModel.sendRecording()
+                viewModel.sendRecording()
+                // then
+                val action = awaitItem() as RecordAudioViewActions.Recorded
+                assertEquals("audio/mp4", action.uriAsset.mimeType)
+                expectNoEvents()
+                coVerify(exactly = 1) { arrangement.audioMediaRecorder.convertWavToM4a(any()) }
+            }
+        }
+
+    private fun realWavFile(): File = File.createTempFile("nova-test-recording", ".wav").apply {
+        deleteOnExit()
+        writeBytes(ByteArray(AudioMediaRecorder.HEADER_SIZE + 3200))
+    }
+
     private class Arrangement {
 
         val recordAudioMessagePlayer = mockk<RecordAudioMessagePlayer>()
@@ -411,7 +470,7 @@ class RecordAudioViewModelTest {
                     maxSize = ASSET_SIZE_DEFAULT_LIMIT_BYTES
                 )
             )
-            coEvery { generateAudioFileWithEffects(any(), any(), any()) } returns Unit
+            coEvery { generateAudioFileWithEffects(any(), any(), any()) } returns true
 
             coEvery { currentScreenManager.observeCurrentScreen(any()) } returns MutableStateFlow(
                 CurrentScreen.Conversation(id = DUMMY_CALL.conversationId)
@@ -441,6 +500,18 @@ class RecordAudioViewModelTest {
 
         fun withStartRecordingSuccessful() = apply { every { audioMediaRecorder.startRecording() } returns true }
         fun withStartRecordingFailed() = apply { every { audioMediaRecorder.startRecording() } returns false }
+
+        fun withRecordingFile(file: File) = apply {
+            every { audioMediaRecorder.originalOutputPath } returns file.toOkioPath()
+        }
+
+        fun withConversionResult(success: Boolean) = apply {
+            val m4a = File.createTempFile("nova-test-recording", ".m4a").apply { deleteOnExit() }
+            coEvery { audioMediaRecorder.convertWavToM4a(any()) } returns success
+            every { audioMediaRecorder.m4aOutputPath } returns m4a.toOkioPath()
+            mockkStatic("com.wire.android.util.FileUtilKt")
+            every { context.fromNioPathToContentUri(any()) } returns mockk<Uri>()
+        }
 
         fun withFilterEnabled(isEnabled: Boolean) = apply {
             every { globalDataStore.isRecordAudioEffectsCheckboxEnabled() } returns flowOf(isEnabled)

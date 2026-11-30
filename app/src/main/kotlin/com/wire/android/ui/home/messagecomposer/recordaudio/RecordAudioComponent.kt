@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.home.messagecomposer.recordaudio
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -117,6 +118,9 @@ fun RecordAudioComponent(
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
+
+    // While the recording is being encoded for sending, Back would close the composer and drop the message
+    BackHandler(enabled = viewModel.state.buttonState == RecordAudioButtonState.ENCODING) { }
 
     HandleActions(viewModel.actions) { action ->
         when (action) {

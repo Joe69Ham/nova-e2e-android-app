@@ -47,6 +47,7 @@ import com.wire.kalium.logic.feature.asset.AudioNormalizedLoudnessBuilder
 import com.wire.kalium.logic.feature.asset.GetAssetSizeLimitUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.util.DateTimeUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -82,6 +83,7 @@ class RecordAudioViewModel @Inject constructor(
     // stopRecording can be triggered several times at once (e.g. ON_STOP and going to background),
     // so stopping and releasing the recorder must not run concurrently
     private val stopRecorderMutex = Mutex()
+    private var startInProgress = false
 
     private val infoMessage = MutableSharedFlow<UIText>()
 
@@ -96,11 +98,9 @@ class RecordAudioViewModel @Inject constructor(
         }
     }
 
-    fun getPlayableAudioFile(): File? = if (state.shouldApplyEffects) {
-        state.effectsOutputFile
-    } else {
-        state.originalOutputFile
-    }
+    fun getPlayableAudioFile(): File? = state.effectsOutputFile
+        ?.takeIf { state.shouldApplyEffects && it.isUsableAudioFile() }
+        ?: state.originalOutputFile
 
     init {
         observeAudioPlayerState()
@@ -170,65 +170,131 @@ class RecordAudioViewModel @Inject constructor(
         } else {
             audioFocusHelper.requestExclusive()
             viewModelScope.launch(dispatchers.default()) {
-                val assetSizeLimit = getAssetSizeLimit(false)
-                if (state.shouldApplyEffects && state.effectsOutputFile == null) {
-                    state = state.copy(
-                        effectsOutputFile = kaliumFileSystem
-                            .tempFilePath(getRecordingAudioEffectsFileName()).toFile()
-                    )
+                val started = stopRecorderMutex.withLock {
+                    // ignore a second start tap while the first one is still setting up
+                    if (state.buttonState != RecordAudioButtonState.ENABLED || startInProgress) return@withLock null
+                    startInProgress = true
+                    try {
+                        val assetSizeLimit = getAssetSizeLimit(false)
+                        if (state.shouldApplyEffects && state.effectsOutputFile == null) {
+                            state = state.copy(
+                                effectsOutputFile = kaliumFileSystem
+                                    .tempFilePath(getRecordingAudioEffectsFileName()).toFile()
+                            )
+                        }
+                        audioMediaRecorder.setUp(assetSizeLimit)
+                        val outputPath = audioMediaRecorder.originalOutputPath
+                        if (outputPath != null && audioMediaRecorder.startRecording()) {
+                            state = state.copy(
+                                originalOutputFile = outputPath.toFile(),
+                                buttonState = RecordAudioButtonState.RECORDING
+                            )
+                            true
+                        } else {
+                            audioMediaRecorder.release()
+                            false
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        appLogger.e("[$tag] -> Starting the recorder failed: ${e.message}")
+                        try {
+                            audioMediaRecorder.release()
+                        } catch (releaseError: Exception) {
+                            appLogger.e("[$tag] -> Releasing the recorder failed: ${releaseError.message}")
+                        }
+                        false
+                    } finally {
+                        startInProgress = false
+                    }
                 }
-                audioMediaRecorder.setUp(assetSizeLimit)
-                if (audioMediaRecorder.startRecording()) {
-                    state = state.copy(
-                        originalOutputFile = audioMediaRecorder.originalOutputPath!!.toFile(),
-                        buttonState = RecordAudioButtonState.RECORDING
-                    )
-                } else {
+                if (started == false) {
+                    audioFocusHelper.abandonExclusive()
                     infoMessage.emit(RecordAudioInfoMessageType.UnableToRecordAudioError.uiText)
                 }
             }
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun stopRecording() {
         audioFocusHelper.abandonExclusive()
         viewModelScope.launch(dispatchers.default()) {
-            stopRecorderMutex.withLock {
-                if (state.buttonState == RecordAudioButtonState.RECORDING) {
+            // Several triggers can stop (button, ON_STOP, background, dispose): finalize each recording once
+            val wasRecording = stopRecorderMutex.withLock {
+                val recording = state.buttonState == RecordAudioButtonState.RECORDING
+                if (recording) {
                     appLogger.i("[$tag] -> Stopping audioMediaRecorder")
-                    audioMediaRecorder.stop()
-                }
-                appLogger.i("[$tag] -> Releasing audioMediaRecorder")
-                audioMediaRecorder.release()
-            }
-
-            if (state.originalOutputFile != null) {
-                state = state.copy(
-                    buttonState = RecordAudioButtonState.ENCODING,
-                    audioState = state.audioState.copy(audioMediaPlayingState = AudioMediaPlayingState.Fetching)
-                )
-                if (state.shouldApplyEffects && state.effectsOutputFile != null) {
-                    generateAudioFileWithEffects(
-                        context = context,
-                        originalFilePath = state.originalOutputFile!!.path,
-                        effectsFilePath = state.effectsOutputFile!!.path
+                    state = state.copy(
+                        buttonState = RecordAudioButtonState.ENCODING,
+                        audioState = state.audioState.copy(audioMediaPlayingState = AudioMediaPlayingState.Fetching)
                     )
                 }
+                try {
+                    if (recording) audioMediaRecorder.stop()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    appLogger.e("[$tag] -> Stopping the recorder failed: ${e.message}")
+                } finally {
+                    // also on cancellation, so the microphone is never left claimed
+                    appLogger.i("[$tag] -> Releasing audioMediaRecorder")
+                    try {
+                        audioMediaRecorder.release()
+                    } catch (e: Exception) {
+                        appLogger.e("[$tag] -> Releasing the recorder failed: ${e.message}")
+                    }
+                }
+                recording
+            }
+            if (!wasRecording) return@launch
 
-                val playableAudioFile = getPlayableAudioFile()
+            val originalFile = state.originalOutputFile
+            val effectsFile = state.effectsOutputFile
+            if (originalFile == null) {
+                appLogger.e("[$tag] -> No recording file")
+                infoMessage.emit(RecordAudioInfoMessageType.UnableToRecordAudioError.uiText)
+                state = state.copy(buttonState = RecordAudioButtonState.ENABLED, originalOutputFile = null)
+                return@launch
+            }
+            if (state.shouldApplyEffects && effectsFile != null) {
+                val effectsOk = try {
+                    generateAudioFileWithEffects(
+                        context = context,
+                        originalFilePath = originalFile.path,
+                        effectsFilePath = effectsFile.path
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // e.g. native effect library missing: keep the unfiltered recording
+                    appLogger.e("[$tag] -> Applying audio effects failed: ${e.message}")
+                    false
+                }
+                if (!effectsOk) deleteQuietly(effectsFile) // the unfiltered recording is played and sent
+            }
+
+            val playableAudioFile = getPlayableAudioFile()
+            val totalTime = try {
+                playableAudioFile?.let {
+                    getAudioLengthInMs(dataPath = it.path.toPath(), mimeType = SUPPORTED_AUDIO_MIME_TYPE).toInt()
+                } ?: 0
+            } catch (e: Exception) {
+                appLogger.e("[$tag] -> Could not read audio length: ${e.message}")
+                0
+            }
+            val waves = try {
+                playableAudioFile?.let { audioNormalizedLoudnessBuilder(it.path) }?.toWavesMask() ?: listOf()
+            } catch (e: Exception) {
+                appLogger.e("[$tag] -> Could not build waves: ${e.message}")
+                listOf()
+            }
+            // The draft may have been discarded meanwhile
+            if (state.buttonState == RecordAudioButtonState.ENCODING && state.originalOutputFile == originalFile) {
                 state = state.copy(
                     buttonState = RecordAudioButtonState.READY_TO_SEND,
-                    audioState = AudioState.DEFAULT.copy(
-                        totalTimeInMs = AudioState.TotalTimeInMs.Known(
-                            playableAudioFile?.let {
-                                getAudioLengthInMs(
-                                    dataPath = it.path.toPath(),
-                                    mimeType = SUPPORTED_AUDIO_MIME_TYPE
-                                ).toInt()
-                            } ?: 0
-                        ),
-                    ),
-                    wavesMask = playableAudioFile?.let { audioNormalizedLoudnessBuilder(it.path) }?.toWavesMask() ?: listOf()
+                    audioState = AudioState.DEFAULT.copy(totalTimeInMs = AudioState.TotalTimeInMs.Known(totalTime)),
+                    wavesMask = waves
                 )
             }
         }
@@ -271,11 +337,35 @@ class RecordAudioViewModel @Inject constructor(
         )
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun discardRecording() {
         viewModelScope.launch {
-            state.originalOutputFile?.toPath()?.deleteIfExists()
-            state.effectsOutputFile?.toPath()?.deleteIfExists()
-            recordAudioMessagePlayer.stop()
+            // a running recording is stopped first, so nothing writes into the files that are deleted below
+            stopRecorderMutex.withLock {
+                if (state.buttonState == RecordAudioButtonState.RECORDING) {
+                    state = state.copy(buttonState = RecordAudioButtonState.ENABLED)
+                    audioFocusHelper.abandonExclusive()
+                    try {
+                        audioMediaRecorder.stop()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        appLogger.e("[$tag] -> Stopping the recorder failed: ${e.message}")
+                    }
+                    try {
+                        audioMediaRecorder.release()
+                    } catch (e: Exception) {
+                        appLogger.e("[$tag] -> Releasing the recorder failed: ${e.message}")
+                    }
+                }
+            }
+            deleteQuietly(state.originalOutputFile)
+            deleteQuietly(state.effectsOutputFile)
+            try {
+                recordAudioMessagePlayer.stop()
+            } catch (e: Exception) {
+                appLogger.w("[$tag] -> Could not stop preview player: ${e.message}")
+            }
             state = state.copy(
                 buttonState = RecordAudioButtonState.ENABLED,
                 discardDialogState = RecordAudioDialogState.Hidden,
@@ -286,65 +376,87 @@ class RecordAudioViewModel @Inject constructor(
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun sendRecording() {
+        // Take the draft exactly once: a second tap (or a second caller) must not send or crash
+        if (state.buttonState != RecordAudioButtonState.READY_TO_SEND) return
+        val originalFile = state.originalOutputFile
+        val effectsFile = state.effectsOutputFile
+        val wavesMask = state.wavesMask
+        val useEffects = state.shouldApplyEffects && effectsFile != null && effectsFile.isUsableAudioFile()
+        val sourceFile = if (useEffects) effectsFile else originalFile
+        state = state.copy(buttonState = RecordAudioButtonState.ENCODING, audioState = AudioState.DEFAULT)
+
         viewModelScope.launch {
-            recordAudioMessagePlayer.stop()
-
-            val outputFile = state.originalOutputFile
-            val effectsFile = state.effectsOutputFile
-            val wavesMask = state.wavesMask
-            state = state.copy(
-                buttonState = RecordAudioButtonState.ENCODING, audioState = AudioState.DEFAULT,
-                originalOutputFile = null,
-                effectsOutputFile = null
-            )
-
-            val didSucceed = if (state.shouldApplyEffects) {
-                audioMediaRecorder.convertWavToM4a(effectsFile!!.toString())
-            } else {
-                audioMediaRecorder.convertWavToM4a(outputFile!!.toString())
-            }
-
             try {
-                when {
-                    didSucceed -> {
-                        outputFile?.toPath()?.deleteIfExists()
-                        effectsFile?.toPath()?.deleteIfExists()
-                    }
-
-                    state.shouldApplyEffects -> {
-                        outputFile?.toPath()?.deleteIfExists()
-                    }
-
-                    !state.shouldApplyEffects -> {
-                        effectsFile?.toPath()?.deleteIfExists()
-                    }
+                if (sourceFile == null || !sourceFile.isUsableAudioFile()) {
+                    appLogger.e("[$tag] -> No usable recording to send")
+                    infoMessage.emit(RecordAudioInfoMessageType.UnableToRecordAudioError.uiText)
+                    resetAfterFailedSend()
+                    return@launch
                 }
-            } catch (exception: IOException) {
-                appLogger.e("[$tag] -> Couldn't delete audio files")
-            }
-            sendAction(
-                RecordAudioViewActions.Recorded(
-                    uriAsset = UriAsset(
-                        uri = if (didSucceed) {
-                            context.fromNioPathToContentUri(nioPath = audioMediaRecorder.m4aOutputPath!!.toNioPath())
-                        } else {
-                            if (state.shouldApplyEffects) {
-                                context.fromNioPathToContentUri(nioPath = state.effectsOutputFile!!.toPath())
-                            } else {
-                                context.fromNioPathToContentUri(nioPath = state.originalOutputFile!!.toPath())
-                            }
-                        },
-                        mimeType = if (didSucceed) {
-                            "audio/mp4"
-                        } else {
-                            "audio/wav"
-                        },
+                try {
+                    recordAudioMessagePlayer.stop()
+                } catch (e: Exception) {
+                    appLogger.w("[$tag] -> Could not stop preview player: ${e.message}")
+                }
+
+                val didSucceed = audioMediaRecorder.convertWavToM4a(sourceFile.toString())
+                val m4aPath = audioMediaRecorder.m4aOutputPath
+
+                val uriAsset = if (didSucceed && m4aPath != null) {
+                    UriAsset(
+                        uri = context.fromNioPathToContentUri(nioPath = m4aPath.toNioPath()),
+                        mimeType = "audio/mp4",
                         saveToDeviceIfInvalid = false,
                         audioWavesMask = wavesMask
                     )
-                )
-            )
+                } else {
+                    // Fall back to the recorded WAV (kept on disk) instead of losing the message
+                    appLogger.w("[$tag] -> M4A conversion failed, sending WAV")
+                    UriAsset(
+                        uri = context.fromNioPathToContentUri(nioPath = sourceFile.toPath()),
+                        mimeType = "audio/wav",
+                        saveToDeviceIfInvalid = false,
+                        audioWavesMask = wavesMask
+                    )
+                }
+
+                // Only delete what is no longer needed: the WAV that is sent must stay until it was copied
+                deleteQuietly(if (useEffects) originalFile else effectsFile)
+                if (didSucceed) deleteQuietly(sourceFile)
+
+                if (state.buttonState != RecordAudioButtonState.ENCODING) {
+                    // discarded while encoding: do not send
+                    appLogger.i("[$tag] -> Recording was discarded while encoding, not sending")
+                    return@launch
+                }
+                state = state.copy(originalOutputFile = null, effectsOutputFile = null)
+                sendAction(RecordAudioViewActions.Recorded(uriAsset = uriAsset))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                appLogger.e("[$tag] -> Sending the audio message failed: ${e.message}", throwable = e)
+                infoMessage.emit(RecordAudioInfoMessageType.UnableToRecordAudioError.uiText)
+                resetAfterFailedSend()
+            }
+        }
+    }
+
+    // Keep the recording so the user can try again
+    private fun resetAfterFailedSend() {
+        state = state.copy(
+            buttonState = if (state.originalOutputFile != null) RecordAudioButtonState.READY_TO_SEND else RecordAudioButtonState.ENABLED
+        )
+    }
+
+    private fun File.isUsableAudioFile(): Boolean = exists() && length() > AudioMediaRecorder.HEADER_SIZE
+
+    private fun deleteQuietly(file: File?) {
+        try {
+            file?.toPath()?.deleteIfExists()
+        } catch (e: IOException) {
+            appLogger.e("[$tag] -> Couldn't delete audio file")
         }
     }
 
@@ -378,11 +490,30 @@ class RecordAudioViewModel @Inject constructor(
                         audioState = state.audioState.copy(audioMediaPlayingState = AudioMediaPlayingState.Fetching)
                     )
 
-                    generateAudioFileWithEffects(
-                        context = context,
-                        originalFilePath = state.originalOutputFile!!.path,
-                        effectsFilePath = effectsFile.path
-                    )
+                    val original = state.originalOutputFile
+                    val effectsFailed = try {
+                        original == null || !generateAudioFileWithEffects(
+                            context = context,
+                            originalFilePath = original.path,
+                            effectsFilePath = effectsFile.path
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        appLogger.e("[$tag] -> Applying audio effects failed: ${e.message}")
+                        true
+                    }
+                    if (state.buttonState != RecordAudioButtonState.ENCODING || state.originalOutputFile != original) {
+                        // discarded or sent meanwhile
+                        deleteQuietly(effectsFile)
+                        return@launch
+                    }
+                    if (effectsFailed) {
+                        deleteQuietly(effectsFile)
+                        // effects could not be produced: keep the unfiltered recording ready to send
+                        state = state.copy(buttonState = RecordAudioButtonState.READY_TO_SEND, shouldApplyEffects = false)
+                        return@launch
+                    }
 
                     state = state.copy(
                         effectsOutputFile = effectsFile,
@@ -391,10 +522,12 @@ class RecordAudioViewModel @Inject constructor(
                             audioMediaPlayingState = AudioMediaPlayingState.Stopped,
                             currentPositionInMs = 0,
                             AudioState.TotalTimeInMs.Known(
-                                getAudioLengthInMs(
-                                    dataPath = effectsFile.path.toPath(),
-                                    mimeType = SUPPORTED_AUDIO_MIME_TYPE
-                                ).toInt()
+                                runCatching {
+                                    getAudioLengthInMs(
+                                        dataPath = effectsFile.path.toPath(),
+                                        mimeType = SUPPORTED_AUDIO_MIME_TYPE
+                                    ).toInt()
+                                }.getOrDefault(0)
                             ),
                         ),
                         wavesMask = state.wavesMask,
