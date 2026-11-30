@@ -1448,6 +1448,59 @@ class PushTokenUpdaterTest {
     }
 
     @Test
+    fun givenAPendingFallback_whenTheAlignmentForcedAtRuntimeFailsToWrite_thenTheFallbackIsKeptAfterARestartWithoutTheDefault() =
+        runTest {
+            val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
+            arrangement.setState { it.copy(webSocketAutoEnabled = true, webSocketFallbackPending = true) }
+            arrangement.bulkWriteFails = true
+
+            assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(arrangement.alignWithBuildDefault(forced = true))
+            // Only recorded, not written: the app's markers are not forgotten yet.
+            arrangement.state().let { state ->
+                assertEquals(true, state.webSocketTarget)
+                assertTrue(state.webSocketTargetByBuildDefault)
+                assertTrue(state.webSocketAutoEnabled)
+                assertTrue(state.webSocketFallbackPending)
+            }
+
+            // The next start no longer forces the websocket at runtime (no new alignment), the fallback's write fails too.
+            arrangement.statusWriteFails = true
+            arrangement.newProcess(webSocketForcedByBuildDefault = false)
+
+            assertFalse(arrangement.webSocketOn)
+            assertEquals(emptyList(), arrangement.webSocketWrites)
+            arrangement.state().let { state ->
+                assertNull(state.webSocketTarget)
+                assertFalse(state.webSocketTargetByBuildDefault)
+                assertTrue(state.webSocketAutoEnabled)
+                assertTrue(state.webSocketFallbackPending)
+            }
+
+            // The kept fallback still turns the websocket on.
+            arrangement.statusWriteFails = false
+            arrangement.restart()
+
+            assertTrue(arrangement.webSocketOn)
+            assertEquals(listOf(true), arrangement.webSocketWrites)
+            assertTrue(arrangement.state().webSocketAutoEnabled)
+            assertFalse(arrangement.state().webSocketFallbackPending)
+        }
+
+    @Test
+    fun givenAPendingFallback_whenAlignedOnlyAtRuntime_thenTheMarkersAreForgottenOnceTheStatusIsWritten() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
+        arrangement.setState { it.copy(webSocketAutoEnabled = true, webSocketFallbackPending = true) }
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault(forced = true))
+
+        assertTrue(arrangement.webSocketOn)
+        val state = arrangement.state()
+        assertNull(state.webSocketTarget)
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.webSocketFallbackPending)
+    }
+
+    @Test
     fun givenOnlyTheAppForcesTheWebSocketAtRuntime_whenAligned_thenTheWebSocketIsOnAndTheUserOffIsKept() = runTest {
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
         arrangement.setState { it.copy(webSocketUserOff = true) }

@@ -275,7 +275,7 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     fun givenAnUnwrittenTargetOfTheBuildDefault_whenAlignedAgain_thenItIsReplacedAndWritten() = runTest {
         val fixture = Fixture(listOf(UserId("a", "wire.test")))
         fixture.repositories.first().updateNativePushState<Unit> {
-            NativePushStateTransition(it.withBuildDefaultWebSocket(forcedAtRuntime = false), Unit)
+            NativePushStateTransition(it.withBuildDefaultWebSocket(), Unit)
         }
 
         assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, fixture.alignUseCase(forced = true))
