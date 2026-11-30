@@ -304,6 +304,40 @@ class AccountsDAOTest : GlobalDBBaseTest() {
     }
 
     @Test
+    fun givenALoggedOutAccountInTheList_whenSettingThePersistentWebSocketOfSomeAccounts_thenItIsNotUpdated() = runTest {
+        val valid = VALID_ACCOUNT
+        val invalid = INVALID_ACCOUNT
+        listOf(valid, invalid).forEach {
+            globalDatabaseBuilder.accountsDAO.insertOrReplace(it.info.userIDEntity, it.ssoId, it.managedBy, it.serverConfigId, false)
+        }
+        globalDatabaseBuilder.accountsDAO.markAccountAsInvalid(invalid.info.userIDEntity, invalid.info.logoutReason!!)
+
+        globalDatabaseBuilder.accountsDAO.setAccountsPersistentWebSocketEnabled(
+            listOf(valid.info.userIDEntity, invalid.info.userIDEntity),
+            true
+        )
+
+        assertEquals(true, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(valid.info.userIDEntity))
+        // persistentWebSocketStatus only reads valid accounts; the logged-out row itself must stay unchanged.
+        val loggedOut = globalDatabaseBuilder.accountsDAO.fullAccountInfo(invalid.info.userIDEntity)
+        assertEquals(false, loggedOut?.persistentWebSocketStatusEntity?.isPersistentWebSocketEnabled)
+    }
+
+    @Test
+    fun givenAnEmptyList_whenSettingThePersistentWebSocketOfSomeAccounts_thenNothingIsUpdated() = runTest {
+        val a1 = VALID_ACCOUNT
+        val a2 = VALID_ACCOUNT.copy(info = AccountInfoEntity(UserIDEntity("user2", "domain2"), null))
+        listOf(a1, a2).forEach {
+            globalDatabaseBuilder.accountsDAO.insertOrReplace(it.info.userIDEntity, it.ssoId, it.managedBy, it.serverConfigId, false)
+        }
+
+        globalDatabaseBuilder.accountsDAO.setAccountsPersistentWebSocketEnabled(emptyList(), true)
+
+        assertEquals(false, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(a1.info.userIDEntity))
+        assertEquals(false, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(a2.info.userIDEntity))
+    }
+
+    @Test
     fun whenGettingAllValidAccountPersistentWebSocketStatus_thenOnlyValidAccountsIncluded() = runTest {
         val valid1 = VALID_ACCOUNT
         val valid2 = VALID_ACCOUNT.copy(info = AccountInfoEntity(UserIDEntity("userB", "domainB"), null))
