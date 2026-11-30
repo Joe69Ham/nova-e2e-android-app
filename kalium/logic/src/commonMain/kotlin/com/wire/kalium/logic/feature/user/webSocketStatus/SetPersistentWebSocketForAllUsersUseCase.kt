@@ -66,7 +66,14 @@ internal class SetPersistentWebSocketForAllUsersUseCaseImpl(
     private val webSocketLock: Mutex = PersistentWebSocketStatusLock.mutex,
 ) : SetPersistentWebSocketForAllUsersUseCase {
     override suspend operator fun invoke(enabled: Boolean): SetAllPersistentWebSocketEnabledResult = webSocketLock.withLock {
-        writeWebSocketSettingForAllAccounts(sessionRepository, userSessionScopeProvider, enabled, "MDM") {
+        // As before the build default: the bulk write covers every account valid when it runs.
+        writeWebSocketSettingForAllAccounts(
+            sessionRepository,
+            userSessionScopeProvider,
+            enabled,
+            "MDM",
+            bulkWriteOnlyRecordedAccounts = false,
+        ) {
             it.withWebSocketSetting(enabled, byMdm = true)
         }.fold({ SetAllPersistentWebSocketEnabledResult.Failure(it) }, { SetAllPersistentWebSocketEnabledResult.Success })
     }
@@ -76,9 +83,10 @@ internal class SetPersistentWebSocketForAllUsersUseCaseImpl(
  * Must run inside [PersistentWebSocketStatusLock]. Records the setting ([record], which must set
  * [NativePushState.webSocketTarget] and bump [NativePushState.webSocketSettingRevision], or return `null` to skip the
  * account) in the native push state of every valid account, then writes the status [enabled] for the recorded accounts
- * and forgets the targets that were written. With every account recorded this is one bulk write of exactly the
- * accounts read and recorded here (an account added in between is not written); otherwise each recorded account is
- * written on its own, a skipped one is not written at all.
+ * and forgets the targets that were written. With every account recorded this is one bulk write: with
+ * [bulkWriteOnlyRecordedAccounts] of exactly the accounts read and recorded here (an account added in between is not
+ * written; used by the build default), otherwise of every account valid when it runs (MDM, as before). If an account
+ * was not recorded or skipped, each recorded account is written on its own, a skipped one is not written at all.
  *
  * Result: [Either.Right] if every account was either written or skipped. [Either.Left] if the accounts could not be read,
  * an account could not be recorded (storage failure, held by another process; it is not written) or a status write
@@ -93,6 +101,7 @@ internal suspend fun writeWebSocketSettingForAllAccounts(
     userSessionScopeProvider: UserSessionScopeProvider,
     enabled: Boolean,
     origin: String,
+    bulkWriteOnlyRecordedAccounts: Boolean,
     record: (NativePushState) -> NativePushState?,
 ): Either<CoreFailure, Unit> {
     val accounts = sessionRepository.allValidSessions().getOrElse {
@@ -104,7 +113,12 @@ internal suspend fun writeWebSocketSettingForAllAccounts(
     val notRecorded = outcomes.count { it.value == RecordOutcome.NotRecorded }
     val skipped = outcomes.count { it.value == RecordOutcome.Skipped }
     if (notRecorded == 0 && skipped == 0) {
-        return sessionRepository.setPersistentWebSocketEnabled(outcomes.keys.toList(), enabled).map {
+        val written = if (bulkWriteOnlyRecordedAccounts) {
+            sessionRepository.setPersistentWebSocketEnabled(outcomes.keys.toList(), enabled)
+        } else {
+            sessionRepository.setAllPersistentWebSocketEnabled(enabled)
+        }
+        return written.map {
             outcomes.values.forEach { (it as RecordOutcome.Recorded).forget(origin) }
         }
     }

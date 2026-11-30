@@ -68,11 +68,13 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
  * markers ([NativePushState.webSocketAutoEnabled], [NativePushState.webSocketFallbackPending]) are kept. Under the build
  * default they are only ignored, so a later build without it behaves as before: it never turns the websocket on again
  * for a user who turned it off.
- * @return `null` if MDM set the websocket of this account ([NativePushState.webSocketMdm], "on" or "off"): MDM wins,
- * the account is skipped.
+ * @return `null` if MDM set the websocket of this account ([NativePushState.webSocketMdm], "on" or "off": MDM wins) or
+ * a user or MDM setting is still unwritten ([NativePushState.webSocketTarget] not of the build default): the account is
+ * skipped and that setting stays as it is, so its PushTokenUpdater still writes it at the next start (also in a build
+ * without the build default). Replacing it would lose e.g. a user "off" whose status write failed.
  */
 internal fun NativePushState.withBuildDefaultWebSocket(): NativePushState? =
-    if (webSocketMdm != null) {
+    if (webSocketMdm != null || (webSocketTarget != null && !webSocketTargetByBuildDefault)) {
         null
     } else {
         copy(

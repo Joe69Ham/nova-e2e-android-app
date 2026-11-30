@@ -42,8 +42,10 @@ public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
 }
 
 /**
- * - [Success]: every valid account is on now, or was skipped because MDM set its websocket ("on" or "off": MDM wins).
- *   A written target that could not be forgotten is written again (same value) at the account's next start.
+ * - [Success]: every account captured by this alignment (the valid accounts read at its start; one added later is not
+ *   touched) is on now, or was skipped: MDM set its websocket ("on" or "off": MDM wins), or a user or MDM setting of it
+ *   is still unwritten (kept, its PushTokenUpdater writes it at the account's next start). A written target that could
+ *   not be forgotten is written again (same value) at the account's next start.
  * - [NotForced]: the build default does not force the websocket; nothing was read or changed.
  * - [Failure]: not every account could be turned on. This can be a partial result: other accounts may already be on.
  *   An account that could not be recorded (storage failure, held by another process) is unchanged; one whose status
@@ -60,7 +62,8 @@ public sealed class AlignPersistentWebSocketWithBuildDefaultResult {
 /**
  * Same lock and order as MDM and the user: every account records "on" as its target before the status is written; a
  * target that was not written is written by the account's PushTokenUpdater at its next start. An account MDM set is
- * skipped inside the same locked state update, so MDM cannot be overtaken in between.
+ * skipped inside the same locked state update, so MDM cannot be overtaken in between; so is an account with an unwritten
+ * user or MDM setting, which is never replaced.
  */
 internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
     private val sessionRepository: SessionRepository,
@@ -87,6 +90,7 @@ internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
                 userSessionScopeProvider,
                 enabled = true,
                 origin = "build default",
+                bulkWriteOnlyRecordedAccounts = true,
             ) { it.withBuildDefaultWebSocket() }
         }
     } catch (e: CancellationException) {
