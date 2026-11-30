@@ -52,11 +52,12 @@ import com.wire.android.ui.home.settings.SettingsItem
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.ui.theme.wireColorScheme
 import com.wire.android.ui.theme.wireTypography
+import com.wire.android.util.CustomTabsHelper
 import com.wire.android.util.ui.PreviewMultipleThemes
 
 /**
  * Nova E²E: „Über Nova E²E“ und Unterseite „Open-Source-Lizenzen“ wie freigegebener Text (Joe, 15.11.2026;
- * docs/TEXT-UEBER-NOVA-E2E-FUER-WEB.md, Texte identisch mit iOS). Vorerst kein Quellcode-Link (Joe).
+ * docs/TEXT-UEBER-NOVA-E2E-FUER-WEB.md, Texte identisch mit iOS). Quellcode-Link auf das öffentliche Repo (Joe, 01.12.2026, GPL).
  * Mit [USE_NOVA_ABOUT_LAYOUT] = false wieder das Wire-Layout (Website, Legal, Datenschutz, Lizenzen,
  * Abhängigkeiten, Commit-ID, Version, Copyright) – abgeschaltet, nicht gelöscht.
  */
@@ -64,6 +65,8 @@ object NovaAboutThisApp {
     const val USE_NOVA_ABOUT_LAYOUT = true
 
     const val SUPPORT_EMAIL = "e2e@novaos.cloud"
+
+    const val SOURCE_CODE_URL = "https://github.com/Joe69Ham/nova-e2e-android-app"
 
     /** Öffnet nur die Mail-App des Nutzers (mailto:, ACTION_SENDTO); kein Netz, keine Dritten. */
     fun openSupportEmail(context: Context) {
@@ -112,6 +115,9 @@ internal fun NovaAboutThisAppContent(
             NovaArrowItem(R.string.nova_about_website) { onItemClicked(SettingsItem.WireWebsite) }
 
             NovaArrowItem(R.string.nova_about_open_source_licenses, onClick = onOpenSourceLicensesClicked)
+            NovaArrowItem(R.string.nova_about_source_code) {
+                CustomTabsHelper.launchUrl(context, NovaAboutThisApp.SOURCE_CODE_URL)
+            }
 
             SettingsItem(
                 title = stringResource(R.string.app_version),

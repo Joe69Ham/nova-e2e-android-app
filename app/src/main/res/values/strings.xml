@@ -2065,6 +2065,7 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_about_privacy_policy">Privacy Policy</string>
     <string name="nova_about_website">Nova E²E website</string>
     <string name="nova_about_open_source_licenses">Open-source licenses</string>
+    <string name="nova_about_source_code">Source code</string>
     <string name="nova_about_copyright" translatable="false">© 2026 AVEGANDO AI LABS LLC</string>
     <string name="nova_about_support_email" translatable="false">e2e@novaos.cloud</string>
     <string name="nova_licenses_nova_title" translatable="false">Nova E²E</string>

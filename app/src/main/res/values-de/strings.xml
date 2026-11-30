@@ -1913,6 +1913,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_about_privacy_policy">Datenschutzrichtlinie</string>
     <string name="nova_about_website">Nova E²E-Webseite</string>
     <string name="nova_about_open_source_licenses">Open-Source-Lizenzen</string>
+    <string name="nova_about_source_code">Quellcode</string>
     <string name="nova_licenses_wire_text">Nova E²E basiert auf Wire, © Wire Swiss GmbH.</string>
     <string name="nova_licenses_license_title">Lizenz</string>
     <string name="nova_licenses_license_text">Dieses Programm ist freie Software. Du kannst es unter den Bedingungen der GNU General Public License, Version 3 (GPL-3.0), weitergeben und verändern. Es wird ohne jede Gewährleistung bereitgestellt.</string>
