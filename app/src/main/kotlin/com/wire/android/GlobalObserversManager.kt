@@ -119,7 +119,11 @@ class GlobalObserversManager @Inject constructor(
                     .map { accounts -> accounts.map { it.first.id } }
                     .combine(statusFlow) { ids, statuses -> ids to statuses }
                     .distinctUntilChanged()
-                    .collectLatest { (ids, statuses) -> alignPersistentWebSocketWithDefault(ids, statuses) }
+                    .collectLatest { (ids, statuses) ->
+                        // observing works again: a later error starts with the short delays
+                        retry = 0
+                        alignPersistentWebSocketWithDefault(ids, statuses)
+                    }
                 return
             } catch (e: CancellationException) {
                 throw e
