@@ -69,6 +69,9 @@ internal interface SessionRepository {
     suspend fun ssoId(userId: UserId): Either<StorageFailure, SsoIdEntity?>
     suspend fun updatePersistentWebSocketStatus(userId: UserId, isPersistentWebSocketEnabled: Boolean): Either<StorageFailure, Unit>
     suspend fun setAllPersistentWebSocketEnabled(enabled: Boolean): Either<StorageFailure, Unit>
+
+    /** Writes [enabled] for exactly the valid accounts among [userIds], in one statement. */
+    suspend fun setPersistentWebSocketEnabled(userIds: List<UserId>, enabled: Boolean): Either<StorageFailure, Unit>
     suspend fun setNativePushSupportedByServer(userId: UserId, supported: Boolean): Either<StorageFailure, Unit>
     suspend fun isNativePushSupportedByServer(userId: UserId): Either<StorageFailure, Boolean>
     suspend fun updateSsoIdAndScimInfo(userId: UserId, ssoId: SsoId?, managedBy: ManagedByDTO?): Either<StorageFailure, Unit>
@@ -208,6 +211,9 @@ internal class SessionDataSource internal constructor(
 
     override suspend fun setAllPersistentWebSocketEnabled(enabled: Boolean): Either<StorageFailure, Unit> =
         wrapStorageRequest { accountsDAO.setAllAccountsPersistentWebSocketEnabled(enabled) }
+
+    override suspend fun setPersistentWebSocketEnabled(userIds: List<UserId>, enabled: Boolean): Either<StorageFailure, Unit> =
+        wrapStorageRequest { accountsDAO.setAccountsPersistentWebSocketEnabled(userIds.map { it.toDao() }, enabled) }
 
     override suspend fun setNativePushSupportedByServer(userId: UserId, supported: Boolean): Either<StorageFailure, Unit> =
         wrapStorageRequest {

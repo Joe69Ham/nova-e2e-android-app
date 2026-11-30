@@ -285,6 +285,25 @@ class AccountsDAOTest : GlobalDBBaseTest() {
     }
 
     @Test
+    fun whenSettingThePersistentWebSocketOfSomeAccounts_thenOnlyThoseAreUpdated() = runTest {
+        val a1 = VALID_ACCOUNT
+        val a2 = VALID_ACCOUNT.copy(info = AccountInfoEntity(UserIDEntity("user2", "domain2"), null))
+        val a3 = VALID_ACCOUNT.copy(info = AccountInfoEntity(UserIDEntity("user3", "domain3"), null))
+        listOf(a1, a2, a3).forEach {
+            globalDatabaseBuilder.accountsDAO.insertOrReplace(it.info.userIDEntity, it.ssoId, it.managedBy, it.serverConfigId, false)
+        }
+
+        globalDatabaseBuilder.accountsDAO.setAccountsPersistentWebSocketEnabled(
+            listOf(a1.info.userIDEntity, a2.info.userIDEntity),
+            true
+        )
+
+        assertEquals(true, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(a1.info.userIDEntity))
+        assertEquals(true, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(a2.info.userIDEntity))
+        assertEquals(false, globalDatabaseBuilder.accountsDAO.persistentWebSocketStatus(a3.info.userIDEntity))
+    }
+
+    @Test
     fun whenGettingAllValidAccountPersistentWebSocketStatus_thenOnlyValidAccountsIncluded() = runTest {
         val valid1 = VALID_ACCOUNT
         val valid2 = VALID_ACCOUNT.copy(info = AccountInfoEntity(UserIDEntity("userB", "domainB"), null))

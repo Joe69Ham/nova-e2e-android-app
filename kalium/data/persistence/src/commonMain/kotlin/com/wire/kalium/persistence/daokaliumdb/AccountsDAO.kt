@@ -184,6 +184,9 @@ interface AccountsDAO {
     suspend fun markAccountAsInvalid(userIDEntity: UserIDEntity, logoutReason: LogoutReason)
     suspend fun updatePersistentWebSocketStatus(userIDEntity: UserIDEntity, isPersistentWebSocketEnabled: Boolean)
     suspend fun setAllAccountsPersistentWebSocketEnabled(enabled: Boolean)
+
+    /** Sets the status of exactly the valid accounts among [userIDEntities]. */
+    suspend fun setAccountsPersistentWebSocketEnabled(userIDEntities: List<UserIDEntity>, enabled: Boolean)
     suspend fun persistentWebSocketStatus(userIDEntity: UserIDEntity): Boolean
     suspend fun accountInfo(userIDEntity: UserIDEntity): AccountInfoEntity?
     suspend fun fullAccountInfo(userIDEntity: UserIDEntity): FullAccountEntity?
@@ -323,6 +326,13 @@ internal class AccountsDAOImpl internal constructor(
     override suspend fun setAllAccountsPersistentWebSocketEnabled(enabled: Boolean) {
         withContext(queriesContext) {
             queries.updateAllPersistentWebSocketStatus(enabled)
+        }
+    }
+
+    override suspend fun setAccountsPersistentWebSocketEnabled(userIDEntities: List<UserIDEntity>, enabled: Boolean) {
+        if (userIDEntities.isEmpty()) return
+        withContext(queriesContext) {
+            queries.updatePersistentWebSocketStatusOfAccounts(enabled, userIDEntities)
         }
     }
 
