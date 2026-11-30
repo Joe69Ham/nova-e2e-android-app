@@ -47,6 +47,7 @@ import com.wire.kalium.logic.featureFlags.KaliumConfigs
 import com.wire.kalium.logic.feature.message.MessageScope
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.ObservePersistentWebSocketConnectionStatusUseCase
+import com.wire.kalium.logic.feature.user.webSocketStatus.SetAllPersistentWebSocketEnabledResult
 import com.wire.kalium.logic.feature.user.webSocketStatus.SetPersistentWebSocketForAllUsersUseCase
 import com.wire.kalium.network.NetworkState
 import com.wire.kalium.network.NetworkStateObserver
@@ -682,6 +683,7 @@ class GlobalObserversManagerTest {
 
         fun withSetAllPersistentWebSocket() = apply {
             every { coreLogic.getGlobalScope().setAllPersistentWebSocketEnabled } returns setAllPersistentWebSocketEnabled
+            coEvery { setAllPersistentWebSocketEnabled(any()) } returns SetAllPersistentWebSocketEnabledResult.Success
         }
 
         fun withPendingMessagesDisabled() = apply {

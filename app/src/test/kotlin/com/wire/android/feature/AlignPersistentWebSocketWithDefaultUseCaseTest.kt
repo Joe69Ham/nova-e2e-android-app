@@ -27,6 +27,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class AlignPersistentWebSocketWithDefaultUseCaseTest {
@@ -39,6 +40,8 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
 
     @Test
     fun `given always-on build, when a valid account stored off, then turn the stored value on and never off`() = runTest {
+        val stub = setAllUseCase
+        coEvery { stub(true) } returns SetAllPersistentWebSocketEnabledResult.Success
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(
             listOf(userA, userB),
             listOf(PersistentWebSocketStatus(userA, false), PersistentWebSocketStatus(userB, true))
@@ -88,7 +91,8 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
 
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
-        coVerify(exactly = 1) { setAll(true) }
+        // first attempt plus three retries, then it waits for the next change or app start
+        coVerify(exactly = 4) { setAll(true) }
     }
 
     @Test
@@ -97,6 +101,70 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
         coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound)
 
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+
+        coVerify(exactly = 4) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when the first attempt fails and a retry succeeds, then stop retrying`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returnsMany listOf(
+            SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound),
+            SetAllPersistentWebSocketEnabledResult.Success,
+        )
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+
+        coVerify(exactly = 2) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when the first attempt succeeds, then do not retry`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Success
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+
+        coVerify(exactly = 1) { setAll(true) }
+    }
+
+    @Test
+    fun `given always-on build, when aligning succeeds, then schedule the connection check once`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Success
+        var scheduled = 0
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { scheduled++ }) { true }(
+            listOf(userA),
+            listOf(PersistentWebSocketStatus(userA, false))
+        )
+
+        assertEquals(1, scheduled)
+    }
+
+    @Test
+    fun `given always-on build, when every attempt fails, then do not schedule the connection check`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Failure(StorageFailure.DataNotFound)
+        var scheduled = 0
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { scheduled++ }) { true }(
+            listOf(userA),
+            listOf(PersistentWebSocketStatus(userA, false))
+        )
+
+        assertEquals(0, scheduled)
+    }
+
+    @Test
+    fun `given always-on build, when scheduling the check throws, then the alignment still counts as done`() = runTest {
+        val setAll = setAllUseCase
+        coEvery { setAll(true) } returns SetAllPersistentWebSocketEnabledResult.Success
+
+        AlignPersistentWebSocketWithDefaultUseCase(coreLogic, onAligned = { error("no work manager") }) { true }(
+            listOf(userA),
+            listOf(PersistentWebSocketStatus(userA, false))
+        )
 
         coVerify(exactly = 1) { setAll(true) }
     }

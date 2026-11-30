@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -108,7 +109,13 @@ class GlobalObserversManager @Inject constructor(
     }
 
     private suspend fun alignPersistentWebSocketWithBuildDefault() {
-        val result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
+        var result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
+        for (wait in alignPersistentWebSocketWithDefault.retryDelays) {
+            if (result is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) break
+            appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, retrying the alignment in $wait")
+            delay(wait)
+            result = coreLogic.getGlobalScope().observePersistentWebSocketConnectionStatus()
+        }
         if (result !is ObservePersistentWebSocketConnectionStatusUseCase.Result.Success) {
             appLogger.w("GlobalObserversManager: could not read persistent web socket statuses, no alignment with the build default")
             return
