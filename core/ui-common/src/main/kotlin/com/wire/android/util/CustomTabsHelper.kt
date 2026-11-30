@@ -17,6 +17,7 @@
  */
 package com.wire.android.util
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -45,6 +46,11 @@ object CustomTabsHelper {
 
     @JvmStatic
     fun launchUri(context: Context, uri: Uri) {
+        if (uri.scheme.equals("mailto", ignoreCase = true)) {
+            // Nova E2E: e.g. "Report misuse" opens the mail app, Custom Tabs only handle web pages
+            launchMailTo(context, uri)
+            return
+        }
         try {
             val customTabsIntent = buildCustomTabIntent(context)
             customTabsIntent.launchUrl(context, uri)
@@ -55,6 +61,23 @@ object CustomTabsHelper {
                 jsonStringKeyValues = mapOf("targetURI" to uri),
                 error = exception
             )
+        }
+    }
+
+    private fun launchMailTo(context: Context, uri: Uri) {
+        try {
+            val intent = Intent(Intent.ACTION_SENDTO, uri)
+            if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (exception: ActivityNotFoundException) {
+            AppJsonStyledLogger.log(
+                level = KaliumLogLevel.ERROR,
+                leadingMessage = "CustomTabsHelper",
+                jsonStringKeyValues = mapOf("targetURI" to "mailto"),
+                error = exception
+            )
+            // no mail app: open the support page instead of doing nothing
+            launchUri(context, Uri.parse(context.getString(R.string.url_support)))
         }
     }
 

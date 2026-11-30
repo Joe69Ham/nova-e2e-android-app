@@ -33,7 +33,7 @@
     <string name="content_description_add_contact">Add contact</string>
     <string name="content_description_open_link_label">open link</string>
     <string name="url_support" translatable="false">https://novaos.cloud/e2e</string>
-    <string name="url_report_misuse" translatable="false">https://novaos.cloud/e2e</string>
+    <string name="url_report_misuse" translatable="false" formatted="false">mailto:e2e@novaos.cloud?subject=Report%20misuse%20-%20Nova%20E%C2%B2E</string>
     <string name="url_create_account_learn_more" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_decryption_failure_learn_more" translatable="false">https://novaos.cloud/e2e</string>
     <string name="url_federation_support" translatable="false">https://novaos.cloud/e2e</string>
