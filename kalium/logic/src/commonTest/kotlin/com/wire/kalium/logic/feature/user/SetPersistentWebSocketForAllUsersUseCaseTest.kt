@@ -206,8 +206,8 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
 
     @Test
     fun givenTheBuildDefaultIsNotForced_whenAligned_thenNothingIsReadOrWritten() = runTest {
-        // Only the runtime value decides: also with the fixed build value set, `forced = false` aligns nothing.
-        val fixture = Fixture(listOf(UserId("a", "wire.test")), forcedByBuildDefault = true)
+        // Only the runtime value decides: `forced = false` aligns nothing.
+        val fixture = Fixture(listOf(UserId("a", "wire.test")))
         fixture.repositories.first().updateNativePushState<Unit> { NativePushStateTransition(it.copy(webSocketUserOff = true), Unit) }
         val before = fixture.states()
 
@@ -285,8 +285,8 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
     }
 
     @Test
-    fun givenOnlyTheAppForcesTheWebSocketAtRuntime_whenAligned_thenItIsOnAndAnUnwrittenTargetIsMarkedAsForcedAtRuntime() = runTest {
-        val fixture = Fixture(listOf(UserId("a", "wire.test")), forcedByBuildDefault = false)
+    fun givenTheAlignmentIsForced_whenTheWriteFails_thenTheTargetIsRecordedAsTheBuildDefaults() = runTest {
+        val fixture = Fixture(listOf(UserId("a", "wire.test")))
         everySuspend { fixture.sessionRepository.setPersistentWebSocketEnabled(any(), any()) } returns
                 Either.Left(StorageFailure.DataNotFound)
 
@@ -295,35 +295,20 @@ class SetPersistentWebSocketForAllUsersUseCaseTest {
         val state = fixture.states().first()
         assertEquals(true, state.webSocketTarget)
         assertTrue(state.webSocketTargetByBuildDefault)
-        assertTrue(state.webSocketTargetForcedAtRuntime)
         assertNull(state.webSocketMdm)
     }
 
     @Test
-    fun givenOnlyTheAppForcesTheWebSocketAtRuntime_whenAligned_thenEveryAccountIsOn() = runTest {
-        val fixture = Fixture(listOf(UserId("a", "wire.test"), UserId("b", "wire.test")), forcedByBuildDefault = false)
+    fun givenTheAlignmentIsForced_whenAligned_thenEveryAccountIsOn() = runTest {
+        val fixture = Fixture(listOf(UserId("a", "wire.test"), UserId("b", "wire.test")))
 
         assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, fixture.alignUseCase(forced = true))
 
         assertEquals(true, fixture.bulkEnabled)
         fixture.states().forEach {
             assertNull(it.webSocketTarget)
-            assertFalse(it.webSocketTargetForcedAtRuntime)
+            assertFalse(it.webSocketTargetByBuildDefault)
         }
-    }
-
-    @Test
-    fun givenTheFixedBuildDefault_whenAlignedAndTheWriteFails_thenTheTargetIsNotMarkedAsForcedAtRuntime() = runTest {
-        val fixture = Fixture(listOf(UserId("a", "wire.test")), forcedByBuildDefault = true)
-        everySuspend { fixture.sessionRepository.setPersistentWebSocketEnabled(any(), any()) } returns
-                Either.Left(StorageFailure.DataNotFound)
-
-        assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(fixture.alignUseCase(forced = true))
-
-        val state = fixture.states().first()
-        assertEquals(true, state.webSocketTarget)
-        assertTrue(state.webSocketTargetByBuildDefault)
-        assertFalse(state.webSocketTargetForcedAtRuntime)
     }
 
     @Test

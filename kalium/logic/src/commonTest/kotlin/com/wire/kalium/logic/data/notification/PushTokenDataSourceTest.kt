@@ -137,6 +137,20 @@ class PushTokenDataSourceTest {
     }
 
     @Test
+    fun aRecordWithTheFormerForcedAtRuntimeFieldIsStillRead() = runTest {
+        dao.insertValue(
+            """{"pending":false,"webSocketTarget":true,"webSocketTargetByBuildDefault":true,""" +
+                """"webSocketTargetForcedAtRuntime":true,"webSocketSettingRevision":3}""",
+            NATIVE_PUSH_STATE_KEY
+        )
+        val state = state()
+        assertFalse(state.pending)
+        assertEquals(true, state.webSocketTarget)
+        assertTrue(state.webSocketTargetByBuildDefault)
+        assertEquals(3L, state.webSocketSettingRevision)
+    }
+
+    @Test
     fun readAndWriteFailuresAreReported() = runTest {
         dao.failingWrites += NATIVE_PUSH_STATE_KEY
         val write = repository.setUpdateFirebaseTokenFlag(true)

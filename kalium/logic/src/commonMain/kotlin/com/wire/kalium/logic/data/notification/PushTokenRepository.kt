@@ -85,18 +85,12 @@ internal data class NativePushState(
     @SerialName("webSocketTarget") val webSocketTarget: Boolean? = null,
     /**
      * [webSocketTarget] was recorded by the build default (AlignPersistentWebSocketWithBuildDefaultUseCase), not by the
-     * user or MDM. Such a target is only written while the build default still forces the websocket; a process without
-     * it drops the target without changing the status.
+     * user or MDM. Such a target is only written while the fixed build default forces the websocket; a process without
+     * it drops the target without changing the status, also if the app forced the alignment only at runtime (its
+     * alignment at the next start records a target that still applies again). The former field
+     * `webSocketTargetForcedAtRuntime` of stored states is ignored when decoding (`ignoreUnknownKeys`).
      */
     @SerialName("webSocketTargetByBuildDefault") val webSocketTargetByBuildDefault: Boolean = false,
-    /**
-     * Only together with [webSocketTargetByBuildDefault]: the alignment was forced by the app at runtime (e.g. no Google
-     * services on the device) while the fixed build default did not force the websocket. Such a target is also written
-     * by a process without the fixed build default. Default `false`: a target stored before this field existed keeps
-     * its meaning (recorded under the fixed build default). Cleared together with [webSocketTargetByBuildDefault].
-     */
-    @SerialName("webSocketTargetForcedAtRuntime") val webSocketTargetForcedAtRuntime: Boolean = false,
-    /** Status MDM set for this account. The app never changes the websocket on its own while it is set. */
     @SerialName("webSocketMdm") val webSocketMdm: Boolean? = null,
     /**
      * The user turned the persistent websocket off. The app never turns it on again on its own (not even after

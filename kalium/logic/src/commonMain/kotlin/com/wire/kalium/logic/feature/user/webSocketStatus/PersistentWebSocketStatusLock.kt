@@ -53,7 +53,6 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
     webSocketFallbackPending = false,
     webSocketTarget = enabled,
     webSocketTargetByBuildDefault = false,
-    webSocketTargetForcedAtRuntime = false,
     // A user choice replaces an earlier MDM value (the app only offers it while MDM does not enforce anything).
     webSocketMdm = if (byMdm) enabled else null,
     // The user's own choice holds until the user changes it again; MDM does not decide it for them.
@@ -65,8 +64,8 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
  * The build default forces the persistent websocket on (the switch is fixed "on"): records "on" as the target, in one
  * write before the status itself, like [withWebSocketSetting], marked as [NativePushState.webSocketTargetByBuildDefault]
  * (written later only while the build default still forces the websocket, see [finishWebSocketSetting]). It is neither
- * MDM nor a user choice and records nothing else: a user "off" ([NativePushState.webSocketUserOff]) and the app's own
- * markers ([NativePushState.webSocketAutoEnabled], [NativePushState.webSocketFallbackPending]) are kept. Under the build
+ * MDM nor a user choice: a user "off" ([NativePushState.webSocketUserOff]) is kept, and under the fixed build default
+ * so are the app's own markers ([NativePushState.webSocketAutoEnabled], [NativePushState.webSocketFallbackPending]). Under the build
  * default they are only ignored, so a later build without it behaves as before: it never turns the websocket on again
  * for a user who turned it off.
  * @return `null` if MDM set the websocket of this account ([NativePushState.webSocketMdm], "on" or "off": MDM wins) or
@@ -74,7 +73,11 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
  * skipped and that setting stays as it is, so its PushTokenUpdater still writes it at the next start (also in a build
  * without the build default). Replacing it would lose e.g. a user "off" whose status write failed.
  * @param forcedAtRuntime the app forced the alignment at runtime while the fixed build default does not force the
- * websocket ([NativePushState.webSocketTargetForcedAtRuntime])
+ * websocket: its PushTokenUpdater does not know that and would act on the app's markers as without it (e.g. a pending
+ * cleanup turning an automatic websocket off again). The "on" then belongs to the runtime value, so the automatic
+ * marker ([NativePushState.webSocketAutoEnabled]) and a pending fallback ([NativePushState.webSocketFallbackPending])
+ * are forgotten in this same write; a pending cleanup then only finishes its server flag. Under the fixed build
+ * default they are kept (only ignored), as described above.
  */
 internal fun NativePushState.withBuildDefaultWebSocket(forcedAtRuntime: Boolean): NativePushState? =
     if (webSocketMdm != null || (webSocketTarget != null && !webSocketTargetByBuildDefault)) {
@@ -83,7 +86,8 @@ internal fun NativePushState.withBuildDefaultWebSocket(forcedAtRuntime: Boolean)
         copy(
             webSocketTarget = true,
             webSocketTargetByBuildDefault = true,
-            webSocketTargetForcedAtRuntime = forcedAtRuntime,
+            webSocketAutoEnabled = webSocketAutoEnabled && !forcedAtRuntime,
+            webSocketFallbackPending = webSocketFallbackPending && !forcedAtRuntime,
             webSocketSettingRevision = webSocketSettingRevision + 1,
         )
     }
@@ -106,7 +110,6 @@ internal suspend fun PushTokenRepository.forgetWebSocketTarget(revision: Long): 
         val forgotten = state.copy(
             webSocketTarget = null,
             webSocketTargetByBuildDefault = false,
-            webSocketTargetForcedAtRuntime = false,
         )
         NativePushStateTransition(if (written) forgotten else null, Unit)
     }
@@ -115,8 +118,9 @@ internal suspend fun PushTokenRepository.forgetWebSocketTarget(revision: Long): 
  * Must run inside [PersistentWebSocketStatusLock]. Writes a user or MDM target that was recorded but maybe not written
  * (failed write, process death), then forgets it. A target of the build default
  * ([NativePushState.webSocketTargetByBuildDefault]) is written only while [forcedByBuildDefault] (the fixed build value)
- * is set or if the app forced it at runtime ([NativePushState.webSocketTargetForcedAtRuntime], e.g. no Google services);
- * otherwise (a build without the fixed build default started meanwhile) it is dropped without changing the status.
+ * is set; otherwise it is dropped without changing the status, also if the app had forced the alignment at runtime
+ * (e.g. no Google services). This process does not know the app's current runtime value; the app aligns at every start
+ * with it and records a target that still applies again itself.
  * @return `true` if no target is left, so the app may act on the websocket
  */
 internal suspend fun finishWebSocketSetting(
@@ -130,8 +134,11 @@ internal suspend fun finishWebSocketSetting(
         return false
     }
     val target = state.webSocketTarget ?: return true
-    if (state.webSocketTargetByBuildDefault && !forcedByBuildDefault && !state.webSocketTargetForcedAtRuntime) {
-        kaliumLogger.i("The build default no longer forces the websocket, dropping its unwritten setting")
+    // Only the fixed build value may resume a target of the alignment. Forced at runtime, it is dropped: the app's own
+    // alignment runs at every start with the current runtime value and records a target that still applies again
+    // itself, while writing it here could turn the websocket on after the app stopped forcing it.
+    if (state.webSocketTargetByBuildDefault && !forcedByBuildDefault) {
+        kaliumLogger.i("The fixed build default does not force the websocket, dropping the unwritten alignment target")
         return pushTokenRepository.forgetWebSocketTarget(state.webSocketSettingRevision)
             .onFailure { kaliumLogger.e("Failed to drop the unwritten websocket setting of the build default: $it") }
             .isRight()

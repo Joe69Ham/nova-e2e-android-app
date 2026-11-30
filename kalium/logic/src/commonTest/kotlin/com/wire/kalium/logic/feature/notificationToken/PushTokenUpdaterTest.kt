@@ -1419,25 +1419,32 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenAnUnwrittenTargetForcedOnlyAtRuntime_whenABuildWithoutTheDefaultStarts_thenItIsStillWritten() = runTest {
+    fun givenAnUnwrittenTargetForcedOnlyAtRuntime_whenABuildWithoutTheDefaultStarts_thenItIsDroppedUntilTheNextAlignment() = runTest {
         // E.g. a Play build without WEBSOCKET_ENABLED_BY_DEFAULT on a device without Google services.
         val arrangement = Arrangement(this, webSocketForcedByBuildDefault = false).withRegistered()
         arrangement.bulkWriteFails = true
         assertIs<AlignPersistentWebSocketWithBuildDefaultResult.Failure>(arrangement.alignWithBuildDefault(forced = true))
         assertEquals(true, arrangement.state().webSocketTarget)
         assertTrue(arrangement.state().webSocketTargetByBuildDefault)
-        assertTrue(arrangement.state().webSocketTargetForcedAtRuntime)
 
+        // The updater does not know the app's current runtime value: no status write.
         arrangement.newProcess(webSocketForcedByBuildDefault = false)
 
-        assertTrue(arrangement.webSocketOn)
-        assertEquals(listOf(true), arrangement.webSocketWrites)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(emptyList(), arrangement.webSocketWrites)
         val state = arrangement.state()
         assertNull(state.webSocketTarget)
         assertFalse(state.webSocketTargetByBuildDefault)
-        assertFalse(state.webSocketTargetForcedAtRuntime)
         assertNull(state.webSocketMdm)
         assertFalse(state.webSocketAutoEnabled)
+
+        // The app's alignment at this start, still forced at runtime, turns it on.
+        arrangement.bulkWriteFails = false
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault(forced = true))
+
+        assertTrue(arrangement.webSocketOn)
+        assertNull(arrangement.state().webSocketTarget)
+        assertFalse(arrangement.state().webSocketTargetByBuildDefault)
     }
 
     @Test
@@ -1452,6 +1459,40 @@ class PushTokenUpdaterTest {
         assertEquals(1, arrangement.bulkWrites)
         assertTrue(arrangement.state().webSocketUserOff)
         assertNull(arrangement.state().webSocketTarget)
+    }
+
+    @Test
+    fun givenAPendingCleanupAndAnAutomaticMarker_whenAlignedOnlyAtRuntime_thenTheUpdaterStartKeepsTheWebSocketOn() = runTest {
+        val server = ServerRow(supported = false)
+        val arrangement = Arrangement(this, server = server, webSocketForcedByBuildDefault = false).withCleanupPending()
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault(forced = true))
+        // The "on" belongs to the runtime value now: the marker is forgotten in the same write as the target.
+        assertFalse(arrangement.state().webSocketAutoEnabled)
+        assertTrue(arrangement.state().cleanupPending)
+
+        arrangement.start()
+
+        assertTrue(arrangement.webSocketOn)
+        assertFalse(false in arrangement.webSocketWrites)
+        val state = arrangement.state()
+        assertFalse(state.webSocketAutoEnabled)
+        assertFalse(state.cleanupPending)
+        assertNull(state.webSocketTarget)
+        // Only the server flag of the cleanup is finished.
+        assertTrue(server.supported)
+    }
+
+    @Test
+    fun givenAPendingCleanupAndAnAutomaticMarker_whenAlignedUnderTheFixedBuildDefault_thenTheMarkerIsKept() = runTest {
+        val arrangement = Arrangement(this, webSocketForcedByBuildDefault = true).withCleanupPending()
+
+        assertEquals(AlignPersistentWebSocketWithBuildDefaultResult.Success, arrangement.alignWithBuildDefault(forced = true))
+        arrangement.start()
+
+        assertTrue(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertTrue(arrangement.state().cleanupPending)
     }
 
     @Test

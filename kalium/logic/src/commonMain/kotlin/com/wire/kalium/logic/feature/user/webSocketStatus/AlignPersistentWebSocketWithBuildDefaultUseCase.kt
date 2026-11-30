@@ -34,9 +34,12 @@ import kotlinx.coroutines.sync.withLock
  * KaliumConfigs.persistentWebSocketForcedByBuildDefault): turns it on for every valid account MDM did not set. Unlike
  * [SetPersistentWebSocketForAllUsersUseCase] (MDM) it records neither an MDM setting nor a user choice: a user "off"
  * and the markers of the native push fallback stay stored (ignored under the build default), so a later build without
- * the build default respects them again and never turns the websocket on for a user who turned it off. Its unwritten
- * target is marked as the build default's and dropped by such a build, unless the app forced it at runtime while the
- * fixed build value was not set (then it is written at the next start in any build). Not forced, it does nothing.
+ * the build default respects them again and never turns the websocket on for a user who turned it off. Forced only at
+ * runtime (the fixed build value not set), the automatic marker and a pending fallback of an aligned account are
+ * forgotten instead, so a pending cleanup cannot turn the aligned websocket off again. Its unwritten
+ * target is marked as the build default's and written at the next start only while the fixed build value is set;
+ * otherwise it is dropped, also if the app forced the alignment at runtime (the app aligns again at every start with its
+ * current runtime value and records a target that still applies again). Not forced, it does nothing.
  */
 public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
     /**
@@ -51,13 +54,14 @@ public interface AlignPersistentWebSocketWithBuildDefaultUseCase {
 /**
  * - [Success]: every account captured by this alignment (the valid accounts read at its start; one added later is not
  *   touched) is on now, or was skipped: MDM set its websocket ("on" or "off": MDM wins), or a user or MDM setting of it
- *   is still unwritten (kept, its PushTokenUpdater writes it at the account's next start). A written target that could
- *   not be forgotten is written again (same value) at the account's next start.
+ *   is still unwritten (kept, its PushTokenUpdater writes it at the account's next start), or it was logged out
+ *   meanwhile (the bulk status write only covers accounts that are still valid, `logout_reason IS NULL`). A written
+ *   target that could not be forgotten is written again (same value) at the account's next start.
  * - [NotForced]: called with `forced = false`; nothing was read or changed.
  * - [Failure]: not every account could be turned on. This can be a partial result: other accounts may already be on.
  *   An account that could not be recorded (storage failure, held by another process) is unchanged; one whose status
- *   write failed keeps "on" as its target and is turned on by its PushTokenUpdater at its next start (only if the build
- *   default still forces the websocket then). An unexpected exception is returned as a failure too. Calling again later
+ *   write failed keeps "on" as its target and is turned on by its PushTokenUpdater at its next start only if the fixed
+ *   build default forces the websocket then; otherwise the target is dropped and the next alignment writes it again. An unexpected exception is returned as a failure too. Calling again later
  *   is safe (idempotent).
  */
 public sealed class AlignPersistentWebSocketWithBuildDefaultResult {
@@ -83,7 +87,7 @@ internal class AlignPersistentWebSocketWithBuildDefaultUseCaseImpl(
             kaliumLogger.i("$TAG The persistent websocket is not forced by default, nothing to align")
             return AlignPersistentWebSocketWithBuildDefaultResult.NotForced
         }
-        // Forced only at runtime: its unwritten target must survive a process without the fixed build value.
+        // Forced only at runtime: the app's markers of an aligned account are forgotten (see withBuildDefaultWebSocket).
         return alignAllAccounts(forcedAtRuntime = !forcedByBuildDefault).fold(
             { AlignPersistentWebSocketWithBuildDefaultResult.Failure(it) },
             { AlignPersistentWebSocketWithBuildDefaultResult.Success }
