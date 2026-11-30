@@ -33,70 +33,79 @@ class AlignPersistentWebSocketWithDefaultUseCaseTest {
 
     private val userA = UserId("a", "e2e.novaos.cloud")
     private val userB = UserId("b", "e2e.novaos.cloud")
-    private val userGone = UserId("gone", "e2e.novaos.cloud")
     private val coreLogic: CoreLogic = mockk(relaxed = true)
-    private val setAllUseCase get() = coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault
+    private val alignUseCase get() = coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault
 
     @Test
-    fun `given always-on build, when a valid account stored off, then turn the stored value on and never off`() = runTest {
+    fun `given always-on build, when a valid account stored off, then align with forced true`() = runTest {
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(
             listOf(userA, userB),
             listOf(PersistentWebSocketStatus(userA, false), PersistentWebSocketStatus(userB, true))
         )
 
-        val setAll = setAllUseCase
-        coVerify(exactly = 1) { setAll() }
+        val align = alignUseCase
+        coVerify(exactly = 1) { align(true) }
+        coVerify(exactly = 0) { align(false) }
     }
 
     @Test
-    fun `given always-on build, when all valid accounts are already on, then write nothing`() = runTest {
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, true)))
+    fun `given always-on build, when all valid accounts are already on, then still align (every start clears stale markers)`() =
+        runTest {
+            AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, true)))
 
-        val setAll = setAllUseCase
-        coVerify(exactly = 0) { setAll() }
-    }
+            val align = alignUseCase
+            coVerify(exactly = 1) { align(true) }
+        }
 
     @Test
-    fun `given build where the connection is optional, when an account stored off, then write nothing`() = runTest {
+    fun `given build where the connection is optional, then pass forced false and change nothing in the app`() = runTest {
+        val align = alignUseCase
+        coEvery { align(false) } returns AlignPersistentWebSocketWithBuildDefaultResult.NotForced
+
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { false }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
-        val setAll = setAllUseCase
-        coVerify(exactly = 0) { setAll() }
+        coVerify(exactly = 1) { align(false) }
+        coVerify(exactly = 0) { align(true) }
     }
 
     @Test
-    fun `given always-on build, when only an account that is no longer valid stored off, then write nothing`() = runTest {
-        AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userGone, false)))
-
-        val setAll = setAllUseCase
-        coVerify(exactly = 0) { setAll() }
-    }
-
-    @Test
-    fun `given always-on build, when there are no valid accounts, then write nothing`() = runTest {
+    fun `given always-on build, when there are no valid accounts, then do not call`() = runTest {
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(emptyList(), listOf(PersistentWebSocketStatus(userA, false)))
 
-        val setAll = setAllUseCase
-        coVerify(exactly = 0) { setAll() }
+        val align = alignUseCase
+        coVerify(exactly = 0) { align(any()) }
     }
 
     @Test
-    fun `given always-on build, when writing fails, then the error is caught`() = runTest {
-        val setAll = setAllUseCase
-        coEvery { setAll() } throws IllegalStateException("db")
+    fun `given always-on build, when aligning throws, then the error is caught`() = runTest {
+        val align = alignUseCase
+        coEvery { align(true) } throws IllegalStateException("db")
 
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
-        coVerify(exactly = 1) { setAll() }
+        coVerify(exactly = 1) { align(true) }
     }
 
     @Test
     fun `given always-on build, when the storage reports a failure, then it is only logged`() = runTest {
-        val setAll = setAllUseCase
-        coEvery { setAll() } returns AlignPersistentWebSocketWithBuildDefaultResult.Failure(StorageFailure.DataNotFound)
+        val align = alignUseCase
+        coEvery { align(true) } returns AlignPersistentWebSocketWithBuildDefaultResult.Failure(StorageFailure.DataNotFound)
 
         AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { true }(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
 
-        coVerify(exactly = 1) { setAll() }
+        coVerify(exactly = 1) { align(true) }
+    }
+
+    @Test
+    fun `given always-on build, when the runtime value changes between calls, then each call passes the current value`() = runTest {
+        var alwaysOn = true
+        val useCase = AlignPersistentWebSocketWithDefaultUseCase(coreLogic) { alwaysOn }
+        useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+        alwaysOn = false
+        useCase(listOf(userA), listOf(PersistentWebSocketStatus(userA, false)))
+
+        val align = alignUseCase
+        coVerify(exactly = 1) { align(true) }
+        coVerify(exactly = 1) { align(false) }
     }
 }

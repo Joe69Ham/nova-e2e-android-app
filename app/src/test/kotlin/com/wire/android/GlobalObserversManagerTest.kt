@@ -107,7 +107,7 @@ class GlobalObserversManagerTest {
     }
 
     @Test
-    fun `given always-on websocket build and a valid account that stored off, when observing, then turn the stored value on`() {
+    fun `given always-on websocket build and a valid account that stored off, when observing, then align with forced true`() {
         val (arrangement, manager) = Arrangement()
             .withValidAccounts(listOf(TestUser.SELF_USER to null))
             .withPersistentWebSocketConnectionStatuses(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
@@ -118,11 +118,11 @@ class GlobalObserversManagerTest {
         manager.observe()
 
         val setAll = arrangement.setAllPersistentWebSocketEnabled
-        coVerify(exactly = 1) { setAll() }
+        coVerify(exactly = 1) { setAll(true) }
     }
 
     @Test
-    fun `given websocket optional build and a valid account that stored off, when observing, then keep the stored value`() {
+    fun `given websocket optional build and a valid account that stored off, when observing, then align with forced false only`() {
         val (arrangement, manager) = Arrangement()
             .withValidAccounts(listOf(TestUser.SELF_USER to null))
             .withPersistentWebSocketConnectionStatuses(listOf(PersistentWebSocketStatus(TestUser.SELF_USER.id, false)))
@@ -132,7 +132,8 @@ class GlobalObserversManagerTest {
         manager.observe()
 
         val setAll = arrangement.setAllPersistentWebSocketEnabled
-        coVerify(exactly = 0) { setAll() }
+        coVerify(exactly = 1) { setAll(false) }
+        coVerify(exactly = 0) { setAll(true) }
     }
 
     @Test

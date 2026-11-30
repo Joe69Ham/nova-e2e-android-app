@@ -36,8 +36,12 @@ import kotlinx.coroutines.CancellationException
  * Nova E2E (29.11.2026): when this build keeps the persistent connection always on (websocket on by default, or no Google
  * services), Network Settings only shows a fixed "ON" and offers no switch. Accounts that stored "off" earlier (signed in with
  * an older build) would then show "ON" but never get the connection, and without push they would receive nothing in the
- * background. This turns the stored value on, so the screen and the real behaviour match. It never turns anything off.
- * Called with every change of the valid accounts or of the stored values (GlobalObserversManager).
+ * background. kalium's AlignPersistentWebSocketWithBuildDefaultUseCase turns the stored value on (never off, never over MDM
+ * or an unwritten user/MDM setting) and, when forced only at runtime, forgets the native push fallback markers so a pending
+ * cleanup cannot turn the aligned websocket off again.
+ * Called at every app start (first emission in GlobalObserversManager) and with every change of the valid accounts or of the
+ * stored values, with the app's current runtime value as `forced`. kalium serializes it with the PushTokenUpdater of each
+ * account (PersistentWebSocketStatusLock), so it does not depend on which of them starts first.
  */
 @SingleIn(AppScope::class)
 class AlignPersistentWebSocketWithDefaultUseCase(
@@ -51,23 +55,18 @@ class AlignPersistentWebSocketWithDefaultUseCase(
         @KaliumCoreLogic coreLogic: CoreLogic,
     ) : this(coreLogic, { isWebsocketEnabledByDefault(context) })
 
-    suspend operator fun invoke(validUserIds: List<UserId>, statuses: List<PersistentWebSocketStatus>) {
+    suspend operator fun invoke(validUserIds: List<UserId>, @Suppress("UNUSED_PARAMETER") statuses: List<PersistentWebSocketStatus>) {
         if (validUserIds.isEmpty()) return
-        val anyValidAccountOff = statuses.any { it.userId in validUserIds && !it.isPersistentWebSocketEnabled }
-        if (!anyValidAccountOff || !isAlwaysOn()) return
         try {
-            // Only ever turns on. Not the MDM path: the accounts are not marked as set by MDM, and the native push
-            // fallback leaves the websocket alone in this build (kalium AlignPersistentWebSocketWithBuildDefaultUseCase).
-            when (val result = coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault()) {
-                is AlignPersistentWebSocketWithBuildDefaultResult.Failure ->
-                    appLogger.e("Nova: could not turn on the stored persistent connection value: ${result.failure}")
-                // Success, or nothing to do (e.g. not forced by the build default, accounts set by MDM are skipped)
-                else -> appLogger.i("Nova: persistent connection aligned with the build default: $result")
+            val result = coreLogic.getGlobalScope().alignPersistentWebSocketWithBuildDefault(forced = isAlwaysOn())
+            // Success and NotForced (connection optional in this build) need nothing here.
+            if (result is AlignPersistentWebSocketWithBuildDefaultResult.Failure) {
+                appLogger.e("Nova: could not align the stored persistent connection value: ${result.failure}")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            appLogger.e("Nova: could not turn on the stored persistent connection value", e)
+            appLogger.e("Nova: could not align the stored persistent connection value", e)
         }
     }
 }
