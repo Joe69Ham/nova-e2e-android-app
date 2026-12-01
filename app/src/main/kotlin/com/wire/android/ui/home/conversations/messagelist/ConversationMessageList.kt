@@ -19,6 +19,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -208,6 +209,11 @@ internal fun ConversationMessageList(
     }
     LaunchedEffect(lazyListState.firstVisibleItemIndex) {
         if (lazyListState.firstVisibleItemIndex == 0) novaUnseenCount.intValue = 0
+    }
+    // Nova E2E (Joe, 01.12.): Pfeil zeigt die Zahl ungelesener fremder Nachrichten (neuer als das Lesedatum) und
+    // springt beim Tippen zur ERSTEN ungelesenen. Gezählt werden nur geladene Nachrichten (Index: 0 = neueste).
+    val novaUnread by remember(lazyPagingMessages, lastUnreadMessageInstant) {
+        derivedStateOf { novaUnreadInfo(lazyPagingMessages.itemSnapshotList.items, lastUnreadMessageInstant) }
     }
 
     LaunchedEffect(lazyListState.isScrollInProgress) {
@@ -574,7 +580,11 @@ internal fun ConversationMessageList(
                 lazyPagingMessages = lazyPagingMessages,
                 playingAudioMessage = playingAudioMessage,
             )
-            JumpToLastMessageButton(lazyListState = lazyListState, unseenCount = novaUnseenCount.intValue)
+            JumpToLastMessageButton(
+                lazyListState = lazyListState,
+                unseenCount = maxOf(novaUnread.count, novaUnseenCount.intValue),
+                firstUnreadIndex = novaUnread.firstUnreadIndex,
+            )
         }
     }
 }
@@ -773,6 +783,34 @@ private fun MessageGroupDateTime(
     }
 }
 
+internal data class NovaUnreadInfo(val count: Int, val firstUnreadIndex: Int?)
+
+/** Ungelesen = fremde, normale Nachricht neuer als das Lesedatum; erste ungelesene = älteste davon (größter Index). */
+internal fun novaUnreadInfo(messages: List<UIMessage>, lastReadInstant: Instant?): NovaUnreadInfo {
+    if (lastReadInstant == null) return NovaUnreadInfo(0, null)
+    var count = 0
+    var firstUnreadIndex: Int? = null
+    messages.forEachIndexed { index, message ->
+        if (message is UIMessage.Regular && message.source != MessageSource.Self &&
+            message.header.messageTime.instant > lastReadInstant
+        ) {
+            count++
+            firstUnreadIndex = index
+        }
+    }
+    return NovaUnreadInfo(count, firstUnreadIndex)
+}
+
+/** Erste ungelesene oben im sichtbaren Bereich zeigen (Liste umgekehrt: Index 0 unten). */
+private suspend fun novaScrollFirstUnreadToTop(lazyListState: LazyListState, index: Int) {
+    lazyListState.scrollToItem(index)
+    val info = lazyListState.layoutInfo
+    val itemSize = info.visibleItemsInfo.firstOrNull { it.index == index }?.size ?: return
+    val delta = (info.viewportEndOffset - info.viewportStartOffset) - itemSize
+    // Rückwärts scrollen holt die neueren Nachrichten unter die erste ungelesene.
+    if (delta > 0) lazyListState.scrollBy(-delta.toFloat())
+}
+
 private fun updateLastReadMessage(
     lastVisibleMessage: UIMessage,
     lastUnreadMessageInstant: Instant?,
@@ -789,6 +827,7 @@ fun JumpToLastMessageButton(
     lazyListState: LazyListState,
     modifier: Modifier = Modifier,
     unseenCount: Int = 0,
+    firstUnreadIndex: Int? = null,
     coroutineScope: CoroutineScope = rememberCoroutineScope(),
 ) {
     val bottomPadding = dimensions().typingIndicatorHeight + dimensions().spacing8x
@@ -808,7 +847,12 @@ fun JumpToLastMessageButton(
             onClick = {
                 coroutineScope.launch {
                     lazyListState.stopScroll()
-                    lazyListState.animateScrollToItem(0)
+                    val target = firstUnreadIndex?.takeIf { it > 0 && it < lazyListState.firstVisibleItemIndex }
+                    if (target == null) {
+                        lazyListState.animateScrollToItem(0)
+                    } else {
+                        novaScrollFirstUnreadToTop(lazyListState, target)
+                    }
                 }
             },
             containerColor = MaterialTheme.wireColorScheme.secondaryText,
