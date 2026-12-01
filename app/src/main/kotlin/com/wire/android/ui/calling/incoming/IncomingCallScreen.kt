@@ -385,7 +385,11 @@ private fun IncomingCallContent(
         // DO NOTHING
     }
     // Nova E2E Variante D (Joe, 01.12.): kein eigenes Kamerabild vor dem Annehmen – die Kamera startet erst im Gespräch.
-    val incomingVideo = callState.isCameraOn
+    // Grok-Befund (übertragen von iOS): „Nur Audio“ schaltet isCameraOn vor dem Annehmen aus – ohne Merker sprang die
+    // Ansicht kurz auf „Eingehender Anruf“ mit Ablehnen/Nachricht/Annehmen. Einmal Video, bleibt Video bis zum Annehmen.
+    var startedAsVideo by remember { mutableStateOf(callState.isCameraOn) }
+    LaunchedEffect(callState.isCameraOn) { if (callState.isCameraOn) startedAsVideo = true }
+    val incomingVideo = startedAsVideo || callState.isCameraOn
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
         callState.callerName
     } else {

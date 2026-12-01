@@ -483,7 +483,11 @@ private fun NovaHaloRoundButton(button: NovaHaloButton, size: Dp) {
             color = NovaHalo.TextPrimary,
             fontSize = 13.sp,
             maxLines = 1,
+            // Grok-Befund (übertragen): lange Beschriftungen/große Schrift dürfen die Nachbarknöpfe nicht überlappen
+            overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
+                .widthIn(max = size + 12.dp)
                 .padding(top = 8.dp)
                 .clearAndSetSemantics { }
         )
