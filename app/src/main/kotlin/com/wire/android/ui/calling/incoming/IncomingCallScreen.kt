@@ -150,10 +150,17 @@ fun IncomingCallScreen(
         }
     }
 
+    // Nova E2E: „Mit Video“ schaltet die eigene Kamera erst beim echten Annehmen ein – nicht schon vor dem
+    // Mikrofon-/Entsperr-Dialog, der abgebrochen werden kann (Grok 02.12.).
+    var answerWithVideo by remember { mutableStateOf(false) }
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            incomingCallViewModel.acceptCall()
+            if (answerWithVideo) {
+                sharedCallingViewModel.setCameraThen(true) { incomingCallViewModel.acceptCall() }
+            } else {
+                incomingCallViewModel.acceptCall()
+            }
         },
         onPermissionDenied = {
             persistMicResult(MicrophoneStoredResult.Denied)
@@ -316,7 +323,14 @@ fun IncomingCallScreen(
             setCameraThen = ::setCameraThen,
             declineCall = incomingCallViewModel::declineCall,
             declineWithMessage = incomingCallViewModel::declineWithMessage,
-            acceptCall = ::beginAccept,
+            acceptCall = {
+                answerWithVideo = false
+                beginAccept()
+            },
+            acceptWithVideo = {
+                answerWithVideo = true
+                beginAccept()
+            },
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(
                     PermissionPermanentlyDeniedDialogState.Visible(
@@ -377,6 +391,7 @@ private fun IncomingCallContent(
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
+    acceptWithVideo: () -> Unit = acceptCall,
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
@@ -387,8 +402,10 @@ private fun IncomingCallContent(
     // Nova E2E Variante D (Joe, 01.12.): kein eigenes Kamerabild vor dem Annehmen – die Kamera startet erst im Gespräch.
     // Grok-Befund (übertragen von iOS): „Nur Audio“ schaltet isCameraOn vor dem Annehmen aus – ohne Merker sprang die
     // Ansicht kurz auf „Eingehender Anruf“ mit Ablehnen/Nachricht/Annehmen. Einmal Video, bleibt Video bis zum Annehmen.
-    var startedAsVideo by remember { mutableStateOf(callState.isCameraOn) }
-    LaunchedEffect(callState.isCameraOn) { if (callState.isCameraOn) startedAsVideo = true }
+    var startedAsVideo by remember { mutableStateOf(callState.isCameraOn || callState.isVideoCall) }
+    LaunchedEffect(callState.isCameraOn, callState.isVideoCall) {
+        if (callState.isCameraOn || callState.isVideoCall) startedAsVideo = true
+    }
     // Kalium meldet eingehend immer isCameraOn = false; ob es ein Videoanruf ist, sagt isVideoCall (Gerätetest 02.12.).
     val incomingVideo = startedAsVideo || callState.isCameraOn || callState.isVideoCall
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
@@ -400,7 +417,7 @@ private fun IncomingCallContent(
 
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
-            setCameraThen(true, acceptCall)
+            acceptWithVideo()
         },
         // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
         onPermissionDenied = {

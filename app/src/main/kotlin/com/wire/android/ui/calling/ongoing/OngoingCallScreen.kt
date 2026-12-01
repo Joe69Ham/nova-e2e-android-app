@@ -215,7 +215,7 @@ fun OngoingCallScreen(
         if (endedDetail != null) return
         endedDetail = durationNow ?: novaHaloFormatDuration(0)
         // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)
-        if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
+        ongoingCallViewModel.stopSendingVideoFeed() // immer: isCameraOn kann hier schon false sein (Grok 02.12.)
         sharedCallingViewModel.clearVideoPreview()
     }
     LaunchedEffect(endedDetail) {
