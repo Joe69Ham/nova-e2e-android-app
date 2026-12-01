@@ -37,6 +37,7 @@ import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
+import com.wire.kalium.logic.feature.message.SendTextMessageUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Suppress("LongParameterList")
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
@@ -61,6 +63,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
+    private val sendTextMessage: SendTextMessageUseCase,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -118,6 +121,22 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * Nova E2E Variante D (Joe, 01.12.): ablehnen, Schnellantwort senden, danach den Chat öffnen.
+     * Der Bildschirm bleibt bis zum Senden (höchstens [QUICK_REPLY_TIMEOUT_MS]) stehen; die Nachricht
+     * liegt danach in jedem Fall in der Warteschlange der Unterhaltung.
+     */
+    fun declineWithMessage(text: String) {
+        if (text.isBlank()) return declineCall()
+        viewModelScope.launch {
+            observeIncomingCallJob.cancel()
+            callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
+            launch { rejectCall(conversationId = conversationId) }
+            withTimeoutOrNull(QUICK_REPLY_TIMEOUT_MS) { sendTextMessage(conversationId, text) }
+            sendAction(IncomingCallViewActions.RejectedWithMessage(conversationId))
+        }
+    }
+
     private fun showJoinCallAnywayDialog() {
         incomingCallState = incomingCallState.copy(shouldShowJoinCallAnywayDialog = true)
     }
@@ -171,9 +190,11 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     companion object {
         const val DELAY_END_CALL = 200L
+        const val QUICK_REPLY_TIMEOUT_MS = 3_000L
     }
 }
 
 sealed interface IncomingCallViewActions {
     data class RejectedCall(val conversationId: ConversationId) : IncomingCallViewActions
+    data class RejectedWithMessage(val conversationId: ConversationId) : IncomingCallViewActions
 }

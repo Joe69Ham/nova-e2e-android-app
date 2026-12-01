@@ -39,6 +39,7 @@ data class CallState(
     val isOnFrontCamera: Boolean = true,
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,
+    val establishedTime: kotlin.time.Instant? = null,
     val conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
     val membership: Membership = Membership.None,
     val protocolInfo: Conversation.ProtocolInfo? = null,

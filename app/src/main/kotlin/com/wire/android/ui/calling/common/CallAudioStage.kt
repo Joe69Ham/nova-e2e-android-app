@@ -374,7 +374,7 @@ private fun PulseRings(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun rememberSystemAnimationsEnabled(): Boolean {
+internal fun rememberSystemAnimationsEnabled(): Boolean {
     if (LocalInspectionMode.current) return true
     val resolver = LocalContext.current.contentResolver
     val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -382,7 +382,7 @@ private fun rememberSystemAnimationsEnabled(): Boolean {
 }
 
 @Composable
-private fun rememberCallAvatarPainter(
+internal fun rememberCallAvatarPainter(
     avatarAsset: ImageAsset.UserAvatarAsset?,
     showPictureInPreview: Boolean,
 ): Painter? {

@@ -79,6 +79,9 @@ class IncomingCallViewModelTest {
         lateinit var muteCall: MuteCallUseCase
 
         @MockK
+        lateinit var sendTextMessage: com.wire.kalium.logic.feature.message.SendTextMessageUseCase
+
+        @MockK
         lateinit var callNotificationManager: CallNotificationManager
 
         @MockK
@@ -114,6 +117,7 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
+            sendTextMessage = sendTextMessage,
         )
     }
 
@@ -133,6 +137,34 @@ class IncomingCallViewModelTest {
             }
             assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
             assertEquals(IncomingCallViewActions.RejectedCall(dummyConversationId), awaitItem())
+        }
+    }
+
+    @Test
+    fun `given an incoming call, when the user declines with a message, then reject, send the text and open the chat`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .arrange()
+        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns io.mockk.mockk(relaxed = true)
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("Rufe gleich zurück.")
+
+            assertEquals(IncomingCallViewActions.RejectedWithMessage(dummyConversationId), awaitItem())
+            coVerify { arrangement.rejectCall(conversationId = dummyConversationId) }
+            coVerify { arrangement.sendTextMessage(dummyConversationId, "Rufe gleich zurück.", any(), any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun `given a blank quick reply, when declining with it, then it is a plain decline`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .arrange()
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("   ")
+
+            assertEquals(IncomingCallViewActions.RejectedCall(dummyConversationId), awaitItem())
+            coVerify(inverse = true) { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) }
         }
     }
 
