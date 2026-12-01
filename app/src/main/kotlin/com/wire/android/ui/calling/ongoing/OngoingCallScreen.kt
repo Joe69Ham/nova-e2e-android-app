@@ -207,7 +207,9 @@ fun OngoingCallScreen(
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
     // Nova E2E Variante D: „Anruf beendet · Dauer“ bleibt 2,5 s stehen und schließt sich dann selbst (Joe, 01.12.).
-    val durationNow = rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime)
+    // rememberUpdatedState: showEnded() wird aus früher gemerkten Lambdas (HandleActions/LaunchedEffect) gerufen;
+    // ohne das stand dort noch der Wert vor dem Verbinden → „Anruf beendet · 00:00“ (Gerätetest 02.12.).
+    val durationNow by rememberUpdatedState(rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime))
     var endedDetail by remember { mutableStateOf<String?>(null) }
     fun showEnded() {
         if (endedDetail != null) return
