@@ -831,8 +831,32 @@ fun novaHaloTimeOfDay(context: android.content.Context, millis: Long = System.cu
 
 const val NOVA_HALO_ENDED_VISIBLE_MS = 2_500L
 
-/** Chat öffnen über denselben Deep Link wie die Nachrichten-Benachrichtigung. */
-fun novaHaloOpenConversation(context: android.content.Context, conversationId: String, userId: String?) {
+/**
+ * Chat öffnen und danach das Anruffenster schließen. Anrufe laufen über dem Sperrbildschirm: erst entsperren lassen
+ * (wie beim Mikrofon-Hinweis), sonst bliebe der Chat hinter der Sperre und das Anruffenster wäre trotzdem zu (Grok 01.12.).
+ * Bricht der Nutzer das Entsperren ab, bleibt der Bildschirm stehen.
+ */
+fun novaHaloOpenConversationThenFinish(activity: android.app.Activity, conversationId: String, userId: String?) {
+    val openAndFinish = {
+        if (novaHaloOpenConversation(activity, conversationId, userId)) activity.finishAndRemoveTask()
+    }
+    val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
+    if (keyguard != null && keyguard.isKeyguardLocked && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        keyguard.requestDismissKeyguard(
+            activity,
+            object : android.app.KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    activity.runOnUiThread { openAndFinish() }
+                }
+            }
+        )
+    } else {
+        openAndFinish()
+    }
+}
+
+/** Chat öffnen über denselben Deep Link wie die Nachrichten-Benachrichtigung; false, wenn der Start scheitert. */
+fun novaHaloOpenConversation(context: android.content.Context, conversationId: String, userId: String?): Boolean {
     val uri = android.net.Uri.Builder()
         .scheme(com.wire.android.util.deeplink.DeepLinkProcessor.DEEP_LINK_SCHEME)
         .authority(com.wire.android.util.deeplink.DeepLinkProcessor.CONVERSATION_DEEPLINK_HOST)
@@ -843,5 +867,5 @@ fun novaHaloOpenConversation(context: android.content.Context, conversationId: S
         data = uri
         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    runCatching { context.startActivity(intent) }
+    return runCatching { context.startActivity(intent) }.isSuccess
 }

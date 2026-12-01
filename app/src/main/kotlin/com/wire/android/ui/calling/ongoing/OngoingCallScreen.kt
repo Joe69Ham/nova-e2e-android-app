@@ -25,11 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.wire.android.ui.calling.common.NovaHaloVideoHeader
 import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
-import androidx.compose.ui.platform.LocalContext
 import com.wire.android.ui.calling.common.NOVA_HALO_ENDED_VISIBLE_MS
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloFormatDuration
-import com.wire.android.ui.calling.common.novaHaloOpenConversation
+import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
 import kotlinx.coroutines.delay
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
@@ -208,11 +207,14 @@ fun OngoingCallScreen(
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
     // Nova E2E Variante D: „Anruf beendet · Dauer“ bleibt 2,5 s stehen und schließt sich dann selbst (Joe, 01.12.).
-    val context = LocalContext.current
     val durationNow = rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime)
     var endedDetail by remember { mutableStateOf<String?>(null) }
     fun showEnded() {
-        if (endedDetail == null) endedDetail = durationNow ?: novaHaloFormatDuration(0)
+        if (endedDetail != null) return
+        endedDetail = durationNow ?: novaHaloFormatDuration(0)
+        // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)
+        if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
+        sharedCallingViewModel.clearVideoPreview()
     }
     LaunchedEffect(endedDetail) {
         if (endedDetail != null) {
@@ -278,8 +280,11 @@ fun OngoingCallScreen(
     endedDetail?.let { detail ->
         val callState = sharedCallingViewModel.callState
         val openChat = {
-            novaHaloOpenConversation(context, callState.conversationId.toString(), ongoingCallViewModel.currentUserId.toString())
-            activity.finishAndRemoveTask()
+            novaHaloOpenConversationThenFinish(
+                activity,
+                callState.conversationId.toString(),
+                ongoingCallViewModel.currentUserId.toString()
+            )
         }
         NovaHaloEndedStage(
             name = callDisplayName(callState.conversationName),

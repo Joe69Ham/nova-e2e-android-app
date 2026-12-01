@@ -19,9 +19,8 @@
 package com.wire.android.ui.calling.incoming
 
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
+import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
 import com.wire.android.ui.calling.common.novaHaloTimeOfDay
-import com.wire.kalium.logic.data.call.CallStatus
-import com.wire.android.ui.calling.common.novaHaloOpenConversation
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
@@ -228,18 +227,19 @@ fun IncomingCallScreen(
         }
     }
     // Nova E2E Variante D: Anrufer hat aufgelegt, bevor angenommen wurde → „Verpasster Anruf · Uhrzeit“,
-    // bleibt stehen bis Zurückrufen, Nachricht oder Schließen (Joe, 01.12.). Selbst abgelehnt → schließen wie bisher.
-    var declinedByUser by remember { mutableStateOf(false) }
+    // bleibt stehen bis Zurückrufen, Nachricht oder Schließen (Joe, 01.12.). Ob verpasst, entscheidet das ViewModel
+    // aus Kaliums Abschlussgrund (nicht bei Ablehnen, „woanders angenommen“ oder Gruppen).
     var missedAt by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(incomingCallViewModel.incomingCallState.flowState) {
-        when (incomingCallViewModel.incomingCallState.flowState) {
+    val incomingState = incomingCallViewModel.incomingCallState
+    LaunchedEffect(incomingState.flowState, incomingState.missedCheckDone) {
+        when (incomingState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
-                val status = sharedCallingViewModel.callState.callStatus
-                val callerGaveUp = status == CallStatus.MISSED || status == CallStatus.CLOSED
-                if (!declinedByUser && callerGaveUp) {
-                    missedAt = novaHaloTimeOfDay(context)
-                } else {
-                    activity.finishAndRemoveTask()
+                if (incomingState.missedCheckDone) {
+                    if (incomingState.missedCall) {
+                        missedAt = novaHaloTimeOfDay(context)
+                    } else {
+                        activity.finishAndRemoveTask()
+                    }
                 }
             }
 
@@ -278,9 +278,12 @@ fun IncomingCallScreen(
         when (action) {
             is IncomingCallViewActions.RejectedCall -> activity.finishAndRemoveTask()
             is IncomingCallViewActions.RejectedWithMessage -> {
-                // Chat öffnen (gleicher Weg wie die Nachrichten-Benachrichtigung), dann Anruffenster schließen
-                novaHaloOpenConversation(context, action.conversationId.toString(), incomingCallViewModel.currentAccount.toString())
-                activity.finishAndRemoveTask()
+                // Chat öffnen (gleicher Weg wie die Nachrichten-Benachrichtigung, ggf. nach Entsperren), dann schließen
+                novaHaloOpenConversationThenFinish(
+                    activity,
+                    action.conversationId.toString(),
+                    incomingCallViewModel.currentAccount.toString()
+                )
             }
         }
     }
@@ -288,8 +291,11 @@ fun IncomingCallScreen(
     missedAt?.let { time ->
         val callState = sharedCallingViewModel.callState
         val openChat = {
-            novaHaloOpenConversation(context, callState.conversationId.toString(), incomingCallViewModel.currentAccount.toString())
-            activity.finishAndRemoveTask()
+            novaHaloOpenConversationThenFinish(
+                activity,
+                callState.conversationId.toString(),
+                incomingCallViewModel.currentAccount.toString()
+            )
         }
         NovaHaloEndedStage(
             name = callDisplayName(callState.conversationName),
@@ -308,14 +314,8 @@ fun IncomingCallScreen(
         IncomingCallContent(
             callState = callState,
             toggleVideo = ::toggleVideo,
-            declineCall = {
-                declinedByUser = true
-                incomingCallViewModel.declineCall()
-            },
-            declineWithMessage = { text ->
-                declinedByUser = true
-                incomingCallViewModel.declineWithMessage(text)
-            },
+            declineCall = incomingCallViewModel::declineCall,
+            declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(

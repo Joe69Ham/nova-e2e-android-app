@@ -41,6 +41,7 @@ import com.wire.kalium.logic.feature.call.usecase.ObserveJoinableCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveLastActiveCallWithSortedParticipantsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOngoingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveRecentlyEndedCallMetadataUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveSpeakerUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.RequestVideoStreamsUseCase
@@ -71,6 +72,10 @@ class CallsModule {
     @Provides
     fun provideGetIncomingCallsUseCase(callsScope: CallsScope): GetIncomingCallsUseCase =
         callsScope.getIncomingCalls
+
+    @Provides
+    fun provideObserveRecentlyEndedCallMetadataUseCase(callsScope: CallsScope): ObserveRecentlyEndedCallMetadataUseCase =
+        callsScope.observeRecentlyEndedCallMetadata
 
     @Provides
     fun provideRequestVideoStreamsUseCase(callsScope: CallsScope): RequestVideoStreamsUseCase =
