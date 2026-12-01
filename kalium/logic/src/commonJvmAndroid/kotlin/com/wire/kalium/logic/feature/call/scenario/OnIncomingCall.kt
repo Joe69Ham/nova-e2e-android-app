@@ -64,9 +64,11 @@ internal class OnIncomingCall(
                 status = status,
                 callerId = qualifiedIdMapper.fromStringToQualifiedID(userId),
                 isMuted = isMuted,
+                // Nova E2E: eigene Kamera bleibt bis zum Annehmen aus; nur das Kennzeichen „Videoanruf“ wird gemerkt.
                 isCameraOn = false,
                 type = mappedConversationType,
-                isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls
+                isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls,
+                isVideoCall = isVideoCall
             )
         }
     }

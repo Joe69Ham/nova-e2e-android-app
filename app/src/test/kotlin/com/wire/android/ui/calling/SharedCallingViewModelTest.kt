@@ -153,6 +153,20 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given an incoming video call, when observed, then it is marked as video call with the own camera off`() =
+        runTest(dispatchers.main()) {
+            val arrangement = Arrangement()
+            val (_, sharedCallingViewModel) = arrangement.arrange()
+            advanceUntilIdle()
+
+            arrangement.callFlow.emit(call.copy(status = CallStatus.INCOMING, isCameraOn = false, isVideoCall = true))
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.isVideoCall shouldBeEqualTo true
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+        }
+
+    @Test
     fun `given camera is turned on, when toggling video, then turn off video`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = true)

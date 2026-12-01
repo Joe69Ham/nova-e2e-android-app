@@ -389,7 +389,8 @@ private fun IncomingCallContent(
     // Ansicht kurz auf „Eingehender Anruf“ mit Ablehnen/Nachricht/Annehmen. Einmal Video, bleibt Video bis zum Annehmen.
     var startedAsVideo by remember { mutableStateOf(callState.isCameraOn) }
     LaunchedEffect(callState.isCameraOn) { if (callState.isCameraOn) startedAsVideo = true }
-    val incomingVideo = startedAsVideo || callState.isCameraOn
+    // Kalium meldet eingehend immer isCameraOn = false; ob es ein Videoanruf ist, sagt isVideoCall (Gerätetest 02.12.).
+    val incomingVideo = startedAsVideo || callState.isCameraOn || callState.isVideoCall
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
         callState.callerName
     } else {
@@ -599,7 +600,7 @@ fun PreviewNovaHaloIncomingVideo() = WireTheme {
             conversationId = ConversationId("value", "domain"),
             conversationName = ConversationName.Known("Sarah Miller"),
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
-            isCameraOn = true,
+            isVideoCall = true, // wie im echten Anruf: Kalium meldet isCameraOn = false
         ),
         setCameraThen = { _, then -> then() },
         declineCall = { },

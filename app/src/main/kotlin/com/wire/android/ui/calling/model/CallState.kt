@@ -40,6 +40,8 @@ data class CallState(
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,
     val establishedTime: kotlin.time.Instant? = null,
+    // Nova E2E: Anrufer hat einen Videoanruf gestartet (Kalium isVideoCall); eigene Kamera bleibt davon unberührt.
+    val isVideoCall: Boolean = false,
     val conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
     val membership: Membership = Membership.None,
     val protocolInfo: Conversation.ProtocolInfo? = null,

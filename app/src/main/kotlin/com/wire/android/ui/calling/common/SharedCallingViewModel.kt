@@ -170,6 +170,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                     isCameraOn = call.isCameraOn,
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
                     establishedTime = call.establishedTime,
+                    isVideoCall = call.isVideoCall,
                 )
             }
     }

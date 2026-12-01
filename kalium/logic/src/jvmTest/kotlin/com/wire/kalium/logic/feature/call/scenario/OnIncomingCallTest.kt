@@ -75,6 +75,37 @@ class OnIncomingCallTest {
     }
 
     @Test
+    fun givenIncomingVideoCall_whenIncomingCall_thenRememberVideoCallButKeepCameraOff() = testScope.runTest() {
+        val (arrangement, callback) = Arrangement(testScope)
+            .arrange()
+
+        callback.onIncomingCall(
+            conversationId = TestConversation.CONVERSATION.id.toString(),
+            messageTime = Uint32_t(value = 1),
+            userId = TestUser.USER_ID.toString(),
+            clientId = TestClient.CLIENT_ID.value,
+            isVideoCall = true,
+            shouldRing = true,
+            conversationType = ConversationTypeCalling.Conference.avsValue,
+            arg = null
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.createCall(
+                TestConversation.CONVERSATION.id,
+                ConversationTypeForCall.Conference,
+                CallStatus.INCOMING,
+                TestUser.USER_ID,
+                true,
+                false, // eigene Kamera bleibt aus
+                false,
+                true // Videoanruf
+            )
+        }
+    }
+
+    @Test
     fun givenOngoingCall_whenIncomingCall_thenCreateCallWithStatusStillOngoing() = testScope.runTest() {
         val (arrangement, callback) = Arrangement(testScope)
             .arrange()

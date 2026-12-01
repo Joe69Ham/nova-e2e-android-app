@@ -144,7 +144,8 @@ internal interface CallRepository {
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isVideoCall: Boolean = false
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
@@ -319,7 +320,8 @@ internal class CallDataSource(
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isVideoCall: Boolean
     ) = mutexProvider.withLock(
         key = conversationId,
         onWaitingToUnlock = {
@@ -362,7 +364,8 @@ internal class CallDataSource(
             callStatus = status,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
-            activeSpeakers = mapOf()
+            activeSpeakers = mapOf(),
+            isVideoCall = isVideoCall
         )
 
         val isCallInCurrentSession = _callMetadataProfile.value.containsKey(conversationId)
@@ -1007,7 +1010,8 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     participants = getFullParticipants(),
     maxParticipants = maxParticipants,
     raisedHands = handState?.raised.orEmpty(),
-    handRaiseGeneration = handState?.generation
+    handRaiseGeneration = handState?.generation,
+    isVideoCall = isVideoCall
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

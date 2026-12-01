@@ -51,7 +51,9 @@ data class CallMetadata(
     val activeSpeakers: Map<UserId, List<String>> = mapOf(),
     val users: List<OtherUserMinimized> = listOf(),
     val screenShareMetadata: CallScreenSharingMetadata = CallScreenSharingMetadata(),
-    val handState: CallHandState? = null
+    val handState: CallHandState? = null,
+    /** Nova E2E: incoming call was started as a video call by the caller (camera stays off here). */
+    val isVideoCall: Boolean = false
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }

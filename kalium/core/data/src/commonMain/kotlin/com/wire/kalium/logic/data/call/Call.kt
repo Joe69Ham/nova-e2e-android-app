@@ -51,5 +51,10 @@ data class Call(
     val maxParticipants: Int = 0, // Was used for tracking
     val raisedHands: List<CallHandIdentity> = emptyList(),
     /** Local participation identity for discarding obsolete command presentation. */
-    val handRaiseGeneration: String? = null
+    val handRaiseGeneration: String? = null,
+    /**
+     * Nova E2E: the caller started a video call (AVS isVideoCall). Only a hint for the incoming screen –
+     * the own camera stays off ([isCameraOn] = false) until the user turns it on after answering.
+     */
+    val isVideoCall: Boolean = false
 )
