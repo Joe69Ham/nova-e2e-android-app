@@ -20,6 +20,11 @@
 
 package com.wire.android.ui.calling.ongoing
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.wire.android.ui.calling.common.NovaHaloVideoHeader
+import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import androidx.compose.ui.platform.LocalContext
 import com.wire.android.ui.calling.common.NOVA_HALO_ENDED_VISIBLE_MS
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
@@ -97,6 +102,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
@@ -441,14 +447,20 @@ private fun OngoingCallContent(
     val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
     val showHalo = audioOnly && !isGroupCall
     val showTiles = !showHalo
+    // Nova E2E Variante D, 1:1-Video: Gegenüber im Vollbild, eigenes Bild klein oben rechts, Name/Zeit/E2E oben links.
+    // Die Knopf-Karte bleibt immer sichtbar (kein automatisches Ausblenden wie bei iOS, Mitte-Befund 01.12.).
+    val selfParticipant = participants.firstOrNull { it.isSelfUser }
+    val otherParticipant = participants.firstOrNull { !it.isSelfUser }
+    val showOneOnOneVideo = showTiles && !isGroupCall && participants.size == 2 &&
+        selfParticipant != null && otherParticipant != null
     val duration = rememberNovaHaloCallDuration(callState.establishedTime)
     Box(modifier = Modifier.fillMaxSize()) {
         NovaHaloBackdrop()
     WireBottomSheetScaffold(
         topBar = {
             OngoingCallTopBar(
-                conversationName = if (showHalo || isGroupCall) {
-                    "" // Name steht groß im Halo bzw. im Gruppenkopf
+                conversationName = if (showHalo || isGroupCall || showOneOnOneVideo) {
+                    "" // Name steht groß im Halo, im Gruppenkopf bzw. im Video-Kopf oben links
                 } else {
                     callDisplayName(callState.conversationName)
                 },
@@ -641,7 +653,22 @@ private fun OngoingCallContent(
                             }
                         }
 
-                        uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
+                        if (showOneOnOneVideo && uiCallParticipantToShowOnFullScreen == null) {
+                            NovaHaloOneOnOneVideo(
+                                callState = callState,
+                                other = otherParticipant!!,
+                                self = selfParticipant!!,
+                                height = this@BoxWithConstraints.maxHeight,
+                                name = callDisplayName(callState.conversationName),
+                                status = duration,
+                                requestVideoStreams = requestVideoStreams,
+                                setVideoPreview = setVideoPreview,
+                                clearVideoPreview = clearVideoPreview,
+                                flipCamera = flipCamera,
+                                othersVideosDisabled = othersVideosDisabled,
+                                onDoubleTap = onSelectedParticipant,
+                            )
+                        } else uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
                             FullScreenTile(
                                 callState = callState,
                                 selectedParticipant = uiCallParticipantToShowOnFullScreen,
@@ -776,6 +803,64 @@ private fun OngoingCallTopBar(
         }
     }
 }
+
+/** Nova E2E Variante D: laufender 1:1-Videoanruf. */
+@Composable
+private fun NovaHaloOneOnOneVideo(
+    callState: CallState,
+    other: UICallParticipant,
+    self: UICallParticipant,
+    height: Dp,
+    name: String,
+    status: String?,
+    requestVideoStreams: (participants: List<UICallParticipant>) -> Unit,
+    setVideoPreview: (View) -> Unit,
+    clearVideoPreview: () -> Unit,
+    flipCamera: () -> Unit,
+    othersVideosDisabled: Boolean,
+    onDoubleTap: (SelectedParticipant?) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        FullScreenTile(
+            callState = callState,
+            selectedParticipant = other,
+            height = height,
+            onDoubleTap = { onDoubleTap(SelectedParticipant(other.id, other.clientId, other.isSelfUser)) },
+            requestVideoStreams = requestVideoStreams,
+            setVideoPreview = setVideoPreview,
+            clearVideoPreview = clearVideoPreview,
+            isOnFrontCamera = callState.isOnFrontCamera,
+            flipCamera = flipCamera,
+            othersVideosDisabled = othersVideosDisabled,
+            contentPadding = 0.dp,
+        )
+        NovaHaloVideoHeader(
+            name = name,
+            status = status,
+            topPadding = 12.dp,
+            endPadding = NOVA_HALO_SELF_TILE_WIDTH + 28.dp,
+            modifier = Modifier.align(Alignment.TopStart),
+        )
+        ParticipantTile(
+            participantTitleState = self,
+            isSelfUserMuted = callState.isMuted ?: true,
+            isSelfUserCameraOn = callState.isCameraOn,
+            onSelfUserVideoPreviewCreated = setVideoPreview,
+            onClearSelfUserVideoPreview = clearVideoPreview,
+            isOnFrontCamera = callState.isOnFrontCamera,
+            flipCamera = flipCamera,
+            othersVideosDisabled = othersVideosDisabled,
+            shouldFillSelfUserCameraPreview = true,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 16.dp)
+                .size(width = NOVA_HALO_SELF_TILE_WIDTH, height = NOVA_HALO_SELF_TILE_WIDTH * 4 / 3)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+    }
+}
+
+private val NOVA_HALO_SELF_TILE_WIDTH = 108.dp
 
 @Composable
 private fun CallingControls(

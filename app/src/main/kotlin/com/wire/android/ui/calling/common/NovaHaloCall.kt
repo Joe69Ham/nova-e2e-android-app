@@ -702,8 +702,8 @@ fun novaHaloEndButton(onClick: () -> Unit, leave: Boolean = false): NovaHaloButt
 
 /** Kopf im Videoanruf: Name, Zeit/Status und „Ende-zu-Ende-verschlüsselt“ als Pille oben links. */
 @Composable
-fun NovaHaloVideoHeader(name: String, status: String?, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.padding(start = 20.dp, top = 64.dp, end = 120.dp)) {
+fun NovaHaloVideoHeader(name: String, status: String?, modifier: Modifier = Modifier, topPadding: Dp = 64.dp, endPadding: Dp = 120.dp) {
+    Column(modifier = modifier.padding(start = 20.dp, top = topPadding, end = endPadding)) {
         Text(
             text = name,
             color = NovaHalo.TextPrimary,
