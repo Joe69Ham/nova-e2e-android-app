@@ -110,7 +110,8 @@ object CallScreenStyle {
 
 @Composable
 fun isCallWideLayout(): Boolean =
-    LocalConfiguration.current.screenWidthDp >= CALL_WIDE_LAYOUT_MIN_WIDTH_DP
+    // Nova E2E: nur echte Tablets (kürzeste Seite), nicht Telefone im Querformat (Grok 01.12.)
+    LocalConfiguration.current.smallestScreenWidthDp >= CALL_WIDE_LAYOUT_MIN_WIDTH_DP
 
 @Composable
 fun callDisplayName(conversationName: ConversationName?): String = when (conversationName) {

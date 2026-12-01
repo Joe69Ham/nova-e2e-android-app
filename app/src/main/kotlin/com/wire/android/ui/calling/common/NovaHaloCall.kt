@@ -41,6 +41,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -112,6 +115,8 @@ object NovaHalo {
     val AccentLine = Brush.horizontalGradient(listOf(Teal, Blue))
 
     const val PORTRAIT_FRACTION = 0.40f
+    val ButtonMinSize = 48.dp
+    const val LABEL_MAX_FONT_SCALE = 1.3f
     val PortraitMaxWide = 420.dp
     const val RING_ROTATION_MS = 6000
     const val GLOW_BREATH_MS = 700 // hin und zurück = 1,4 s
@@ -414,12 +419,17 @@ fun NovaHaloControlCard(
             NovaHaloEncryptionLine()
             Spacer(modifier = Modifier.height(14.dp))
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.Top,
-        ) {
-            buttons.forEach { NovaHaloRoundButton(it, buttonSize) }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // Schmale Telefone, 5–6 Knöpfe: Kreise schrumpfen statt sich zu überlappen (Grok 01.12.)
+            val fitting = (maxWidth / buttons.size.coerceAtLeast(1)) - 8.dp
+            val size = min(buttonSize, fitting).coerceAtLeast(NovaHalo.ButtonMinSize)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Top,
+            ) {
+                buttons.forEach { NovaHaloRoundButton(it, size) }
+            }
         }
     }
 }
@@ -478,7 +488,8 @@ private fun NovaHaloRoundButton(button: NovaHaloButton, size: Dp) {
                 modifier = Modifier.size(size * 0.38f)
             )
         }
-        Text(
+        // Sehr große Schrift: Beschriftung weglassen, TalkBack liest weiter die contentDescription
+        if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= NovaHalo.LABEL_MAX_FONT_SCALE) Text(
             text = button.label,
             color = NovaHalo.TextPrimary,
             fontSize = 13.sp,
@@ -517,19 +528,16 @@ fun NovaHaloStage(
     val wide = isCallWideLayout()
     Box(modifier = modifier.fillMaxSize()) {
         NovaHaloBackdrop()
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        ) {
             // Platz für den Kreis: nie so groß, dass Name oder Knöpfe überdeckt werden (kleine Telefone, Querformat)
             val reserved = if (wide) 420.dp else 380.dp
             val portraitCap = ((maxHeight - reserved) / 1.7f).coerceAtLeast(96.dp)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp)
-                    .padding(top = 24.dp, bottom = 16.dp)
-            ) {
-                NovaHaloWordmark()
-                Spacer(modifier = Modifier.weight(1f))
+            val compact = maxHeight < NOVA_HALO_COMPACT_HEIGHT
+            val portraitAndTitle: @Composable () -> Unit = {
                 NovaHaloPortrait(
                     name = name,
                     avatarAsset = avatarAsset,
@@ -546,9 +554,40 @@ fun NovaHaloStage(
                     nameTrailing = nameTrailing,
                 )
                 belowTitle()
-                Spacer(modifier = Modifier.weight(if (wide) 0.6f else 1f))
-                NovaHaloControlCard(buttons = buttons)
-                if (wide) Spacer(modifier = Modifier.weight(0.4f))
+            }
+            val columnModifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+                .padding(top = 24.dp, bottom = 16.dp)
+            when {
+                // Telefon quer / große Schrift: alles scrollbar, Karte bleibt erreichbar (Grok 01.12.)
+                compact -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = columnModifier.verticalScroll(rememberScrollState())
+                ) {
+                    NovaHaloWordmark()
+                    portraitAndTitle()
+                    Spacer(modifier = Modifier.height(16.dp))
+                    NovaHaloControlCard(buttons = buttons)
+                }
+                // Tablet: Logo oben fest, Kreis + Name + Knöpfe als ein Block senkrecht mittig (Vorlage D)
+                wide -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = columnModifier) {
+                    NovaHaloWordmark()
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            portraitAndTitle()
+                            Spacer(modifier = Modifier.height(32.dp))
+                            NovaHaloControlCard(buttons = buttons)
+                        }
+                    }
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = columnModifier) {
+                    NovaHaloWordmark()
+                    Spacer(modifier = Modifier.weight(1f))
+                    portraitAndTitle()
+                    Spacer(modifier = Modifier.weight(1f))
+                    NovaHaloControlCard(buttons = buttons)
+                }
             }
         }
         topStart()
@@ -830,6 +869,7 @@ fun novaHaloTimeOfDay(context: android.content.Context, millis: Long = System.cu
     android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(millis))
 
 const val NOVA_HALO_ENDED_VISIBLE_MS = 2_500L
+private val NOVA_HALO_COMPACT_HEIGHT = 560.dp
 
 /**
  * Chat öffnen und danach das Anruffenster schließen. Anrufe laufen über dem Sperrbildschirm: erst entsperren lassen
