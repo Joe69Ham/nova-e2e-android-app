@@ -313,7 +313,7 @@ fun IncomingCallScreen(
     with(sharedCallingViewModel) {
         IncomingCallContent(
             callState = callState,
-            toggleVideo = ::toggleVideo,
+            setCameraThen = ::setCameraThen,
             declineCall = incomingCallViewModel::declineCall,
             declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
@@ -373,7 +373,7 @@ private fun android.content.Context.keyguardLocked(): Boolean =
 @Composable
 private fun IncomingCallContent(
     callState: CallState,
-    toggleVideo: () -> Unit,
+    setCameraThen: (on: Boolean, then: () -> Unit) -> Unit,
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
@@ -399,13 +399,11 @@ private fun IncomingCallContent(
 
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
-            if (!callState.isCameraOn) toggleVideo()
-            acceptCall()
+            setCameraThen(true, acceptCall)
         },
         // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
         onPermissionDenied = {
-            if (callState.isCameraOn) toggleVideo()
-            acceptCall()
+            setCameraThen(false, acceptCall)
         },
         onPermissionPermanentlyDenied = {
             onCameraPermissionPermanentlyDenied()
@@ -428,8 +426,7 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
                 onClick = {
-                    if (callState.isCameraOn) toggleVideo()
-                    acceptCall()
+                    setCameraThen(false, acceptCall)
                 },
             ),
             NovaHaloButton(
@@ -526,7 +523,7 @@ fun PreviewIncomingOneOnOneCallScreen() = WireTheme {
             conversationName = ConversationName.Known("Jon Doe"),
             conversationTypeForCall = ConversationTypeForCall.OneOnOne
         ),
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
         acceptCall = { },
@@ -545,7 +542,7 @@ fun PreviewIncomingCallWithPicture() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
         acceptCall = { },
@@ -565,7 +562,7 @@ fun PreviewIncomingCallTablet() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
         acceptCall = { },
@@ -585,7 +582,7 @@ fun PreviewIncomingGroupCallScreen() = WireTheme {
             callerName = "Jon Doe",
             conversationTypeForCall = ConversationTypeForCall.Conference
         ),
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
         acceptCall = { },
@@ -604,7 +601,7 @@ fun PreviewNovaHaloIncomingVideo() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             isCameraOn = true,
         ),
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
         acceptCall = { },

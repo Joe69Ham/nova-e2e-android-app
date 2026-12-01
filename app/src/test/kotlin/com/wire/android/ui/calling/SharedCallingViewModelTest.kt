@@ -165,6 +165,34 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given incoming video, when answering audio only, then video is stopped before answering`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = true)
+        var stoppedBeforeAnswer = false
+
+        sharedCallingViewModel.setCameraThen(false) {
+            stoppedBeforeAnswer = !sharedCallingViewModel.callState.isCameraOn
+        }
+        advanceUntilIdle()
+
+        stoppedBeforeAnswer shouldBeEqualTo true
+        coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+    }
+
+    @Test
+    fun `given camera already off, when answering audio only, then video state is not touched`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
+        var answered = false
+
+        sharedCallingViewModel.setCameraThen(false) { answered = true }
+        advanceUntilIdle()
+
+        answered shouldBeEqualTo true
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+    }
+
+    @Test
     fun `given camera is turned off, when toggling video, then turn on video`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
