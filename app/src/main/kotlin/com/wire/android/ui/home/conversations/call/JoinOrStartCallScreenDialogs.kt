@@ -37,7 +37,8 @@ sealed interface JoinOrStartCallScreenDialogType {
     data class JoinAnyway(val conversationId: ConversationId) : JoinOrStartCallScreenDialogType
     data class VerificationDegraded(
         val conversationId: ConversationId,
-        val conversationType: Conversation.Type
+        val conversationType: Conversation.Type,
+        val startWithVideo: Boolean = false,
     ) : JoinOrStartCallScreenDialogType
 
     data class OngoingActiveCall(val conversationId: ConversationId) : JoinOrStartCallScreenDialogType
@@ -45,7 +46,8 @@ sealed interface JoinOrStartCallScreenDialogType {
     data class CallConfirmation(
         val conversationId: ConversationId,
         val participantsCount: Int,
-        val conversationType: Conversation.Type
+        val conversationType: Conversation.Type,
+        val startWithVideo: Boolean = false,
     ) : JoinOrStartCallScreenDialogType
 
     sealed interface CallingFeatureUnavailable : JoinOrStartCallScreenDialogType {
@@ -78,7 +80,9 @@ fun JoinOrStartCallManager.HandleJoinOrStartCallScreenDialogs() = when (val dial
 
     is JoinOrStartCallScreenDialogType.CallConfirmation -> ConfirmStartCallDialog(
         participantsCount = dialogType.participantsCount,
-        onConfirm = { startCallAfterConfirmingParticipantsCount(dialogType.conversationId, dialogType.conversationType) },
+        onConfirm = {
+            startCallAfterConfirmingParticipantsCount(dialogType.conversationId, dialogType.conversationType, dialogType.startWithVideo)
+        },
         onDialogDismiss = ::dismissDialog
     )
 
@@ -94,7 +98,9 @@ fun JoinOrStartCallManager.HandleJoinOrStartCallScreenDialogs() = when (val dial
     )
 
     is JoinOrStartCallScreenDialogType.VerificationDegraded -> SureAboutCallingInDegradedConversationDialog(
-        callAnyway = { startCallAfterDegradedVerification(dialogType.conversationId, dialogType.conversationType) },
+        callAnyway = {
+            startCallAfterDegradedVerification(dialogType.conversationId, dialogType.conversationType, dialogType.startWithVideo)
+        },
         onDialogDismiss = ::dismissDialog
     )
 

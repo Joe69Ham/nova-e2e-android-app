@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -137,43 +138,67 @@ class JoinOrStartCallManager(
         }
     }
 
-    private suspend fun initiateCallInternal(conversationId: ConversationId) {
+    private suspend fun initiateCallInternal(conversationId: ConversationId, startWithVideo: Boolean = false) {
         establishedCallConversationId?.let {
             endCall(it)
         }
-        sendAction(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = pendingStartWithVideo))
-        pendingStartWithVideo = false
+        sendAction(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = startWithVideo))
     }
 
-    // Nova E2E: Video-Knopf – bleibt über Rückfrage-Dialoge (Teilnehmerzahl, Verifizierung) erhalten
-    private var pendingStartWithVideo = false
+    // Nova E2E: nur ein Startversuch zur Zeit – ein zweiter Tipp ersetzt den ersten (Grok 02.12.)
+    private var startCallJob: Job? = null
 
+    /**
+     * @param startWithVideo Nova E2E Video-Knopf: gilt nur für genau diesen Versuch und wird durch die Rückfrage-Dialoge
+     * (Teilnehmerzahl, Verifizierung) im Dialog-Zustand mitgetragen. Für Gruppen immer Audio.
+     */
     fun startCallIfPossible(
         conversationId: ConversationId,
         conversationType: Conversation.Type,
         shouldCheckParticipantCount: Boolean = true,
-        startWithVideo: Boolean? = null,
-    ) = scope.launch {
-        if (startWithVideo != null) pendingStartWithVideo = startWithVideo
-        startCallOrShowDialog(
-            conversationId = conversationId,
-            conversationType = conversationType,
-            shouldCheckParticipantCount = shouldCheckParticipantCount
-        )
+        startWithVideo: Boolean = false,
+    ): Job {
+        startCallJob?.cancel()
+        return scope.launch {
+            startCallOrShowDialog(
+                conversationId = conversationId,
+                conversationType = conversationType,
+                shouldCheckParticipantCount = shouldCheckParticipantCount,
+                startWithVideo = startWithVideo && conversationType == Conversation.Type.OneOnOne,
+            )
+        }.also { startCallJob = it }
     }
 
     @PackagePrivate
-    internal fun startCallAfterDegradedVerification(conversationId: ConversationId, conversationType: Conversation.Type) {
+    internal fun startCallAfterDegradedVerification(
+        conversationId: ConversationId,
+        conversationType: Conversation.Type,
+        startWithVideo: Boolean = false,
+    ) {
         scope.launch {
             onApplyConversationDegradation(conversationId)
-            startCallOrShowDialog(conversationId = conversationId, conversationType = conversationType, shouldCheckParticipantCount = true)
+            startCallOrShowDialog(
+                conversationId = conversationId,
+                conversationType = conversationType,
+                shouldCheckParticipantCount = true,
+                startWithVideo = startWithVideo,
+            )
         }
     }
 
     @PackagePrivate
-    internal fun startCallAfterConfirmingParticipantsCount(conversationId: ConversationId, conversationType: Conversation.Type) {
+    internal fun startCallAfterConfirmingParticipantsCount(
+        conversationId: ConversationId,
+        conversationType: Conversation.Type,
+        startWithVideo: Boolean = false,
+    ) {
         scope.launch {
-            startCallIfPossible(conversationId = conversationId, conversationType = conversationType, shouldCheckParticipantCount = false)
+            startCallIfPossible(
+                conversationId = conversationId,
+                conversationType = conversationType,
+                shouldCheckParticipantCount = false,
+                startWithVideo = startWithVideo,
+            )
         }
     }
 
@@ -181,24 +206,26 @@ class JoinOrStartCallManager(
         conversationId: ConversationId,
         conversationType: Conversation.Type,
         shouldCheckParticipantCount: Boolean = true,
+        startWithVideo: Boolean = false,
     ) {
         val participantsCount = if (shouldCheckParticipantCount) participantsCountForConversation(conversationId) else null
         when {
             !hasStableConnectivity() -> JoinOrStartCallScreenDialogType.NoConnectivity
             participantsCount != null && participantsCount > MAX_GROUP_SIZE_FOR_CALL_WITHOUT_ALERT ->
-                JoinOrStartCallScreenDialogType.CallConfirmation(conversationId, participantsCount, conversationType)
+                JoinOrStartCallScreenDialogType.CallConfirmation(conversationId, participantsCount, conversationType, startWithVideo)
             shouldInformAboutVerification(conversationId) ->
-                JoinOrStartCallScreenDialogType.VerificationDegraded(conversationId, conversationType)
-            else -> dialogTypeForCallAvailability(conversationId, conversationType)
+                JoinOrStartCallScreenDialogType.VerificationDegraded(conversationId, conversationType, startWithVideo)
+            else -> dialogTypeForCallAvailability(conversationId, conversationType, startWithVideo)
         }.also(::updateDialogType)
     }
 
     private suspend fun dialogTypeForCallAvailability(
         conversationId: ConversationId,
         conversationType: Conversation.Type,
+        startWithVideo: Boolean = false,
     ) = when (isConferenceCallingEnabled(conversationId, conversationType)) {
         ConferenceCallingResult.Enabled -> {
-            initiateCallInternal(conversationId)
+            initiateCallInternal(conversationId, startWithVideo)
             JoinOrStartCallScreenDialogType.None
         }
 
@@ -240,10 +267,7 @@ class JoinOrStartCallManager(
     }
 
     @PackagePrivate
-    internal fun dismissDialog() {
-        pendingStartWithVideo = false // abgebrochen: nächster Anruf startet wieder nach eigenem Knopf
-        updateDialogType(JoinOrStartCallScreenDialogType.None)
-    }
+    internal fun dismissDialog() = updateDialogType(JoinOrStartCallScreenDialogType.None)
 
     companion object {
         const val DELAY_END_CALL = 200L

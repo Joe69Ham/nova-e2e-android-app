@@ -49,7 +49,8 @@ fun incomingCallViewModel(conversationId: ConversationId): IncomingCallViewModel
 @Composable
 fun outgoingCallViewModel(conversationId: ConversationId, startWithVideo: Boolean = false): OutgoingCallViewModel =
     wireAssistedMetroViewModel<OutgoingCallViewModel, CallingManualViewModelFactory>(
-        instanceKey = "outgoing_$conversationId",
+        // Video/Audio im Schlüssel: ein ersetzender Intent mit anderem Typ bekommt kein altes ViewModel (Grok 02.12.)
+        instanceKey = "outgoing_${conversationId}_${if (startWithVideo) "video" else "audio"}",
     ) { _ ->
         outgoingCallViewModel(conversationId, startWithVideo)
     }

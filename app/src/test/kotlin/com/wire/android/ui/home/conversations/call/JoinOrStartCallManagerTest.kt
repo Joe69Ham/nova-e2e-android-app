@@ -216,6 +216,34 @@ class JoinOrStartCallManagerTest {
     }
 
     @Test
+    fun `given the video flag in a group, when starting a call, then it is an audio call`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withDegradedConversationNotified(true)
+            .arrange()
+
+        viewModel.actions.test {
+            viewModel.startCallIfPossible(conversationId, Conversation.Type.Group.Regular, startWithVideo = true)
+            advanceUntilIdle()
+
+            assertEquals(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = false), awaitItem())
+        }
+    }
+
+    @Test
+    fun `given a confirmed video call dialog, when continuing, then the video flag of that dialog is used`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withDegradedConversationNotified(true)
+            .arrange()
+
+        viewModel.actions.test {
+            viewModel.startCallAfterConfirmingParticipantsCount(conversationId, Conversation.Type.OneOnOne, startWithVideo = true)
+            advanceUntilIdle()
+
+            assertEquals(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = true), awaitItem())
+        }
+    }
+
+    @Test
     fun `given degraded verification acknowledged, when starting call, then initiate call immediately`() = runTest {
         val (_, viewModel) = Arrangement()
             .withDegradedConversationNotified(true)
