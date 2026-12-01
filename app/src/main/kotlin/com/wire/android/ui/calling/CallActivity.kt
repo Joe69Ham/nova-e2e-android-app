@@ -96,6 +96,8 @@ abstract class CallActivity : BaseActivity() {
         const val EXTRA_USER_ID = "user_id"
         const val EXTRA_SCREEN_TYPE = "screen_type"
         const val EXTRA_SHOULD_ANSWER_CALL = "should_answer_call"
+        // Nova E2E: ausgehender Anruf als Videoanruf (Video-Knopf im 1:1-Chat)
+        const val EXTRA_START_WITH_VIDEO = "start_with_video"
         const val TAG = "CallActivity"
 
         fun isIncomingCallIntent(intent: Intent?): Boolean =

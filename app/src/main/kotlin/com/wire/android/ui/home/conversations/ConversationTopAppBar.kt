@@ -96,7 +96,9 @@ fun ConversationScreenTopAppBar(
     onAudioPermissionPermanentlyDenied: () -> Unit,
     isInteractionEnabled: Boolean,
     isDropDownEnabled: Boolean = false,
-    containerColor: Color? = null
+    containerColor: Color? = null,
+    onVideoButtonClick: (() -> Unit)? = null,
+    onCameraPermissionPermanentlyDenied: () -> Unit = onAudioPermissionPermanentlyDenied,
 ) {
     val featureVisibilityFlags = LocalFeatureVisibilityFlags.current
     ConversationScreenTopAppBarContent(
@@ -111,7 +113,9 @@ fun ConversationScreenTopAppBar(
         onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
         isInteractionEnabled = isInteractionEnabled,
         isSearchEnabled = featureVisibilityFlags.ConversationSearchIcon,
-        containerColor = containerColor
+        containerColor = containerColor,
+        onVideoButtonClick = onVideoButtonClick,
+        onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
 }
 
@@ -130,6 +134,9 @@ private fun ConversationScreenTopAppBarContent(
     isSearchEnabled: Boolean,
     isDropDownEnabled: Boolean = false,
     containerColor: Color? = null
+,
+    onVideoButtonClick: (() -> Unit)? = null,
+    onCameraPermissionPermanentlyDenied: () -> Unit = {},
 ) {
 
     TopAppBar(
@@ -213,6 +220,11 @@ private fun ConversationScreenTopAppBarContent(
                     onPhoneButtonClick = onPhoneButtonClick,
                     isCallingEnabled = isInteractionEnabled,
                     onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
+                    // Nova E2E: Video-Knopf nur im 1:1-Chat (wie iOS)
+                    onVideoButtonClick = onVideoButtonClick.takeIf {
+                        conversationInfoViewState.conversationType == Conversation.Type.OneOnOne
+                    },
+                    onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
                 )
             }
         },
@@ -273,7 +285,9 @@ private fun CallControlButton(
     onJoinCallButtonClick: () -> Unit,
     onAudioPermissionPermanentlyDenied: () -> Unit,
     onPhoneButtonClick: () -> Unit,
-    isCallingEnabled: Boolean
+    isCallingEnabled: Boolean,
+    onVideoButtonClick: (() -> Unit)? = null,
+    onCameraPermissionPermanentlyDenied: () -> Unit = {},
 ) {
     if (hasOngoingCall) {
         JoinButton(
@@ -281,14 +295,29 @@ private fun CallControlButton(
             onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
         )
     } else {
-        StartCallButton(
-            onPhoneButtonClick = onPhoneButtonClick,
-            onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
-            isCallingEnabled = isCallingEnabled,
-            colors = wireSecondaryButtonColors().copy(
-                focused = MaterialTheme.wireColorScheme.primaryVariant,
-            ),
+        val colors = wireSecondaryButtonColors().copy(
+            focused = MaterialTheme.wireColorScheme.primaryVariant,
         )
+        androidx.compose.foundation.layout.Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(dimensions().spacing8x),
+        ) {
+            StartCallButton(
+                onPhoneButtonClick = onPhoneButtonClick,
+                onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
+                isCallingEnabled = isCallingEnabled,
+                colors = colors,
+            )
+            if (onVideoButtonClick != null) {
+                StartCallButton(
+                    onPhoneButtonClick = onVideoButtonClick,
+                    onAudioPermissionPermanentlyDenied = onAudioPermissionPermanentlyDenied,
+                    onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+                    isCallingEnabled = isCallingEnabled,
+                    colors = colors,
+                    isVideo = true,
+                )
+            }
+        }
     }
 }
 

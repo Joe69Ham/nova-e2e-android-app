@@ -467,6 +467,12 @@ internal fun ConversationScreenRouteContent(
         onStartCall = {
             conversationCallViewModel.startCallIfPossible(conversationInfoViewModel.conversationInfoViewState.conversationType)
         },
+        onStartVideoCall = {
+            conversationCallViewModel.startCallIfPossible(
+                conversationInfoViewModel.conversationInfoViewState.conversationType,
+                startWithVideo = true,
+            )
+        },
         onJoinCall = conversationCallViewModel::joinOngoingCall,
         onReactionClick = { messageId, emoji ->
             conversationMessagesViewModel.toggleReaction(messageId, emoji)
@@ -531,6 +537,7 @@ internal fun ConversationScreenRouteContent(
                 ConversationActionPermissionType.ChooseImage -> R.string.open_gallery_permission_dialog_description
                 ConversationActionPermissionType.ChooseFile -> R.string.attach_file_permission_dialog_description
                 ConversationActionPermissionType.CallAudio -> R.string.call_permission_dialog_description
+                ConversationActionPermissionType.CallVideo -> R.string.camera_permission_dialog_description
             }
             permissionPermanentlyDeniedDialogState.show(
                 PermissionPermanentlyDeniedDialogState.Visible(
@@ -673,6 +680,7 @@ private fun ConversationScreenContent(
     onAudioClick: (localPath: String?, contentUrl: String?, fileName: String?) -> Unit,
     onPdfClick: (PdfDocumentSource) -> Unit,
     onStartCall: () -> Unit,
+    onStartVideoCall: () -> Unit,
     onJoinCall: () -> Unit,
     onReactionClick: (messageId: String, reactionEmoji: String) -> Unit,
     onResetSessionClick: (senderUserId: UserId, clientId: String?) -> Unit,
@@ -722,6 +730,10 @@ private fun ConversationScreenContent(
                         isDropDownEnabled = conversationInfoViewState.hasUserPermissionToEdit,
                         onSearchButtonClick = { },
                         onPhoneButtonClick = onStartCall,
+                        onVideoButtonClick = onStartVideoCall,
+                        onCameraPermissionPermanentlyDenied = {
+                            onPermissionPermanentlyDenied(ConversationActionPermissionType.CallVideo)
+                        },
                         hasOngoingCall = conversationCallViewState.hasOngoingCall,
                         onJoinCallButtonClick = onJoinCall,
                         onAudioPermissionPermanentlyDenied = {
@@ -899,7 +911,7 @@ private fun SnackBarMessage(
 }
 
 enum class ConversationActionPermissionType {
-    CaptureVideo, TakePicture, ChooseImage, ChooseFile, CallAudio
+    CaptureVideo, TakePicture, ChooseImage, ChooseFile, CallAudio, CallVideo
 }
 
 @PreviewMultipleThemes
@@ -941,6 +953,7 @@ fun PreviewConversationScreen() = WireTheme {
         onAudioClick = { _, _, _ -> },
         onPdfClick = {},
         onStartCall = { },
+        onStartVideoCall = { },
         onJoinCall = { },
         onReactionClick = { _, _ -> },
         onResetSessionClick = { _, _ -> },

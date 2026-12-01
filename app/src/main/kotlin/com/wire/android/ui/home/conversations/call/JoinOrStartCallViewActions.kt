@@ -31,7 +31,11 @@ import kotlinx.coroutines.flow.Flow
 
 sealed interface JoinOrStartCallViewActions {
     data class JoinedCall(val conversationId: ConversationId, val userId: UserId) : JoinOrStartCallViewActions
-    data class InitiatedCall(val conversationId: ConversationId, val userId: UserId) : JoinOrStartCallViewActions
+    data class InitiatedCall(
+        val conversationId: ConversationId,
+        val userId: UserId,
+        val startWithVideo: Boolean = false,
+    ) : JoinOrStartCallViewActions
 }
 
 @Composable
@@ -40,7 +44,9 @@ fun Flow<JoinOrStartCallViewActions>.HandleActions() {
     HandleActions(this) { action ->
         when (action) {
             is JoinOrStartCallViewActions.InitiatedCall -> {
-                context.startActivity(getOutgoingCallIntent(context, action.conversationId.toString(), action.userId.toString()))
+                context.startActivity(
+                    getOutgoingCallIntent(context, action.conversationId.toString(), action.userId.toString(), action.startWithVideo)
+                )
                 AnonymousAnalyticsManagerImpl.sendEvent(event = AnalyticsEvent.CallInitiated)
             }
 

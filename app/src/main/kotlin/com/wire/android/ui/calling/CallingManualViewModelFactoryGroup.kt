@@ -47,11 +47,11 @@ fun incomingCallViewModel(conversationId: ConversationId): IncomingCallViewModel
     }
 
 @Composable
-fun outgoingCallViewModel(conversationId: ConversationId): OutgoingCallViewModel =
+fun outgoingCallViewModel(conversationId: ConversationId, startWithVideo: Boolean = false): OutgoingCallViewModel =
     wireAssistedMetroViewModel<OutgoingCallViewModel, CallingManualViewModelFactory>(
         instanceKey = "outgoing_$conversationId",
     ) { _ ->
-        outgoingCallViewModel(conversationId)
+        outgoingCallViewModel(conversationId, startWithVideo)
     }
 
 @Composable

@@ -31,6 +31,7 @@ import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import io.mockk.MockKAnnotations
+import com.wire.kalium.logic.data.call.CallType
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -92,6 +93,35 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
+    fun `given the video button was used, when starting the call, then a real video call is started`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement()
+                .withStartWithVideo()
+                .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallReturning(StartCallUseCase.Result.StartFailure)
+                .arrange()
+
+            viewModel.initiateCall()
+
+            coVerify { arrangement.startCall(any(), CallType.VIDEO) }
+            coVerify(exactly = 0) { arrangement.startCall(any(), CallType.AUDIO) }
+        }
+
+    @Test
+    fun `given the phone button was used, when starting the call, then an audio call is started`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallReturning(StartCallUseCase.Result.StartFailure)
+                .arrange()
+
+            viewModel.initiateCall()
+
+            coVerify { arrangement.startCall(any(), CallType.AUDIO) }
+            coVerify(exactly = 0) { arrangement.startCall(any(), CallType.VIDEO) }
+        }
+
+    @Test
     fun `given user already started a call, when user tries to start another call, then do not initiat a new one`() =
         runTest {
 
@@ -130,10 +160,14 @@ class OutgoingCallViewModelTest {
         lateinit var endCall: EndCallUseCase
 
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        var startWithVideo = false
+
+        fun withStartWithVideo() = apply { startWithVideo = true }
 
         val outgoingCallViewModel by lazy {
             OutgoingCallViewModel(
                 conversationId = dummyConversationId,
+                startWithVideo = startWithVideo,
                 observeEstablishedCalls = establishedCalls,
                 observeOutgoingCall = observeOutgoingCall,
                 startCall = startCall,

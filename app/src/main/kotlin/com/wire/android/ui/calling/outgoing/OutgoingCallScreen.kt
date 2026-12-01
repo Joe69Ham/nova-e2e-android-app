@@ -83,8 +83,9 @@ import com.wire.kalium.logic.data.id.ConversationId
 @Composable
 fun OutgoingCallScreen(
     conversationId: ConversationId,
+    startWithVideo: Boolean = false,
     sharedCallingViewModel: SharedCallingViewModel = sharedCallingViewModel(conversationId),
-    outgoingCallViewModel: OutgoingCallViewModel = outgoingCallViewModel(conversationId),
+    outgoingCallViewModel: OutgoingCallViewModel = outgoingCallViewModel(conversationId, startWithVideo),
     onCallAccepted: () -> Unit
 ) {
     val permissionPermanentlyDeniedDialogState =

@@ -63,7 +63,7 @@ class StartingCallActivity : CallActivity() {
         ) { screenType ->
             when (screenType) {
                 StartingCallScreenType.Outgoing -> {
-                    OutgoingCallScreen(conversationId = request.conversationId) {
+                    OutgoingCallScreen(conversationId = request.conversationId, startWithVideo = request.startWithVideo) {
                         getOngoingCallIntent(
                             this@StartingCallActivity,
                             request.conversationId.toString(),
@@ -114,11 +114,13 @@ fun getOutgoingCallIntent(
     context: Context,
     conversationId: String,
     userId: String,
+    startWithVideo: Boolean = false,
 ) = Intent(context, StartingCallActivity::class.java).apply {
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     putExtra(EXTRA_USER_ID, userId)
     putExtra(EXTRA_CONVERSATION_ID, conversationId)
     putExtra(EXTRA_SCREEN_TYPE, StartingCallScreenType.Outgoing.name)
+    putExtra(CallActivity.EXTRA_START_WITH_VIDEO, startWithVideo)
 }
 
 fun getIncomingCallIntent(

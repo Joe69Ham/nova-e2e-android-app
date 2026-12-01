@@ -142,5 +142,6 @@ class ConversationCallViewModel @AssistedInject constructor(
 
     fun joinOngoingCall() = callManager.joinOngoingCall(conversationId)
 
-    fun startCallIfPossible(conversationType: Conversation.Type) = callManager.startCallIfPossible(conversationId, conversationType)
+    fun startCallIfPossible(conversationType: Conversation.Type, startWithVideo: Boolean = false) =
+        callManager.startCallIfPossible(conversationId, conversationType, startWithVideo = startWithVideo)
 }

@@ -37,6 +37,7 @@ import com.wire.android.ui.common.button.wireSecondaryButtonColors
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.ui.theme.wireDimensions
+import com.wire.android.util.permission.rememberCameraPermissionFlow
 import com.wire.android.util.permission.rememberRecordAudioPermissionFlow
 import com.wire.android.util.ui.PreviewMultipleThemes
 
@@ -47,9 +48,17 @@ fun StartCallButton(
     isCallingEnabled: Boolean,
     modifier: Modifier = Modifier,
     colors: WireButtonColors = wireSecondaryButtonColors(),
+    // Nova E2E: Video-Knopf neben dem Telefonhörer (1:1, wie iOS) – Mikrofon- und Kamera-Erlaubnis, dann Videoanruf
+    isVideo: Boolean = false,
+    onCameraPermissionPermanentlyDenied: () -> Unit = onAudioPermissionPermanentlyDenied,
 ) {
+    val cameraPermissionCheck = rememberCameraPermissionFlow(
+        onPermissionGranted = onPhoneButtonClick,
+        onPermissionDenied = { },
+        onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+    )
     val audioPermissionCheck = AudioPermissionCheckFlow(
-        startCall = onPhoneButtonClick,
+        startCall = if (isVideo) cameraPermissionCheck::launch else onPhoneButtonClick,
         onPermanentPermissionDecline = onAudioPermissionPermanentlyDenied
     )
 
@@ -58,8 +67,12 @@ fun StartCallButton(
         onClick = audioPermissionCheck::launch,
         leadingIcon = {
             Icon(
-                painter = painterResource(id = com.wire.android.ui.common.R.drawable.ic_video_call),
-                contentDescription = stringResource(R.string.content_description_conversation_phone_icon),
+                painter = painterResource(
+                    id = if (isVideo) com.wire.android.ui.common.R.drawable.ic_video_call else R.drawable.ic_call
+                ),
+                contentDescription = stringResource(
+                    if (isVideo) R.string.content_description_conversation_video_icon else R.string.content_description_conversation_phone_icon
+                ),
             )
         },
         state = if (isCallingEnabled) WireButtonState.Default else WireButtonState.Disabled,

@@ -197,6 +197,25 @@ class JoinOrStartCallManagerTest {
     }
 
     @Test
+    fun `given the video button, when starting a 1on1 call, then the outgoing call starts with video`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withDegradedConversationNotified(true)
+            .arrange()
+
+        viewModel.actions.test {
+            viewModel.startCallIfPossible(conversationId, Conversation.Type.OneOnOne, startWithVideo = true)
+            advanceUntilIdle()
+
+            assertEquals(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = true), awaitItem())
+
+            // nächster Anruf über den Telefonhörer ist wieder Audio
+            viewModel.startCallIfPossible(conversationId, Conversation.Type.OneOnOne, startWithVideo = false)
+            advanceUntilIdle()
+            assertEquals(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = false), awaitItem())
+        }
+    }
+
+    @Test
     fun `given degraded verification acknowledged, when starting call, then initiate call immediately`() = runTest {
         val (_, viewModel) = Arrangement()
             .withDegradedConversationNotified(true)

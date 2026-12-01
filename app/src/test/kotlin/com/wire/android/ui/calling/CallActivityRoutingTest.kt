@@ -41,6 +41,20 @@ class CallActivityRoutingTest {
     }
 
     @Test
+    fun givenOutgoingVideoIntent_whenParsed_thenStartWithVideoIsSet() {
+        val intent = baseIntent()
+            .putExtra(CallActivity.EXTRA_SCREEN_TYPE, StartingCallScreenType.Outgoing.name)
+            .putExtra(CallActivity.EXTRA_START_WITH_VIDEO, true)
+
+        val request = requireNotNull(intent.toCallActivityRequest(CallActivityDestination.STARTING, mapper))
+
+        assertEquals(true, request.startWithVideo)
+        assertEquals(false, baseIntent()
+            .putExtra(CallActivity.EXTRA_SCREEN_TYPE, StartingCallScreenType.Outgoing.name)
+            .toCallActivityRequest(CallActivityDestination.STARTING, mapper)?.startWithVideo)
+    }
+
+    @Test
     fun givenReplacementIntentWithoutUser_whenParsed_thenItIsRejectedAtomically() {
         val intent = Intent()
             .putExtra(CallActivity.EXTRA_CONVERSATION_ID, CONVERSATION_ID)

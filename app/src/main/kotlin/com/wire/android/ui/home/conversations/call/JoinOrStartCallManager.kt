@@ -141,14 +141,20 @@ class JoinOrStartCallManager(
         establishedCallConversationId?.let {
             endCall(it)
         }
-        sendAction(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount))
+        sendAction(JoinOrStartCallViewActions.InitiatedCall(conversationId, currentAccount, startWithVideo = pendingStartWithVideo))
+        pendingStartWithVideo = false
     }
+
+    // Nova E2E: Video-Knopf – bleibt über Rückfrage-Dialoge (Teilnehmerzahl, Verifizierung) erhalten
+    private var pendingStartWithVideo = false
 
     fun startCallIfPossible(
         conversationId: ConversationId,
         conversationType: Conversation.Type,
         shouldCheckParticipantCount: Boolean = true,
+        startWithVideo: Boolean? = null,
     ) = scope.launch {
+        if (startWithVideo != null) pendingStartWithVideo = startWithVideo
         startCallOrShowDialog(
             conversationId = conversationId,
             conversationType = conversationType,
@@ -234,7 +240,10 @@ class JoinOrStartCallManager(
     }
 
     @PackagePrivate
-    internal fun dismissDialog() = updateDialogType(JoinOrStartCallScreenDialogType.None)
+    internal fun dismissDialog() {
+        pendingStartWithVideo = false // abgebrochen: nächster Anruf startet wieder nach eigenem Knopf
+        updateDialogType(JoinOrStartCallScreenDialogType.None)
+    }
 
     companion object {
         const val DELAY_END_CALL = 200L

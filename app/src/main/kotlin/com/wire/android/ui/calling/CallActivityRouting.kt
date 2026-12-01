@@ -20,6 +20,7 @@ data class CallActivityRequest(
     val conversationId: ConversationId,
     val screen: CallActivityScreen,
     val shouldAnswerCall: Boolean,
+    val startWithVideo: Boolean = false,
 )
 
 sealed interface CallActivityScreen {
@@ -61,6 +62,7 @@ internal fun Intent.toCallActivityRequest(
                 conversationId = qualifiedIdMapper.fromStringToQualifiedID(conversationId),
                 screen = screen,
                 shouldAnswerCall = getBooleanExtra(CallActivity.EXTRA_SHOULD_ANSWER_CALL, false),
+                startWithVideo = getBooleanExtra(CallActivity.EXTRA_START_WITH_VIDEO, false),
             )
         }.getOrNull()
     }

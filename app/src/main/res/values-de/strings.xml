@@ -95,6 +95,7 @@
     <string name="content_description_leave_the_conversation">Unterhaltung verlassen</string>
     <string name="content_description_delete_the_conversation">Unterhaltung löschen</string>
     <string name="content_description_conversation_phone_icon">Audioanruf starten</string>
+    <string name="content_description_conversation_video_icon">Videoanruf starten</string>
     <string name="content_description_welcome_wire_logo">Nova E²E</string>
     <string name="content_description_conversation_enable_rich_text_mode">Formatierungsoptionen öffnen</string>
     <string name="content_description_conversation_enable_drawing_mode">Skizze zum Zeichnen oder Schreiben öffnen</string>

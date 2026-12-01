@@ -31,6 +31,7 @@ import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
+import com.wire.kalium.logic.data.call.CallType
 import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -48,6 +49,8 @@ import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
 class OutgoingCallViewModel @AssistedInject constructor(
     @Assisted val conversationId: ConversationId,
+    // Nova E2E: Video-Knopf im 1:1-Chat → echter Videoanruf (AVS call_type video), sonst Audio wie bisher
+    @Assisted val startWithVideo: Boolean,
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val observeOutgoingCall: ObserveOutgoingCallUseCase,
     private val startCall: StartCallUseCase,
@@ -57,7 +60,7 @@ class OutgoingCallViewModel @AssistedInject constructor(
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
-        fun create(conversationId: ConversationId): OutgoingCallViewModel
+        fun create(conversationId: ConversationId, startWithVideo: Boolean): OutgoingCallViewModel
     }
 
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
@@ -114,7 +117,8 @@ class OutgoingCallViewModel @AssistedInject constructor(
         observeOutgoingCall().first().run {
             if (isEmpty()) {
                 val result = startCall(
-                    conversationId = conversationId
+                    conversationId = conversationId,
+                    callType = if (startWithVideo) CallType.VIDEO else CallType.AUDIO,
                 )
                 when (result) {
                     StartCallUseCase.Result.Success -> callRinger.ring(
