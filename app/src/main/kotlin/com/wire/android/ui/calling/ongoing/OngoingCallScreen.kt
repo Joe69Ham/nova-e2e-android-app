@@ -844,6 +844,7 @@ private fun NovaHaloOneOnOneVideo(
             status = status,
             topPadding = 12.dp,
             endPadding = NOVA_HALO_SELF_TILE_WIDTH + 28.dp,
+            statusColor = NovaHalo.Teal, // laufende Zeit türkis wie im Audioanruf
             modifier = Modifier.align(Alignment.TopStart),
         )
         ParticipantTile(
@@ -856,6 +857,7 @@ private fun NovaHaloOneOnOneVideo(
             flipCamera = flipCamera,
             othersVideosDisabled = othersVideosDisabled,
             shouldFillSelfUserCameraPreview = true,
+            showFlipCameraButton = false, // „Wechseln“ sitzt in der Knopf-Karte
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 12.dp, end = 16.dp)

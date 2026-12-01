@@ -112,6 +112,7 @@ fun ParticipantTile(
     isZoomingEnabled: Boolean = false,
     recentReaction: String? = null,
     inCallReactionsEnabled: Boolean = BuildConfig.CALL_REACTIONS_ENABLED,
+    showFlipCameraButton: Boolean = true,
 ) {
     Surface(
         modifier = modifier
@@ -195,7 +196,7 @@ fun ParticipantTile(
             )
 
             // Layer 5: Flip camera button (top-right)
-            if (participantTitleState.isSelfUser && isSelfUserCameraOn) {
+            if (showFlipCameraButton && participantTitleState.isSelfUser && isSelfUserCameraOn) {
                 FlipCameraButton(
                     modifier = Modifier.align(Alignment.TopEnd),
                     isOnFrontCamera = isOnFrontCamera,

@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -601,6 +602,8 @@ fun NovaHaloMinimiseButton(onMinimise: () -> Unit) {
         onClick = onMinimise,
         modifier = Modifier
             .padding(top = 16.dp, start = 6.dp)
+            // TalkBack: Einklappen zuerst, obwohl er nach der Bühne gezeichnet wird (Grok 01.12.)
+            .semantics { traversalIndex = -1f }
             .rotate(180f)
     ) {
         Image(
@@ -650,7 +653,7 @@ fun NovaHaloQuickReplySheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
                 androidx.compose.material3.OutlinedTextField(
                     value = text,
                     onValueChange = { custom = it },
-                    placeholder = { Text(stringResource(R.string.calling_halo_reply_custom)) },
+                    label = { Text(stringResource(R.string.calling_halo_reply_custom)) },
                     singleLine = false,
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
@@ -741,7 +744,14 @@ fun novaHaloEndButton(onClick: () -> Unit, leave: Boolean = false): NovaHaloButt
 
 /** Kopf im Videoanruf: Name, Zeit/Status und „Ende-zu-Ende-verschlüsselt“ als Pille oben links. */
 @Composable
-fun NovaHaloVideoHeader(name: String, status: String?, modifier: Modifier = Modifier, topPadding: Dp = 64.dp, endPadding: Dp = 120.dp) {
+fun NovaHaloVideoHeader(
+    name: String,
+    status: String?,
+    modifier: Modifier = Modifier,
+    topPadding: Dp = 64.dp,
+    endPadding: Dp = 120.dp,
+    statusColor: Color = NovaHalo.TextSecondary,
+) {
     Column(modifier = modifier.padding(start = 20.dp, top = topPadding, end = endPadding)) {
         Text(
             text = name,
@@ -753,7 +763,7 @@ fun NovaHaloVideoHeader(name: String, status: String?, modifier: Modifier = Modi
             modifier = Modifier.semantics { heading() }
         )
         if (!status.isNullOrBlank()) {
-            Text(text = status, color = NovaHalo.TextSecondary, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
+            Text(text = status, color = statusColor, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp))
         }
         NovaHaloEncryptionLine(
             modifier = Modifier
