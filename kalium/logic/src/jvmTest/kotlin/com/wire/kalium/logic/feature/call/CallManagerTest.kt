@@ -249,7 +249,8 @@ internal class CallManagerTest {
     }
 
     @Test
-    fun givenMlsJoinKeepsFailing_whenAnsweringCall_thenCallIsEndedInsteadOfStayingConnecting() = runTest {
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): no wcall_end after failed joins, slow retries instead
+    fun givenMlsJoinKeepsFailing_whenAnsweringCall_thenSlowRetriesFollowAndTheCallIsNotEnded() = runTest {
         val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
             .arrange()
@@ -258,12 +259,31 @@ internal class CallManagerTest {
         callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
         advanceUntilIdle()
 
-        verifySuspend(VerifyMode.exactly(1 + CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size)) {
+        verifySuspend(
+            VerifyMode.exactly(1 + CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size + CallManagerImpl.MLS_ANSWER_SLOW_RETRY_DELAYS.size)
+        ) {
             arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any())
         }
         verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_answer(any(), any(), any(), any()) }
-        verifySuspend(VerifyMode.exactly(1)) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED) }
-        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_end(BASE_HANDLE, CALL_CONV_ID.toString()) }
+        verifySuspend(VerifyMode.not) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED) }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
+        callManager.cancelJobs()
+    }
+
+    @Test
+    fun givenMlsJoinWorksAgainDuringTheSlowRetries_whenAnsweringCall_thenAvsIsAnswered() = runTest {
+        val quick = CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { attempt -> if (attempt <= quick + 3) Either.Left(CoreFailure.Unknown(null)) else Either.Right(Unit) }
+            .arrange()
+        arrangement.metadata = MLS_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(quick + 4)) { arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any()) }
+        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_answer(BASE_HANDLE, CALL_CONV_ID.toString(), any(), false) }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
         callManager.cancelJobs()
     }
 
