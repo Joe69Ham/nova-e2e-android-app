@@ -1279,7 +1279,7 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserTurnedItOff_thenItIsStillForced() = runTest {
+    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserTurnedItOff_thenItIsNotForcedWithoutAMarker() = runTest {
         val arrangement = Arrangement(this).withRegistered()
         arrangement.userToggle(false)
         arrangement.setState { it.copy(pending = true) }
@@ -1287,9 +1287,33 @@ class PushTokenUpdaterTest {
         arrangement.dao.failingWrites += NATIVE_PUSH_STATE_KEY
         arrangement.start()
 
+        // Grok 02.12.: forced without a marker the cleanup could never restore "off".
         assertEquals(1, arrangement.registerCalls)
-        assertTrue(arrangement.webSocketOn)
-        assertEquals(listOf(false, true), arrangement.webSocketWrites)
+        assertFalse(arrangement.webSocketOn)
+        assertEquals(listOf(false), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenATransientErrorOnTheStartRetry_thenTheRunningWindowIsKept() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND, NO_NETWORK)
+        arrangement.start()
+        // Second rejection: a 30 minute window.
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        val window = arrangement.state().retryAfterEpochMs
+        advanceTimeBy(START_RETRY_MIN_AGE)
+        arrangement.restart()
+        assertEquals(3, arrangement.registerCalls)
+        assertEquals(window, arrangement.state().retryAfterEpochMs)
+        assertEquals(0, arrangement.state().transientRetries)
+        // No short retry: the next attempt comes when the window ends.
+        advanceTimeBy(2 * INITIAL_APP_NOT_FOUND_BACKOFF - START_RETRY_MIN_AGE - 1.milliseconds)
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(4, arrangement.registerCalls)
     }
 
     @Test

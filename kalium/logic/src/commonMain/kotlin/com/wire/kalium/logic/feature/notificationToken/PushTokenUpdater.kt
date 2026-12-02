@@ -146,7 +146,8 @@ internal class PushTokenUpdater(
     private sealed interface Step {
         data object Done : Step
         data class Wait(val duration: Duration, val retryAfterEpochMs: Long) : Step
-        data class Register(val token: NotificationToken, val requestId: Long) : Step
+        /** [duringWindow]: the start retry, sent while the app-not-found window still runs (Nr. 12). */
+        data class Register(val token: NotificationToken, val requestId: Long, val duringWindow: Boolean = false) : Step
     }
 
     private sealed interface Outcome {
@@ -223,7 +224,10 @@ internal class PushTokenUpdater(
                     val storedAt = state.backoffMs?.let { Instant.fromEpochMilliseconds(retryAfter - it) }
                     if (storedAt != null && now - storedAt >= START_RETRY_MIN_AGE) {
                         kaliumLogger.i("$TAG Retrying the native push registration once at start despite the window")
-                        return@updateNativePushState NativePushStateTransition(null, Step.Register(token, state.requestId))
+                        return@updateNativePushState NativePushStateTransition(
+                            null,
+                            Step.Register(token, state.requestId, duringWindow = true)
+                        )
                     }
                 }
                 val remaining = Instant.fromEpochMilliseconds(retryAfter) - now
@@ -269,6 +273,9 @@ internal class PushTokenUpdater(
         }
         return when {
             failure.isAppNotFoundError() -> applyAppNotFound(clientId, step)
+            // Grok 02.12.: a transient error of the start retry keeps the running window instead of replacing it
+            // with the short retries.
+            failure.isTransient() && step.duringWindow -> Outcome.WindowStored
             failure.isTransient() -> applyTransientFailure(clientId, step)
             else -> Outcome.Stop
         }
@@ -419,7 +426,9 @@ internal class PushTokenUpdater(
             kaliumLogger.e("$TAG Failed to read the native push state, the websocket is not forced: $it")
             return
         }
-        if (state.blocksAutomaticWebSocket || state.webSocketTarget != null) return
+        // Grok 02.12.: without a stored marker the cleanup could not restore the user's "off" later, so a user "off"
+        // is only overridden through the marked fallback (retried once the state can be written).
+        if (state.blocksAutomaticWebSocket || state.webSocketUserOff || state.webSocketTarget != null) return
         if (sessionRepository.persistentWebSocketStatus(userId).getOrNull() == false) {
             sessionRepository.updatePersistentWebSocketStatus(userId, true).fold({
                 kaliumLogger.e("$TAG Failed to force persistent websocket: $it")
