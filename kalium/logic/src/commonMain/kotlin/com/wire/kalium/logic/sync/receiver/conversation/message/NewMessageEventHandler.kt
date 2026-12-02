@@ -80,6 +80,7 @@ internal class NewMessageEventHandlerImpl(
     private val resetMLSConversation: ResetMLSConversationUseCase,
     private val receiveRecovery: MLSReceiveRecoveryHandler? = null,
     private val bufferedMLSMessageRecoveryTracker: BufferedMLSMessageRecoveryTracker = BufferedMLSMessageRecoveryTracker(),
+    private val epochTooOldNoticeLimiter: EpochTooOldNoticeLimiter = EpochTooOldNoticeLimiter(),
 ) : NewMessageEventHandler {
 
     private val logger by lazy { kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.EVENT_RECEIVER) }
@@ -168,6 +169,17 @@ internal class NewMessageEventHandlerImpl(
                 if (failure is MLSFailure.WrongEpoch && event.subconversationId == null &&
                     recovery?.invoke(transactionContext, event, true) == true
                 ) return Either.Right(Unit)
+                // Nova E2E (02.12.2026, Wire-Vergleich Nr. 7): a message from an epoch we can no longer decrypt is lost
+                // for good. The server accepts such messages (no 409), so the sender never repairs. Tell the user
+                // instead of dropping it silently: no notice for calls (subconversations), one per conversation and window.
+                // Other callers of MLSMessageFailureHandler (joins, meetings) keep treating it as Ignore.
+                if (failure is MLSFailure.MessageEpochTooOld) {
+                    eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "EPOCH_TOO_OLD")
+                    if (event.subconversationId == null && epochTooOldNoticeLimiter.shouldNotify(event.conversationId)) {
+                        persistMLSDecryptionFailure(event)
+                    }
+                    return Either.Right(Unit)
+                }
                 when (MLSMessageFailureHandler.handleFailure(failure)) {
                     is MLSMessageFailureResolution.Ignore -> {
                         eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "IGNORE")

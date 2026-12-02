@@ -30,6 +30,7 @@ import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.SubconversationId
+import com.wire.kalium.logic.framework.TestConversation
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.ProtoContent
 import com.wire.kalium.logic.data.message.receipt.ReceiptType
@@ -164,6 +165,49 @@ class NewMessageEventHandlerTest {
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.mlsMessageUnpacker.unpackMlsMessage(any(), event) }
         verifySuspend(VerifyMode.exactly(1)) { arrangement.staleEpochVerifier.verifyEpoch(any(), any(), any(), any()) }
+    }
+
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 7)
+    @Test
+    fun givenMessageFromTooOldEpoch_whenHandling_thenInformUserOncePerConversation() = runTest {
+        val (arrangement, handler) = Arrangement()
+            .withMLSUnpackerReturning(Either.Left(MLSFailure.MessageEpochTooOld))
+            .arrange()
+
+        handler.handleNewMLSMessage(
+            arrangement.transactionContext,
+            TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant()),
+            TestEvent.liveDeliveryInfo
+        ).shouldSucceed()
+        handler.handleNewMLSMessage(
+            arrangement.transactionContext,
+            TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant()),
+            TestEvent.liveDeliveryInfo
+        ).shouldSucceed()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.applicationMessageHandler.handleDecryptionError(
+                any(), TestConversation.ID, any(), any(), any(), any()
+            )
+        }
+        verifySuspend(VerifyMode.not) { arrangement.staleEpochVerifier.verifyEpoch(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun givenSubconversationMessageFromTooOldEpoch_whenHandling_thenNoNotice() = runTest {
+        val (arrangement, handler) = Arrangement()
+            .withMLSUnpackerReturning(Either.Left(MLSFailure.MessageEpochTooOld))
+            .arrange()
+
+        handler.handleNewMLSMessage(
+            arrangement.transactionContext,
+            TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant(), SubconversationId("call")),
+            TestEvent.liveDeliveryInfo
+        ).shouldSucceed()
+
+        verifySuspend(VerifyMode.not) {
+            arrangement.applicationMessageHandler.handleDecryptionError(any(), any(), any(), any(), any(), any())
+        }
     }
 
     @Test
