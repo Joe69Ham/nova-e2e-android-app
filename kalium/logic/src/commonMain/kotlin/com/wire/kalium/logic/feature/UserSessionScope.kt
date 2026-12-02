@@ -2131,6 +2131,7 @@ public class UserSessionScope internal constructor(
                     staleEpochVerifier.verifyEpoch(transactionContext, conversationId, subConversationId, messageInstant)
                 }
             },
+            store = BufferedMLSMessageRecoveryScheduler.MetadataStore(userStorage.database.metadataDAO),
         )
     }
 
@@ -3348,6 +3349,11 @@ public class UserSessionScope internal constructor(
 
         launch {
             mlsConversationsRecoveryManager.invoke()
+        }
+
+        launch {
+            // Nova E2E (Nr. 11): repairs of buffered MLS messages scheduled by an earlier process.
+            bufferedMLSMessageRecoveryScheduler.restorePending()
         }
 
         launch {

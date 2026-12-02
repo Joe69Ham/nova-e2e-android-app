@@ -177,7 +177,6 @@ class NewMessageEventHandlerTest {
             scope = backgroundScope,
             waitUntilLive = { },
             recover = { conversationId, _, _ -> recovered += conversationId; Either.Right(Unit) },
-            timeSource = testScheduler.timeSource,
         )
         val (arrangement, handler) = Arrangement(scheduler = scheduler)
             .withMLSUnpackerReturning(Either.Left(MLSFailure.BufferedFutureMessage))
@@ -191,7 +190,7 @@ class NewMessageEventHandlerTest {
 
         // Not inside the event's transaction: the single message alone never reaches the one-minute span.
         verifySuspend(VerifyMode.not) { arrangement.staleEpochVerifier.verifyEpoch(any(), any(), any(), any()) }
-        advanceTimeBy(BufferedMLSMessageRecoveryScheduler.DEFAULT_INITIAL_DELAY)
+        advanceTimeBy(BufferedMLSMessageRecoveryScheduler.DEFAULT_INITIAL_DELAY + BufferedMLSMessageRecoveryScheduler.DEFAULT_SETTLE_AFTER_LIVE)
         runCurrent()
         assertEquals(listOf(TestConversation.ID), recovered)
     }
@@ -203,7 +202,6 @@ class NewMessageEventHandlerTest {
             scope = backgroundScope,
             waitUntilLive = { },
             recover = { conversationId, _, _ -> recovered += conversationId; Either.Right(Unit) },
-            timeSource = testScheduler.timeSource,
         )
         val (arrangement, handler) = Arrangement(scheduler = scheduler)
             .withMLSUnpackerReturningInOrder(
