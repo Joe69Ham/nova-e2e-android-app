@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -386,6 +387,44 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.missedCheckDone }
         assertTrue { !viewModel.incomingCallState.missedCall }
     }
+
+    @Test
+    fun `given a restored screen, when the call comes back within the grace time, then it stays open and accept answers it`() =
+        runTest {
+            val arrangement = Arrangement()
+            val calls = MutableStateFlow<List<Call>>(emptyList())
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+
+            advanceTimeBy(IncomingCallViewModel.CALL_REAPPEAR_TIMEOUT_MS / 2)
+            viewModel.acceptCall()
+            advanceTimeBy(1_000)
+            assertTrue { viewModel.incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed }
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+
+            calls.value = listOf(provideCall())
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.acceptCall(any()) }
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted }
+        }
+
+    @Test
+    fun `given a restored screen, when the call does not come back, then it closes after the grace time and is not missed`() =
+        runTest {
+            val arrangement = Arrangement()
+            coEvery { arrangement.incomingCalls() } returns MutableStateFlow(emptyList())
+            val (_, viewModel) = arrangement.arrange()
+
+            advanceTimeBy(IncomingCallViewModel.CALL_REAPPEAR_TIMEOUT_MS - 1)
+            assertTrue { viewModel.incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed }
+
+            advanceUntilIdle()
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertTrue { viewModel.incomingCallState.missedCheckDone }
+            assertTrue { !viewModel.incomingCallState.missedCall }
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        }
 
     @Test
     fun `given a quick reply is being sent, when accept is tapped, then the call is not answered`() = runTest {
