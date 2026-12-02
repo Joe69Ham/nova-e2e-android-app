@@ -348,12 +348,16 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenAWindowOfAnOlderVersion_whenARequestComesIn_thenItStillHolds() = runTest {
+    fun givenAWindowOfAnOlderVersion_thenTheStartKeepsItButALaterRequestLiftsIt() = runTest {
         val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.days, backoff = 1.days)
         arrangement.start()
+        assertEquals(0, arrangement.registerCalls)
+        assertEquals(arrangement.state().requestId, arrangement.state().retryRequestId)
+
+        // Logout/login after the update.
         arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
         runCurrent()
-        assertEquals(0, arrangement.registerCalls)
+        assertEquals(1, arrangement.registerCalls)
     }
 
     @Test
