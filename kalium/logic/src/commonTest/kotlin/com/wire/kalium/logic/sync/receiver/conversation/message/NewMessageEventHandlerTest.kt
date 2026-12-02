@@ -64,6 +64,9 @@ import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertEquals
+import com.wire.kalium.logic.framework.TestConversation
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -164,6 +167,56 @@ class NewMessageEventHandlerTest {
 
         verifySuspend(VerifyMode.exactly(1)) { arrangement.mlsMessageUnpacker.unpackMlsMessage(any(), event) }
         verifySuspend(VerifyMode.exactly(1)) { arrangement.staleEpochVerifier.verifyEpoch(any(), any(), any(), any()) }
+    }
+
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 11)
+    @Test
+    fun givenASingleBufferedMessage_whenTheWallClockDelayPassed_thenTheEpochIsVerifiedOnce() = runTest {
+        val recovered = mutableListOf<ConversationId>()
+        val scheduler = BufferedMLSMessageRecoveryScheduler(
+            scope = backgroundScope,
+            waitUntilLive = { },
+            recover = { conversationId, _, _ -> recovered += conversationId; Either.Right(Unit) },
+            timeSource = testScheduler.timeSource,
+        )
+        val (arrangement, handler) = Arrangement(scheduler = scheduler)
+            .withMLSUnpackerReturning(Either.Left(MLSFailure.BufferedFutureMessage))
+            .arrange()
+
+        handler.handleNewMLSMessage(
+            arrangement.transactionContext,
+            TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant()),
+            TestEvent.liveDeliveryInfo
+        ).shouldSucceed()
+
+        // Not inside the event's transaction: the single message alone never reaches the one-minute span.
+        verifySuspend(VerifyMode.not) { arrangement.staleEpochVerifier.verifyEpoch(any(), any(), any(), any()) }
+        advanceTimeBy(BufferedMLSMessageRecoveryScheduler.DEFAULT_INITIAL_DELAY)
+        runCurrent()
+        assertEquals(listOf(TestConversation.ID), recovered)
+    }
+
+    @Test
+    fun givenABufferedMessageThenADecryptedOne_thenTheScheduledRepairIsCancelled() = runTest {
+        val recovered = mutableListOf<ConversationId>()
+        val scheduler = BufferedMLSMessageRecoveryScheduler(
+            scope = backgroundScope,
+            waitUntilLive = { },
+            recover = { conversationId, _, _ -> recovered += conversationId; Either.Right(Unit) },
+            timeSource = testScheduler.timeSource,
+        )
+        val (arrangement, handler) = Arrangement(scheduler = scheduler)
+            .withMLSUnpackerReturningInOrder(
+                Either.Left(MLSFailure.BufferedFutureMessage),
+                Either.Right(emptyList()),
+            )
+            .arrange()
+
+        handler.handleNewMLSMessage(arrangement.transactionContext, TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant()), TestEvent.liveDeliveryInfo)
+        handler.handleNewMLSMessage(arrangement.transactionContext, TestEvent.newMLSMessageEvent(DateTimeUtil.currentInstant()), TestEvent.liveDeliveryInfo)
+        advanceTimeBy(60.seconds)
+        runCurrent()
+        assertEquals(emptyList<ConversationId>(), recovered)
     }
 
     @Test
@@ -920,7 +973,10 @@ class NewMessageEventHandlerTest {
         }
     }
 
-    private class Arrangement(private val recovery: MLSReceiveRecoveryHandler? = null): CryptoTransactionProviderArrangement by CryptoTransactionProviderArrangementMokkeryImpl() {
+    private class Arrangement(
+        private val recovery: MLSReceiveRecoveryHandler? = null,
+        private val scheduler: BufferedMLSMessageRecoveryScheduler? = null,
+    ): CryptoTransactionProviderArrangement by CryptoTransactionProviderArrangementMokkeryImpl() {
         val proteusMessageUnpacker = mock<ProteusMessageUnpacker>()
         val mlsMessageUnpacker = mock<MLSMessageUnpacker>()
         val applicationMessageHandler = mock<ApplicationMessageHandler>(mode = MockMode.autoUnit)
@@ -948,6 +1004,7 @@ class NewMessageEventHandlerTest {
             staleEpochVerifier,
             resetMlsConversation,
             recovery,
+            bufferedMLSMessageRecoveryScheduler = scheduler,
         )
 
         suspend fun withProteusUnpackerReturning(result: Either<CoreFailure, MessageUnpackResult.ApplicationMessage>) = apply {
