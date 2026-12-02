@@ -61,7 +61,8 @@ object NovaTelecom {
         val hangUp: PendingIntent,
     )
 
-    private data class IncomingRequest(val id: Long, val call: IncomingCall)
+    /** [uiShown]: the watchdog already showed the ringing UI; Telecom may still create the connection later. */
+    private data class IncomingRequest(val id: Long, val call: IncomingCall, val uiShown: Boolean = false)
 
     private var nextRequestId = 0L
     private val pending = mutableMapOf<String, IncomingRequest>()
@@ -109,6 +110,7 @@ object NovaTelecom {
         }
         pending[key]?.let {
             pending[key] = it.copy(call = call)
+            if (it.uiShown) call.showIncomingCallUi()
             return
         }
 
@@ -142,9 +144,11 @@ object NovaTelecom {
     /** Shows the ringing UI if Telecom neither created the connection nor showed its UI for this request in time. */
     @Synchronized
     internal fun onIncomingUiWatchdog(key: String, requestId: Long) {
-        pending[key]?.takeIf { it.id == requestId }?.let {
+        pending[key]?.takeIf { it.id == requestId && !it.uiShown }?.let {
             appLogger.w("$TAG: no Telecom callback after ${INCOMING_UI_WATCHDOG_MS}ms, showing the ringing UI directly")
-            pending.remove(key)
+            // Grok 02.12.: the request stays pending, a late onCreateIncomingConnection still gets its connection
+            // (Bluetooth, car, audio focus); only the UI is not shown a second time.
+            pending[key] = it.copy(uiShown = true)
             it.call.showIncomingCallUi()
             return
         }
@@ -191,7 +195,7 @@ object NovaTelecom {
         val key = extras.getString(EXTRA_CALL_KEY) ?: return null
         val incoming = pending[key]?.takeIf { it.id == extras.getLong(EXTRA_REQUEST_ID) } ?: return null
         pending.remove(key)
-        return NovaConnection(key, incoming.call, incoming.id).also { connections[key] = it }
+        return NovaConnection(key, incoming.call, incoming.id, uiAlreadyShown = incoming.uiShown).also { connections[key] = it }
     }
 
     @Synchronized
@@ -199,7 +203,7 @@ object NovaTelecom {
         val extras = request?.callExtras() ?: return
         val key = extras.getString(EXTRA_CALL_KEY) ?: return
         if (pending[key]?.id == extras.getLong(EXTRA_REQUEST_ID)) {
-            pending.remove(key)?.call?.showIncomingCallUi()
+            pending.remove(key)?.takeIf { !it.uiShown }?.call?.showIncomingCallUi()
         }
     }
 
@@ -247,9 +251,10 @@ object NovaTelecom {
         internal val key: String,
         incoming: IncomingCall,
         internal val requestId: Long = 0,
+        uiAlreadyShown: Boolean = false,
     ) : Connection() {
         private var call: IncomingCall? = incoming
-        private var hasShownIncomingCallUi = false
+        private var hasShownIncomingCallUi = uiAlreadyShown
 
         init {
             connectionProperties = PROPERTY_SELF_MANAGED
@@ -280,6 +285,8 @@ object NovaTelecom {
         }
 
         override fun onShowIncomingCallUi() = whileRinging(this) {
+            // Grok 02.12.: the watchdog showed it already; posting again would fire the full-screen intent twice.
+            if (hasShownIncomingCallUi) return@whileRinging
             hasShownIncomingCallUi = true
             call?.showIncomingCallUi()
         }

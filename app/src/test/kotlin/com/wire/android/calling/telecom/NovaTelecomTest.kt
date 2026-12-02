@@ -243,9 +243,29 @@ class NovaTelecomTest {
         verify(exactly = 0) { showIncomingCallUi() }
         idleFor(1)
         verify(exactly = 1) { showIncomingCallUi() }
-        // A late connection for that request is refused, the notification stays the only UI.
-        assertNull(NovaTelecom.createConnection(request(requests.single())))
         idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `late Telecom connection after the watchdog still works without a second UI`() {
+        report()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+        val late = NovaTelecom.createConnection(request(requests.single())) as NovaTelecom.NovaConnection
+        createdConnection = late
+        late.onShowIncomingCallUi()
+        verify(exactly = 1) { showIncomingCallUi() }
+        late.onAnswer()
+        verify(exactly = 1) { answer.send() }
+        assertEquals(Connection.STATE_ACTIVE, late.state)
+    }
+
+    @Test
+    fun `late Telecom failure after the watchdog does not show the UI again`() {
+        report()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        NovaTelecom.failed(request(requests.single()))
         verify(exactly = 1) { showIncomingCallUi() }
     }
 
@@ -253,6 +273,9 @@ class NovaTelecomTest {
     fun `connection without onShowIncomingCallUi gets the ringing UI from the watchdog once`() {
         val connection = createIncomingConnection()
         idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+        // Telecom asks late: no second full-screen intent.
+        connection.onShowIncomingCallUi()
         verify(exactly = 1) { showIncomingCallUi() }
         assertEquals(Connection.STATE_RINGING, connection.state)
         connection.onAnswer()
