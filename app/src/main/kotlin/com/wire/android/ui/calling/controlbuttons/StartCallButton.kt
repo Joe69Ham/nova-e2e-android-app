@@ -17,12 +17,14 @@
  */
 package com.wire.android.ui.calling.controlbuttons
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.DpSize
@@ -52,10 +54,14 @@ fun StartCallButton(
     isVideo: Boolean = false,
     onCameraPermissionPermanentlyDenied: () -> Unit = onAudioPermissionPermanentlyDenied,
 ) {
+    val context = LocalContext.current
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = onPhoneButtonClick,
-        // Nova E2E (Grok 02.12.): auch einfaches Ablehnen erklärt, warum kein Videoanruf startet
-        onPermissionDenied = onCameraPermissionPermanentlyDenied,
+        // Nova E2E (Grok 02.12.): einfaches Ablehnen erklärt kurz, warum kein Videoanruf startet;
+        // der Einstellungen-Dialog bleibt dem dauerhaften Ablehnen vorbehalten.
+        onPermissionDenied = {
+            Toast.makeText(context, R.string.video_call_camera_denied_hint, Toast.LENGTH_SHORT).show()
+        },
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
     val audioPermissionCheck = AudioPermissionCheckFlow(

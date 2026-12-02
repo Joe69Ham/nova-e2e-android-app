@@ -64,8 +64,9 @@ class StartCallUseCaseTest {
                 .withCallConversationTypeUseCaseReturning(ConversationTypeCalling.Conference)
                 .arrange()
 
-            startCall.invoke(conversationId)
+            val result = startCall.invoke(conversationId)
 
+            assertIs<StartCallUseCase.Result.AnsweredIncoming>(result)
             verifySuspend(VerifyMode.exactly(1)) {
                 arrangement.answerCall.invoke(conversationId)
             }

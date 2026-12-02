@@ -26,7 +26,6 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
-import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
@@ -128,9 +127,8 @@ class OutgoingCallViewModelTest {
         runTest {
             val (arrangement, viewModel) = Arrangement()
                 .withStartWithVideo()
-                .withIncomingCallOnThisConversation()
                 .withObserveOutgoingCallReturning(emptyList())
-                .withStartCallSucceeding()
+                .withStartCallReturning(StartCallUseCase.Result.AnsweredIncoming)
                 .arrange()
 
             viewModel.initiateCall()
@@ -190,9 +188,6 @@ class OutgoingCallViewModelTest {
         @MockK
         lateinit var endCall: EndCallUseCase
 
-        @MockK
-        lateinit var incomingCalls: GetIncomingCallsUseCase
-
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
         var startWithVideo = false
 
@@ -207,8 +202,7 @@ class OutgoingCallViewModelTest {
                 startCall = startCall,
                 endCall = endCall,
                 isLastCallClosed = isLastCallClosed,
-                callRinger = callRinger,
-                incomingCalls = incomingCalls,
+                callRinger = callRinger
             )
         }
 
@@ -217,11 +211,6 @@ class OutgoingCallViewModelTest {
             coEvery { isLastCallClosed.invoke(any(), any()) } returns flowOf(false)
             coEvery { establishedCalls() } returns flowOf(emptyList())
             every { callRinger.ring(any(), any(), any()) } returns Unit
-            coEvery { incomingCalls() } returns flowOf(emptyList())
-        }
-
-        fun withIncomingCallOnThisConversation() = apply {
-            coEvery { incomingCalls() } returns flowOf(listOf(call.copy(conversationId = dummyConversationId)))
         }
 
         fun withEndingCall(): Arrangement = apply {

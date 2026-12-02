@@ -60,7 +60,7 @@ public class StartCallUseCase internal constructor(
                     it.conversationId == conversationId
                 }?.apply {
                     answerCall(conversationId)
-                    return@withContext Result.Success
+                    return@withContext Result.AnsweredIncoming
                 }
             }
 
@@ -86,6 +86,12 @@ public class StartCallUseCase internal constructor(
          * Startup was submitted. Observe call state separately for connection and termination.
          */
         public data object Success : Result
+
+        /**
+         * Nova E2E: the conversation was ringing for us, so the existing incoming call was answered instead
+         * of starting a new one (no outgoing ring tone).
+         */
+        public data object AnsweredIncoming : Result
 
         /**
          * Failed to start a call as Sync is not yet performed
