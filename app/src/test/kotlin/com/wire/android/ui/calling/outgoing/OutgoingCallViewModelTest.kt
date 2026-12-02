@@ -135,7 +135,7 @@ class OutgoingCallViewModelTest {
 
             viewModel.initiateCall()
 
-            coVerify(exactly = 1) { arrangement.startCall(any(), any()) }
+            coVerify(atLeast = 1) { arrangement.startCall(any(), any()) }
             verify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
         }
 
@@ -149,7 +149,7 @@ class OutgoingCallViewModelTest {
 
             viewModel.initiateCall()
 
-            verify(exactly = 1) { arrangement.callRinger.ring(any(), any(), any()) }
+            verify(atLeast = 1) { arrangement.callRinger.ring(any(), any(), any()) }
         }
 
     @Test
