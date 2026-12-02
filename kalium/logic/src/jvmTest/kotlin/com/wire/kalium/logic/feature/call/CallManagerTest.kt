@@ -71,11 +71,15 @@ import dev.mokkery.verifySuspend
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -249,24 +253,51 @@ internal class CallManagerTest {
     }
 
     @Test
-    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): no wcall_end after failed joins, slow retries instead
-    fun givenMlsJoinKeepsFailing_whenAnsweringCall_thenSlowRetriesFollowAndTheCallIsNotEnded() = runTest {
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): no wcall_end after failed joins, slow retries while waiting
+    fun givenMlsJoinKeepsFailing_whenAnsweringCall_thenSlowRetriesFollowUntilTheCallIsClosedAndItIsNeverEnded() = runTest {
+        val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
+            .arrange()
+        arrangement.metadata = MLS_GROUP_CALL_METADATA
+
+        callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
+        // Quick retries (30 s) plus ten minutes of slow retries.
+        advanceTimeBy(30.seconds + 10.minutes)
+        runCurrent()
+        val quick = CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size
+        verifySuspend(VerifyMode.exactly(1 + quick + 40)) {
+            arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any())
+        }
+
+        // The caller ended the call: the job stops.
+        arrangement.metadata = MLS_GROUP_CALL_METADATA.copy(callStatus = CallStatus.CLOSED)
+        advanceUntilIdle()
+        verifySuspend(VerifyMode.exactly(1 + quick + 40)) {
+            arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any())
+        }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_answer(any(), any(), any(), any()) }
+        verifySuspend(VerifyMode.not) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED) }
+        verifySuspend(VerifyMode.not) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED_INTERNALLY) }
+        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
+        callManager.cancelJobs()
+    }
+
+    @Test
+    fun givenSlowRetriesRunning_whenUserEndsCall_thenTheyStop() = runTest {
         val (arrangement, callManager) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withMlsJoinResults { Either.Left(CoreFailure.Unknown(null)) }
             .arrange()
         arrangement.metadata = MLS_CALL_METADATA
 
         callManager.answerCall(CALL_CONV_ID, isAudioCbr = false, isVideoCall = false)
-        advanceUntilIdle()
-
-        verifySuspend(
-            VerifyMode.exactly(1 + CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size + CallManagerImpl.MLS_ANSWER_SLOW_RETRY_DELAYS.size)
-        ) {
-            arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any())
-        }
-        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_answer(any(), any(), any(), any()) }
-        verifySuspend(VerifyMode.not) { arrangement.callRepository.updateCallStatusById(CALL_CONV_ID, CallStatus.CLOSED) }
-        verify(VerifyMode.exactly(0)) { arrangement.calling.wcall_end(any(), any()) }
+        advanceTimeBy(30.seconds + 1.minutes)
+        runCurrent()
+        callManager.endCall(CALL_CONV_ID)
+        val joinsAtEnd = 1 + CallManagerImpl.MLS_ANSWER_RETRY_DELAYS.size + 4
+        advanceTimeBy(10.minutes)
+        runCurrent()
+        verifySuspend(VerifyMode.exactly(joinsAtEnd)) { arrangement.callRepository.joinMlsConference(CALL_CONV_ID, any(), any()) }
+        verify(VerifyMode.exactly(1)) { arrangement.calling.wcall_end(any(), any()) }
         callManager.cancelJobs()
     }
 
@@ -465,6 +496,7 @@ internal class CallManagerTest {
                 1uL, Instant.DISTANT_PAST, CipherSuite.fromTag(1)
             )
         )
+        private val MLS_GROUP_CALL_METADATA = MLS_CALL_METADATA.copy(conversationType = Conversation.Type.Group.Regular)
         private val CALL_METADATA = CallMetadata(
             callerId = TestCall.CALLER_ID,
             isMuted = false,

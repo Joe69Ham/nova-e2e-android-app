@@ -424,9 +424,10 @@ internal class CallManagerImpl internal constructor(
 
     private fun scheduleMlsAnswerRetry(conversationId: ConversationId, joinAndAnswer: suspend () -> Either<CoreFailure, Unit>) {
         val retryJob = scope.launch(start = CoroutineStart.LAZY) {
-            // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): after the quick retries keep trying slowly instead of
-            // ending the call; a stale epoch may be repaired meanwhile (buffered-message repair, next commit).
-            for (backoff in MLS_ANSWER_RETRY_DELAYS + MLS_ANSWER_SLOW_RETRY_DELAYS) {
+            // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): after the quick retries keep trying every
+            // MLS_ANSWER_SLOW_RETRY_DELAY instead of ending the call, as long as the call waits for the answer (Grok:
+            // no fixed budget, the epoch repair may need longer). A status change, endCall or reject stops this job.
+            for (backoff in MLS_ANSWER_RETRY_DELAYS.asSequence() + generateSequence { MLS_ANSWER_SLOW_RETRY_DELAY }) {
                 delay(backoff)
                 if (!isAwaitingAnswer(conversationId)) {
                     callingLogger.i("$tagWithUserId: call ${conversationId.toLogString()} no longer waiting, MLS answer retry stopped")
@@ -440,11 +441,6 @@ internal class CallManagerImpl internal constructor(
                         return@launch
                     }
                 }
-            }
-            // Like upstream Wire the call is not ended: it stays "connecting" until the caller ends it or the user
-            // hangs up (both stop this job), and nothing is closed on the user's behalf.
-            if (isAwaitingAnswer(conversationId)) {
-                callingLogger.w("$tagWithUserId: MLS conference join kept failing for ${conversationId.toLogString()}, no more retries")
             }
         }
         mlsAnswerRetryJobs.put(conversationId, retryJob)?.cancel()
@@ -783,8 +779,8 @@ internal class CallManagerImpl internal constructor(
 
         /** About 30 s in total: covers a short network loss while the caller is still ringing. */
         internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)
-        /** Nova E2E (Nr. 20): every 15 s for 3 more minutes instead of ending the call after the quick retries. */
-        internal val MLS_ANSWER_SLOW_RETRY_DELAYS = List(12) { 15.seconds }
+        /** Nova E2E (Nr. 20): every 15 s while the call waits for the answer, instead of ending it. */
+        internal val MLS_ANSWER_SLOW_RETRY_DELAY = 15.seconds
         private val MLS_ANSWER_RETRY_STATUSES = setOf(CallStatus.INCOMING, CallStatus.STILL_ONGOING)
     }
 }
