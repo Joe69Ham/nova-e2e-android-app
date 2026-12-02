@@ -54,7 +54,8 @@ fun StartCallButton(
 ) {
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = onPhoneButtonClick,
-        onPermissionDenied = { },
+        // Nova E2E (Grok 02.12.): auch einfaches Ablehnen erklärt, warum kein Videoanruf startet
+        onPermissionDenied = onCameraPermissionPermanentlyDenied,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
     val audioPermissionCheck = AudioPermissionCheckFlow(
