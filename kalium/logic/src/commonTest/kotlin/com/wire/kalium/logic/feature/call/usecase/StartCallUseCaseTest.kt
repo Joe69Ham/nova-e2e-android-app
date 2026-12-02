@@ -25,6 +25,7 @@ import com.wire.kalium.common.functional.Either
 import com.wire.kalium.logic.data.MockConversation
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallType
+import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.feature.call.CallStartException
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.featureFlags.KaliumConfigs
@@ -75,6 +76,29 @@ class StartCallUseCaseTest {
                 arrangement.callManager.startCall(any(), any(), any(), any(), any())
             }
         }
+
+    // Nova E2E (Grok 02.12.): eine andere klingelnde Unterhaltung wird nicht angenommen, der Anruf startet ausgehend
+    @Test
+    fun givenAnIncomingCallInAnotherConversation_whenStartingACall_thenStartOutgoingAndReturnSuccess() = runTest {
+        val conversationId = MockConversation.ID
+        val otherConversationId = conversationId.copy(value = "other-ringing-conversation")
+
+        val (arrangement, startCall) = Arrangement(testDispatcher())
+            .withWaitingForSyncSucceeding()
+            .withAnIncomingCallIn(otherConversationId)
+            .withCallConversationTypeUseCaseReturning(ConversationTypeCalling.Conference)
+            .arrange()
+
+        val result = startCall.invoke(conversationId, CallType.VIDEO)
+
+        assertIs<StartCallUseCase.Result.Success>(result)
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callManager.startCall(conversationId, CallType.VIDEO, any(), false, false)
+        }
+        verifySuspend(VerifyMode.not) {
+            arrangement.answerCall.invoke(any())
+        }
+    }
 
     @Test
     fun givenCallingParamsAndSyncSucceeds_whenRunningUseCase_thenInvokeStartCallOnce() = runTest {
@@ -240,6 +264,12 @@ class StartCallUseCaseTest {
             everySuspend {
                 callRepository.incomingCallsFlow()
             } returns (flowOf(listOf(TestCall.groupIncomingCall(MockConversation.ID))))
+        }
+
+        fun withAnIncomingCallIn(conversationId: ConversationId) = apply {
+            everySuspend {
+                callRepository.incomingCallsFlow()
+            } returns (flowOf(listOf(TestCall.groupIncomingCall(conversationId))))
         }
 
         fun withCallConversationTypeUseCaseReturning(type: ConversationTypeCalling, isMeeting: Boolean = false) = apply {
