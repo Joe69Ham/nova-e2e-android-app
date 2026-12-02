@@ -60,11 +60,14 @@ internal fun NativePushState.withWebSocketSetting(enabled: Boolean, byMdm: Boole
 )
 
 /**
- * The app must not turn the persistent websocket on by itself: MDM set it, or the user turned it off (also while that
- * choice is not written yet).
+ * The app must not turn the persistent websocket on by itself: MDM set it.
+ *
+ * Nova E2E (02.12.2026, Joe, Wire-Vergleich Nr. 12): a user "off" no longer blocks the fallback after `app-not-found`,
+ * otherwise nothing arrives at all. The websocket the app turned on is marked automatic and goes off again once native
+ * push works, so the user's own setting applies again; no hint is shown.
  */
 internal val NativePushState.blocksAutomaticWebSocket: Boolean
-    get() = webSocketMdm != null || webSocketUserOff || webSocketTarget == false
+    get() = webSocketMdm != null
 
 /** Something the app or an unfinished setting would still do with the websocket of this account. */
 internal val NativePushState.hasWebSocketClaim: Boolean

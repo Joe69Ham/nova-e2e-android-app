@@ -40,6 +40,7 @@ import com.wire.kalium.logic.feature.UserSessionScopeProvider
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.FALLBACK_RETRY_INITIAL_DELAY
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.INITIAL_APP_NOT_FOUND_BACKOFF
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.MAX_APP_NOT_FOUND_BACKOFF
+import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.START_RETRY_MIN_AGE
 import com.wire.kalium.logic.feature.notificationToken.PushTokenUpdater.Companion.nextAppNotFoundBackoff
 import com.wire.kalium.logic.feature.user.ObserveValidAccountsUseCase
 import com.wire.kalium.logic.feature.user.webSocketStatus.PersistPersistentWebSocketConnectionStatusUseCaseImpl
@@ -79,7 +80,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -253,7 +253,7 @@ class PushTokenUpdaterTest {
     fun givenRepeatedAppNotFound_thenOneAttemptPerWindowAndTheBackoffGrows() = runTest {
         val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND, APP_NOT_FOUND, APP_NOT_FOUND, APP_NOT_FOUND)
         arrangement.start()
-        val windows = listOf(1.days, 2.days, 4.days, 7.days, 7.days)
+        val windows = listOf(15.minutes, 30.minutes, 1.hours, 2.hours, 4.hours)
         windows.forEachIndexed { index, window ->
             assertEquals(index + 1, arrangement.registerCalls)
             assertEquals(window.inWholeMilliseconds, arrangement.state().backoffMs)
@@ -271,19 +271,20 @@ class PushTokenUpdaterTest {
 
     @Test
     fun backoffStartsAtOneDayDoublesAndIsCappedAtSevenDays() {
-        assertEquals(1.days, nextAppNotFoundBackoff(null))
-        assertEquals(1.days, nextAppNotFoundBackoff(Duration.ZERO))
-        assertEquals(2.days, nextAppNotFoundBackoff(1.days))
-        assertEquals(4.days, nextAppNotFoundBackoff(2.days))
-        assertEquals(7.days, nextAppNotFoundBackoff(4.days))
-        assertEquals(7.days, nextAppNotFoundBackoff(7.days))
+        // Nova E2E (02.12.2026, Nr. 12): 15 minutes doubling up to 6 hours (was 1 to 7 days).
+        assertEquals(15.minutes, nextAppNotFoundBackoff(null))
+        assertEquals(15.minutes, nextAppNotFoundBackoff(Duration.ZERO))
+        assertEquals(30.minutes, nextAppNotFoundBackoff(15.minutes))
+        assertEquals(1.hours, nextAppNotFoundBackoff(30.minutes))
+        assertEquals(6.hours, nextAppNotFoundBackoff(4.hours))
+        assertEquals(6.hours, nextAppNotFoundBackoff(6.hours))
     }
 
     @Test
     fun givenAPendingWindowAtStart_thenNoAttemptBeforeItEndsAndExactlyOneAfter() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 2.days, backoff = 2.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 2.hours, backoff = 2.hours)
         arrangement.start()
-        advanceTimeBy(2.days - 1.milliseconds)
+        advanceTimeBy(2.hours - 1.milliseconds)
         runCurrent()
         assertEquals(0, arrangement.registerCalls)
         advanceTimeBy(1.milliseconds)
@@ -293,16 +294,16 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenAnExpiredWindowAtStart_thenOneAttemptRightAway() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = (-1).days, backoff = 1.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = (-1).hours, backoff = 1.hours)
         arrangement.start()
         assertEquals(1, arrangement.registerCalls)
     }
 
     @Test
     fun givenTheClockWasSetBack_thenTheWaitIsCappedByTheStoredBackoff() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.days, backoff = 2.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.hours, backoff = 2.hours)
         arrangement.start()
-        advanceTimeBy(2.days - 1.milliseconds)
+        advanceTimeBy(2.hours - 1.milliseconds)
         runCurrent()
         assertEquals(0, arrangement.registerCalls)
         advanceTimeBy(1.milliseconds)
@@ -312,7 +313,7 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenAWindowWithoutBackoff_thenTheWaitIsCappedAtTheFirstStep() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.days, backoff = null)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.hours, backoff = null)
         arrangement.start()
         advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
         runCurrent()
@@ -322,7 +323,7 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenAWindowOfAnotherClient_thenTheNewClientIsNotBoundByIt() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 5.days, backoff = 4.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 5.hours, backoff = 4.hours)
         arrangement.withClient(CLIENT_B)
         arrangement.start()
         assertEquals(listOf(CLIENT_B to MOCK_TOKEN), arrangement.registered)
@@ -330,11 +331,11 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenTheClientIsRemovedDuringTheWait_thenTheRetryIsCancelled() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.days, backoff = 1.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.hours, backoff = 1.hours)
         arrangement.start()
         arrangement.withClient(null)
         runCurrent()
-        advanceTimeBy(2.days)
+        advanceTimeBy(2.hours)
         runCurrent()
         assertEquals(0, arrangement.registerCalls)
     }
@@ -359,7 +360,7 @@ class PushTokenUpdaterTest {
         val arrangement = Arrangement(this)
         arrangement.dao.failingReads += NATIVE_PUSH_STATE_KEY
         arrangement.start()
-        advanceTimeBy(10.days)
+        advanceTimeBy(10.hours)
         runCurrent()
         assertEquals(0, arrangement.registerCalls)
     }
@@ -444,7 +445,7 @@ class PushTokenUpdaterTest {
         arrangement.saveToken(NEW_TOKEN)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
-        assertEquals(2.days.inWholeMilliseconds, arrangement.state().backoffMs)
+        assertEquals(30.minutes.inWholeMilliseconds, arrangement.state().backoffMs)
         assertEquals(arrangement.firstGeneration + 1, arrangement.state().retryGeneration)
     }
 
@@ -870,7 +871,7 @@ class PushTokenUpdaterTest {
     fun givenAPermanentErrorAfterTheWindow_thenItStopsUntilTheNextStart() = runTest {
         val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, Either.Left(serverMiscommunicationFailure(code = 403, label = "forbidden")))
         arrangement.start()
-        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 10.days)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 10.hours)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
         arrangement.restart()
@@ -917,7 +918,7 @@ class PushTokenUpdaterTest {
         assertEquals(SetAllPersistentWebSocketEnabledResult.Success, arrangement.mdm(true))
         assertFalse(arrangement.state().webSocketAutoEnabled)
 
-        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.days)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.hours)
         runCurrent()
         assertEquals(3, arrangement.registerCalls)
         assertFalse(arrangement.state().cleanupPending)
@@ -1087,14 +1088,15 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenTheClockWasSetBack_thenARestartDoesNotWaitTheFullCapAgain() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.days, backoff = 2.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 300.hours, backoff = 2.hours)
         arrangement.start()
-        assertEquals((arrangement.now() + 2.days).toEpochMilliseconds(), arrangement.state().retryAfterEpochMs)
-        advanceTimeBy(1.days)
+        assertEquals((arrangement.now() + 2.hours).toEpochMilliseconds(), arrangement.state().retryAfterEpochMs)
+        // Restarted before the start retry is due (window younger than START_RETRY_MIN_AGE).
+        advanceTimeBy(10.minutes)
         runCurrent()
         arrangement.restart()
 
-        advanceTimeBy(1.days - 1.milliseconds)
+        advanceTimeBy(2.hours - 10.minutes - 1.milliseconds)
         runCurrent()
         assertEquals(0, arrangement.registerCalls)
         advanceTimeBy(1.milliseconds)
@@ -1204,28 +1206,31 @@ class PushTokenUpdaterTest {
     /** The ServerConfiguration row that all accounts of one backend share. */
     private class ServerRow(var supported: Boolean)
 
-    // ---- Joe's decision: a websocket the user turned off stays off; one that is on without a marker stays on ------
+    // ---- Joe 02.12.2026 (Nr. 12): app-not-found forces the websocket also against the user's "off"; success restores it
 
     @Test
-    fun givenTheUserTurnedTheWebSocketOff_thenLaterAppNotFoundNeverTurnsItOnAgain() = runTest {
-        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND, APP_NOT_FOUND)
+    fun givenTheUserTurnedTheWebSocketOff_thenLaterAppNotFoundTurnsItOnAndSuccessRestoresOff() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
         arrangement.start()
         assertTrue(arrangement.state().webSocketAutoEnabled)
 
         arrangement.userToggle(false)
         assertTrue(arrangement.state().webSocketUserOff)
+        assertFalse(arrangement.webSocketOn)
         advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
-        assertFalse(arrangement.webSocketOn)
+        // Otherwise nothing arrives at all: forced on again, marked as automatic.
+        assertTrue(arrangement.webSocketOn)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
+        assertTrue(arrangement.state().webSocketUserOff)
 
-        // Also after a restart.
-        arrangement.restart()
+        // Native push works again: back to the user's "off".
         advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF * 2)
         runCurrent()
         assertEquals(3, arrangement.registerCalls)
         assertFalse(arrangement.webSocketOn)
-        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+        assertEquals(listOf(true, false, true, false), arrangement.webSocketWrites)
         val state = arrangement.state()
         assertTrue(state.webSocketUserOff)
         assertFalse(state.webSocketAutoEnabled)
@@ -1233,7 +1238,7 @@ class PushTokenUpdaterTest {
     }
 
     @Test
-    fun givenTheUserTurnedItOffAndTheStatusWriteFailed_thenTheNextAppNotFoundInTheSameRunWritesOffAndKeepsItOff() = runTest {
+    fun givenTheUserTurnedItOffAndTheStatusWriteFailed_thenTheNextAppNotFoundWritesOffFirstAndForcesItOn() = runTest {
         val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
         arrangement.start()
         assertTrue(arrangement.webSocketOn)
@@ -1248,17 +1253,18 @@ class PushTokenUpdaterTest {
         advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
-        assertFalse(arrangement.webSocketOn)
-        assertEquals(listOf(true, false), arrangement.webSocketWrites)
+        // The user's "off" is written first, then the fallback turns the websocket on again.
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(true, false, true), arrangement.webSocketWrites)
         val state = arrangement.state()
         assertNull(state.webSocketTarget)
         assertTrue(state.webSocketUserOff)
-        assertFalse(state.webSocketAutoEnabled)
+        assertTrue(state.webSocketAutoEnabled)
         assertFalse(state.webSocketFallbackPending)
     }
 
     @Test
-    fun givenTheUserTurnedItOffWithoutAnyAutomaticWebSocket_thenAppNotFoundAfterARestartLeavesItOff() = runTest {
+    fun givenTheUserTurnedItOffWithoutAnyAutomaticWebSocket_thenAppNotFoundAfterARestartTurnsItOn() = runTest {
         val arrangement = Arrangement(this).withRegistered()
         arrangement.userToggle(false)
         arrangement.setState { it.copy(pending = true) }
@@ -1266,13 +1272,14 @@ class PushTokenUpdaterTest {
         arrangement.start()
 
         assertEquals(1, arrangement.registerCalls)
-        assertFalse(arrangement.webSocketOn)
-        assertEquals(listOf(false), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(false, true), arrangement.webSocketWrites)
+        assertTrue(arrangement.state().webSocketAutoEnabled)
         assertNotNull(arrangement.state().retryAfterEpochMs)
     }
 
     @Test
-    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserTurnedItOff_thenItIsNotForced() = runTest {
+    fun givenNoStateCanBeWrittenAtAppNotFound_whenTheUserTurnedItOff_thenItIsStillForced() = runTest {
         val arrangement = Arrangement(this).withRegistered()
         arrangement.userToggle(false)
         arrangement.setState { it.copy(pending = true) }
@@ -1281,8 +1288,29 @@ class PushTokenUpdaterTest {
         arrangement.start()
 
         assertEquals(1, arrangement.registerCalls)
-        assertFalse(arrangement.webSocketOn)
-        assertEquals(listOf(false), arrangement.webSocketWrites)
+        assertTrue(arrangement.webSocketOn)
+        assertEquals(listOf(false, true), arrangement.webSocketWrites)
+    }
+
+    @Test
+    fun givenAWindowOlderThanTheStartRetryAge_whenTheAppStarts_thenOneAttemptRightAway() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        assertEquals(1, arrangement.registerCalls)
+        advanceTimeBy(START_RETRY_MIN_AGE - 1.milliseconds)
+        runCurrent()
+        assertEquals(1, arrangement.registerCalls)
+
+        // Younger than START_RETRY_MIN_AGE: the window holds.
+        arrangement.restart()
+        assertEquals(1, arrangement.registerCalls)
+        // Older: one attempt at the start, then the new window holds in this process.
+        advanceTimeBy(1.milliseconds)
+        arrangement.restart()
+        assertEquals(2, arrangement.registerCalls)
+        advanceTimeBy(2 * INITIAL_APP_NOT_FOUND_BACKOFF - 1.milliseconds)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
     }
 
     @Test
@@ -1293,7 +1321,7 @@ class PushTokenUpdaterTest {
         arrangement.userToggle(true)
         assertFalse(arrangement.state().webSocketUserOff)
 
-        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.days)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF + 2.hours)
         runCurrent()
         assertEquals(3, arrangement.registerCalls)
         // The user's "on": never claimed by the app, so the success leaves it on.

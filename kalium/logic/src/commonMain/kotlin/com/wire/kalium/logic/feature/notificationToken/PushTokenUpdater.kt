@@ -55,7 +55,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -90,8 +90,9 @@ import kotlin.random.Random
  * the current ones; then it marks native push as supported. The cleanup is idempotent and resumed at the next start
  * until it finished. Neither the fallback nor the cleanup ever changes a websocket MDM set
  * ([NativePushState.webSocketMdm]), and both first write a user or MDM setting that was recorded but not written yet.
- * A websocket the user turned off ([NativePushState.webSocketUserOff]) is never turned on again by the app, until the
- * user turns it on; a websocket that is already on without a marker (e.g. forced by an older version) stays on.
+ * A websocket the user turned off ([NativePushState.webSocketUserOff]) is turned on after `app-not-found` as well
+ * (Nova E2E, Nr. 12: otherwise nothing arrives) and off again by the cleanup, which restores the user's setting;
+ * a websocket that is already on without a marker (e.g. forced by an older version) stays on.
  */
 @OptIn(DelicateKaliumApi::class)
 internal class PushTokenUpdater(
@@ -112,7 +113,15 @@ internal class PushTokenUpdater(
      */
     private var unmarkedForceRevision: Long? = null
 
+    /**
+     * Nova E2E (02.12.2026, Wire-Vergleich Nr. 12): one attempt per start of [monitorTokenChanges] despite a running `app-not-found`
+     * window, if the window was stored at least [START_RETRY_MIN_AGE] ago (the server may serve the account by now).
+     */
+    private var startRetryAvailable = true
+
     suspend fun monitorTokenChanges() {
+        // One start retry per monitoring start (= session start), see [startRetryAvailable].
+        startRetryAvailable = true
         withContext(NonCancellable) {
             // A user or MDM setting whose status write failed or was cut off comes first.
             webSocketLock.withLock { finishWebSocketSetting(pushTokenRepository, sessionRepository, userId) }
@@ -209,6 +218,14 @@ internal class PushTokenUpdater(
                 ?.takeIf { state.retryClientId == clientId.value && state.retryGeneration == token.generation }
             if (retryAfter != null && retryAfter != waitedFor) {
                 val now = clock.now()
+                if (startRetryAvailable) {
+                    startRetryAvailable = false
+                    val storedAt = state.backoffMs?.let { Instant.fromEpochMilliseconds(retryAfter - it) }
+                    if (storedAt != null && now - storedAt >= START_RETRY_MIN_AGE) {
+                        kaliumLogger.i("$TAG Retrying the native push registration once at start despite the window")
+                        return@updateNativePushState NativePushStateTransition(null, Step.Register(token, state.requestId))
+                    }
+                }
                 val remaining = Instant.fromEpochMilliseconds(retryAfter) - now
                 val cap = retryWaitCap(state.backoffMs)
                 if (remaining > cap) {
@@ -309,7 +326,7 @@ internal class PushTokenUpdater(
      */
     private suspend fun applyAppNotFound(clientId: ClientId, step: Step.Register): Outcome = webSocketLock.withLock {
         markUnmarkedForce()
-        // A user or MDM setting whose status write failed is written first, also when no fallback follows (user "off").
+        // A user or MDM setting whose status write failed is written first, also when no fallback follows (MDM).
         finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)
         var backoff = INITIAL_APP_NOT_FOUND_BACKOFF
         val outcome = pushTokenRepository.updateNativePushState<Outcome> { state ->
@@ -342,7 +359,7 @@ internal class PushTokenUpdater(
                     retryGeneration = step.token.generation,
                     backoffMs = backoff.inWholeMilliseconds,
                     transientRetries = 0,
-                    // Not against the user's "off" or MDM: no fallback is recorded at all then.
+                    // Not against MDM: no fallback is recorded at all then. A user "off" is overridden (Nr. 12).
                     webSocketFallbackPending = !state.blocksAutomaticWebSocket,
                     cleanupPending = false,
                 ),
@@ -445,7 +462,7 @@ internal class PushTokenUpdater(
         val blocked = state.blocksAutomaticWebSocket
         if (!finishWebSocketSetting(pushTokenRepository, sessionRepository, userId)) return false
         if (blocked) {
-            // MDM set the websocket or the user turned it off: the app never changes it, not even to keep a channel.
+            // MDM set the websocket: the app never changes it, not even to keep a channel.
             return pushTokenRepository.updateNativePushState<Unit> { current ->
                 NativePushStateTransition(current.copy(webSocketFallbackPending = false), Unit)
             }.isRight()
@@ -609,8 +626,10 @@ internal class PushTokenUpdater(
         private const val APP_NOT_FOUND_CODE = 404
         private const val APP_NOT_FOUND_LABEL = "app-not-found"
         private val SERVER_ERROR_CODES = 500..599
-        internal val INITIAL_APP_NOT_FOUND_BACKOFF: Duration = 1.days
-        internal val MAX_APP_NOT_FOUND_BACKOFF: Duration = 7.days
+        // Nova E2E (02.12.2026, Nr. 12): was 1 day doubling to 7 days; with the websocket forced the retry is cheap.
+        internal val INITIAL_APP_NOT_FOUND_BACKOFF: Duration = 15.minutes
+        internal val MAX_APP_NOT_FOUND_BACKOFF: Duration = 6.hours
+        internal val START_RETRY_MIN_AGE: Duration = 15.minutes
         internal const val MAX_TRANSIENT_RETRIES = 5
         internal val INITIAL_TRANSIENT_RETRY_DELAY: Duration = 1.minutes
         internal const val FALLBACK_RETRY_ATTEMPTS = 5
