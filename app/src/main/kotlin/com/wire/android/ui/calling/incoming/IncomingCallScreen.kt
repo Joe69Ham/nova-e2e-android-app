@@ -447,8 +447,8 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_audio_only),
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
-                onClick = {
                 enabled = actionsEnabled,
+                onClick = {
                     setCameraThen(false, acceptCall)
                 },
             ),
