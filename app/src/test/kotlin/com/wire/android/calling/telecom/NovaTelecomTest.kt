@@ -41,6 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [34])
@@ -232,6 +233,96 @@ class NovaTelecomTest {
         verify(exactly = 1) { answer.send() }
         assertEquals(Connection.STATE_ACTIVE, connection.state)
     }
+
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 10): watchdog when Telecom does not call back
+
+    @Test
+    fun `no Telecom callback shows the ringing UI after the watchdog delay`() {
+        report()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS - 1)
+        verify(exactly = 0) { showIncomingCallUi() }
+        idleFor(1)
+        verify(exactly = 1) { showIncomingCallUi() }
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `late Telecom connection after the watchdog still works without a second UI`() {
+        report()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+        val late = NovaTelecom.createConnection(request(requests.single())) as NovaTelecom.NovaConnection
+        createdConnection = late
+        late.onShowIncomingCallUi()
+        verify(exactly = 1) { showIncomingCallUi() }
+        late.onAnswer()
+        verify(exactly = 1) { answer.send() }
+        assertEquals(Connection.STATE_ACTIVE, late.state)
+    }
+
+    @Test
+    fun `late Telecom failure after the watchdog does not show the UI again`() {
+        report()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        NovaTelecom.failed(request(requests.single()))
+        verify(exactly = 1) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `connection without onShowIncomingCallUi gets the ringing UI from the watchdog once`() {
+        val connection = createIncomingConnection()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+        // Telecom asks late: no second full-screen intent.
+        connection.onShowIncomingCallUi()
+        verify(exactly = 1) { showIncomingCallUi() }
+        assertEquals(Connection.STATE_RINGING, connection.state)
+        connection.onAnswer()
+        verify(exactly = 1) { answer.send() }
+    }
+
+    @Test
+    fun `normal Telecom callback is not repeated by the watchdog`() {
+        val connection = createIncomingConnection()
+        connection.onShowIncomingCallUi()
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 1) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `ringing that ended before the watchdog shows nothing`() {
+        report()
+        NovaTelecom.endRinging(key)
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 0) { showIncomingCallUi() }
+    }
+
+    @Test
+    fun `answered call is not shown again by the watchdog`() {
+        val connection = createIncomingConnection()
+        NovaTelecom.activate(key)
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS)
+        verify(exactly = 0) { showIncomingCallUi() }
+        assertEquals(Connection.STATE_ACTIVE, connection.state)
+    }
+
+    @Test
+    fun `watchdog of an old request does not touch a new call in the same conversation`() {
+        report()
+        NovaTelecom.endRinging(key)
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS - 1000)
+        report()
+        val newConnection = NovaTelecom.createConnection(request(requests.last())) as NovaTelecom.NovaConnection
+        createdConnection = newConnection
+        newConnection.onShowIncomingCallUi()
+        idleFor(1000) // old watchdog fires
+        verify(exactly = 1) { showIncomingCallUi() }
+        idleFor(NovaTelecom.INCOMING_UI_WATCHDOG_MS) // new watchdog: UI already shown
+        verify(exactly = 1) { showIncomingCallUi() }
+    }
+
+    private fun idleFor(millis: Long) = ShadowLooper.idleMainLooper(millis, java.util.concurrent.TimeUnit.MILLISECONDS)
 
     private fun report() =
         NovaTelecom.reportIncomingCall(context, key, NovaTelecom.IncomingCall("Caller", showIncomingCallUi, answer, decline, hangUp))

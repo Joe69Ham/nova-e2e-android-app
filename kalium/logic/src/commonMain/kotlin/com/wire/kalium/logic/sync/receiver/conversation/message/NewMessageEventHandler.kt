@@ -80,6 +80,9 @@ internal class NewMessageEventHandlerImpl(
     private val resetMLSConversation: ResetMLSConversationUseCase,
     private val receiveRecovery: MLSReceiveRecoveryHandler? = null,
     private val bufferedMLSMessageRecoveryTracker: BufferedMLSMessageRecoveryTracker = BufferedMLSMessageRecoveryTracker(),
+    private val epochTooOldNoticeLimiter: EpochTooOldNoticeLimiter = EpochTooOldNoticeLimiter(),
+    // Nova E2E (Nr. 11): wall-clock trigger, owned by the user session so it outlives this handler instance.
+    private val bufferedMLSMessageRecoveryScheduler: BufferedMLSMessageRecoveryScheduler? = null,
 ) : NewMessageEventHandler {
 
     private val logger by lazy { kaliumLogger.withFeatureId(KaliumLogger.Companion.ApplicationFlow.EVENT_RECEIVER) }
@@ -168,6 +171,17 @@ internal class NewMessageEventHandlerImpl(
                 if (failure is MLSFailure.WrongEpoch && event.subconversationId == null &&
                     recovery?.invoke(transactionContext, event, true) == true
                 ) return Either.Right(Unit)
+                // Nova E2E (02.12.2026, Wire-Vergleich Nr. 7): a message from an epoch we can no longer decrypt is lost
+                // for good. The server accepts such messages (no 409), so the sender never repairs. Tell the user
+                // instead of dropping it silently: no notice for calls (subconversations), one per conversation and window.
+                // Other callers of MLSMessageFailureHandler (joins, meetings) keep treating it as Ignore.
+                if (failure is MLSFailure.MessageEpochTooOld) {
+                    eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "EPOCH_TOO_OLD")
+                    if (event.subconversationId == null && epochTooOldNoticeLimiter.shouldNotify(event.conversationId)) {
+                        persistMLSDecryptionFailure(event)
+                    }
+                    return Either.Right(Unit)
+                }
                 when (MLSMessageFailureHandler.handleFailure(failure)) {
                     is MLSMessageFailureResolution.Ignore -> {
                         eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "IGNORE")
@@ -186,7 +200,7 @@ internal class NewMessageEventHandlerImpl(
                     }
 
                     is MLSMessageFailureResolution.OutOfSync -> {
-                        bufferedMLSMessageRecoveryTracker.clear(event.conversationId, event.subconversationId)
+                        clearBufferedRecovery(event)
                         eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "OUT_OF_SYNC")
                         staleEpochVerifier.verifyEpoch(
                             transactionContext,
@@ -197,7 +211,7 @@ internal class NewMessageEventHandlerImpl(
                     }
 
                     MLSMessageFailureResolution.ResetConversation -> {
-                        bufferedMLSMessageRecoveryTracker.clear(event.conversationId, event.subconversationId)
+                        clearBufferedRecovery(event)
                         eventLogger.logFailure(failure, "protocol" to "MLS", "mlsOutcome" to "OUT_OF_SYNC")
                         resetMLSConversation(event.conversationId, transactionContext).toEither()
                     }
@@ -205,7 +219,7 @@ internal class NewMessageEventHandlerImpl(
             }
             is Either.Right -> {
                 val batchResult = unpackResult.value
-                bufferedMLSMessageRecoveryTracker.clear(event.conversationId, event.subconversationId)
+                clearBufferedRecovery(event)
                 batchResult.forEach { message ->
                     if (message is MessageUnpackResult.ApplicationMessage) {
                         processApplicationMessage(transactionContext, message, deliveryInfo)
@@ -242,12 +256,19 @@ internal class NewMessageEventHandlerImpl(
         }
     }
 
+    private suspend fun clearBufferedRecovery(event: Event.Conversation.NewMLSMessage) {
+        bufferedMLSMessageRecoveryTracker.clear(event.conversationId, event.subconversationId)
+        bufferedMLSMessageRecoveryScheduler?.clear(event.conversationId, event.subconversationId)
+    }
+
     private suspend fun handleBufferedMLSMessage(
         transactionContext: CryptoTransactionContext,
         event: Event.Conversation.NewMLSMessage,
         failure: CoreFailure,
         eventLogger: EventProcessingLogger
     ) {
+        // Nova E2E (Nr. 11): a single buffered message (or call SETUP) must lead to a repair as well.
+        bufferedMLSMessageRecoveryScheduler?.onBufferedMessage(event.conversationId, event.subconversationId, event.messageInstant)
         val shouldRecover = bufferedMLSMessageRecoveryTracker.observeBufferedMessage(
             event.conversationId,
             event.subconversationId,
@@ -261,7 +282,7 @@ internal class NewMessageEventHandlerImpl(
                 event.subconversationId,
                 event.messageInstant
             ).onSuccess {
-                bufferedMLSMessageRecoveryTracker.clear(event.conversationId, event.subconversationId)
+                clearBufferedRecovery(event)
             }.onFailure { recoveryFailure ->
                 // Tracking window is kept, so the next buffered message retries the recovery.
                 logger.w(

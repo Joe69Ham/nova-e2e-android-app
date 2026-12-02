@@ -539,6 +539,7 @@ import com.wire.kalium.logic.sync.receiver.conversation.message.ApplicationMessa
 import com.wire.kalium.logic.sync.receiver.conversation.message.MLSMessageUnpacker
 import com.wire.kalium.logic.sync.receiver.conversation.message.MLSMessageUnpackerImpl
 import com.wire.kalium.logic.sync.receiver.conversation.message.NewMessageEventHandler
+import com.wire.kalium.logic.sync.receiver.conversation.message.BufferedMLSMessageRecoveryScheduler
 import com.wire.kalium.logic.sync.receiver.conversation.message.NewMessageEventHandlerImpl
 import com.wire.kalium.logic.sync.receiver.conversation.message.ProteusMessageUnpacker
 import com.wire.kalium.logic.sync.receiver.conversation.message.ProteusMessageUnpackerImpl
@@ -2120,6 +2121,20 @@ public class UserSessionScope internal constructor(
             subconversationRepository = subconversationRepository
         )
 
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 11): one per session, survives the handler getter below.
+    private val bufferedMLSMessageRecoveryScheduler by lazy {
+        BufferedMLSMessageRecoveryScheduler(
+            scope = this,
+            waitUntilLive = { syncStateObserver.value.waitUntilLive() },
+            recover = { conversationId, subConversationId, messageInstant ->
+                cryptoTransactionProvider.transaction("buffered-mls-epoch-recovery") { transactionContext ->
+                    staleEpochVerifier.verifyEpoch(transactionContext, conversationId, subConversationId, messageInstant)
+                }
+            },
+            store = BufferedMLSMessageRecoveryScheduler.MetadataStore(userStorage.database.metadataDAO),
+        )
+    }
+
     private val newMessageHandler: NewMessageEventHandler
         get() = NewMessageEventHandlerImpl(
             proteusUnpacker,
@@ -2138,6 +2153,7 @@ public class UserSessionScope internal constructor(
             receiveRecovery = if (enableDurableMLSReceiveRecovery) {
                 { context, event, wrongEpoch -> receiveRecovery()?.handle(context, event, wrongEpoch) == true }
             } else null,
+            bufferedMLSMessageRecoveryScheduler = bufferedMLSMessageRecoveryScheduler,
         )
 
     private val newGroupConversationSystemMessagesCreator: NewGroupConversationSystemMessagesCreator
@@ -3333,6 +3349,11 @@ public class UserSessionScope internal constructor(
 
         launch {
             mlsConversationsRecoveryManager.invoke()
+        }
+
+        launch {
+            // Nova E2E (Nr. 11): repairs of buffered MLS messages scheduled by an earlier process.
+            bufferedMLSMessageRecoveryScheduler.restorePending()
         }
 
         launch {
