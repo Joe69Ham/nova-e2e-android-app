@@ -298,7 +298,7 @@ class PushTokenUpdaterTest {
         val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
         arrangement.start()
         assertEquals(1, arrangement.registerCalls)
-        advanceTimeBy(1.hours)
+        advanceTimeBy(10.minutes)
         runCurrent()
         assertEquals(1, arrangement.registerCalls)
 
@@ -321,9 +321,9 @@ class PushTokenUpdaterTest {
         assertEquals(2, arrangement.registerCalls)
         val state = arrangement.state()
         assertEquals(state.requestId, state.retryRequestId)
-        assertEquals(2.days.inWholeMilliseconds, state.backoffMs)
+        assertEquals(30.minutes.inWholeMilliseconds, state.backoffMs)
 
-        advanceTimeBy(2.days - 1.milliseconds)
+        advanceTimeBy(30.minutes - 1.milliseconds)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
         advanceTimeBy(1.milliseconds)
@@ -350,7 +350,7 @@ class PushTokenUpdaterTest {
 
     @Test
     fun givenAWindowOfAnOlderVersion_whenARequestComesIn_thenItStillHolds() = runTest {
-        val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.days, backoff = 1.days)
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.hours, backoff = 1.hours)
         arrangement.start()
         arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
         runCurrent()
