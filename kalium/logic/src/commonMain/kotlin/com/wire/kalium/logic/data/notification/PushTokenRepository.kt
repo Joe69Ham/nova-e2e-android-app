@@ -64,6 +64,12 @@ internal data class NativePushState(
     @SerialName("retryAfterEpochMs") val retryAfterEpochMs: Long? = null,
     @SerialName("retryClientId") val retryClientId: String? = null,
     @SerialName("retryGeneration") val retryGeneration: Long? = null,
+    /**
+     * Nova E2E (02.12.2026, Wire-Vergleich Nr. 21): the [requestId] the window was stored for. A newer explicit
+     * request (logout, new login with the same retained client) is not bound by it and gets one attempt right away.
+     * `null` for windows of older versions, which keep applying until they end.
+     */
+    @SerialName("retryRequestId") val retryRequestId: Long? = null,
     /** Last `app-not-found` backoff; kept across token refreshes so repeated rejections keep growing it. */
     @SerialName("backoffMs") val backoffMs: Long? = null,
     /** Short retries after transient errors that followed an expired `app-not-found` window; reset with every window. */

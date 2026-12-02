@@ -291,6 +291,71 @@ class PushTokenUpdaterTest {
         assertEquals(1, arrangement.registerCalls)
     }
 
+    // Nova E2E (02.12.2026, Wire-Vergleich Nr. 21)
+    @Test
+    fun givenAWindowFromAppNotFound_whenTheUserLogsOutAndIn_thenOneAttemptRightAway() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND)
+        arrangement.start()
+        assertEquals(1, arrangement.registerCalls)
+        advanceTimeBy(1.hours)
+        runCurrent()
+        assertEquals(1, arrangement.registerCalls)
+
+        // What LogoutUseCase does on a soft logout; the retained client logs in again.
+        arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        val state = arrangement.state()
+        assertFalse(state.pending)
+        assertNull(state.retryAfterEpochMs)
+        assertNull(state.retryRequestId)
+    }
+
+    @Test
+    fun givenAppNotFoundAgainAfterTheRequest_thenTheNewWindowHoldsAndTheBackoffGrows() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, APP_NOT_FOUND)
+        arrangement.start()
+        arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        val state = arrangement.state()
+        assertEquals(state.requestId, state.retryRequestId)
+        assertEquals(2.days.inWholeMilliseconds, state.backoffMs)
+
+        advanceTimeBy(2.days - 1.milliseconds)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        advanceTimeBy(1.milliseconds)
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenATransientErrorAfterTheRequest_thenTheShortRetryWaits() = runTest {
+        val arrangement = Arrangement(this).withResults(APP_NOT_FOUND, NO_NETWORK)
+        arrangement.start()
+        arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        assertEquals(arrangement.state().requestId, arrangement.state().retryRequestId)
+
+        advanceTimeBy(1.minutes - 1.milliseconds)
+        runCurrent()
+        assertEquals(2, arrangement.registerCalls)
+        advanceTimeBy(12.seconds + 1.milliseconds) // 1 minute plus at most 20 % jitter
+        runCurrent()
+        assertEquals(3, arrangement.registerCalls)
+    }
+
+    @Test
+    fun givenAWindowOfAnOlderVersion_whenARequestComesIn_thenItStillHolds() = runTest {
+        val arrangement = Arrangement(this).withWindow(retryAfterIn = 1.days, backoff = 1.days)
+        arrangement.start()
+        arrangement.pushTokens.setUpdateFirebaseTokenFlag(true)
+        runCurrent()
+        assertEquals(0, arrangement.registerCalls)
+    }
+
     @Test
     fun givenAnExpiredWindowAtStart_thenOneAttemptRightAway() = runTest {
         val arrangement = Arrangement(this).withWindow(retryAfterIn = (-1).days, backoff = 1.days)

@@ -207,6 +207,8 @@ internal class PushTokenUpdater(
             }
             val retryAfter = state.retryAfterEpochMs
                 ?.takeIf { state.retryClientId == clientId.value && state.retryGeneration == token.generation }
+                // Nova E2E (Nr. 21): an explicit request newer than the window (logout/login) is not bound by it.
+                ?.takeIf { (state.retryRequestId ?: state.requestId) == state.requestId }
             if (retryAfter != null && retryAfter != waitedFor) {
                 val now = clock.now()
                 val remaining = Instant.fromEpochMilliseconds(retryAfter) - now
@@ -290,6 +292,7 @@ internal class PushTokenUpdater(
                     retryAfterEpochMs = null,
                     retryClientId = null,
                     retryGeneration = null,
+                    retryRequestId = null,
                     backoffMs = null,
                     transientRetries = 0,
                     webSocketFallbackPending = false,
@@ -340,6 +343,7 @@ internal class PushTokenUpdater(
                     retryAfterEpochMs = (clock.now() + backoff).toEpochMilliseconds(),
                     retryClientId = clientId.value,
                     retryGeneration = step.token.generation,
+                    retryRequestId = step.requestId,
                     backoffMs = backoff.inWholeMilliseconds,
                     transientRetries = 0,
                     // Not against the user's "off" or MDM: no fallback is recorded at all then.
@@ -388,7 +392,12 @@ internal class PushTokenUpdater(
             }
             kaliumLogger.i("$TAG Transient error after an app-not-found window, next attempt in $wait")
             NativePushStateTransition(
-                state.copy(retryAfterEpochMs = (clock.now() + wait).toEpochMilliseconds(), transientRetries = nextRetries),
+                state.copy(
+                    retryAfterEpochMs = (clock.now() + wait).toEpochMilliseconds(),
+                    transientRetries = nextRetries,
+                    // Bound to the request that was just sent, or a bypassed window would retry without any wait.
+                    retryRequestId = step.requestId,
+                ),
                 Outcome.WindowStored
             )
         }.getOrElse {
