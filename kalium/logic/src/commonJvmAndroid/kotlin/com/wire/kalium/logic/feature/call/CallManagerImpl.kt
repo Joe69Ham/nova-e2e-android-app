@@ -424,7 +424,9 @@ internal class CallManagerImpl internal constructor(
 
     private fun scheduleMlsAnswerRetry(conversationId: ConversationId, joinAndAnswer: suspend () -> Either<CoreFailure, Unit>) {
         val retryJob = scope.launch(start = CoroutineStart.LAZY) {
-            for (backoff in MLS_ANSWER_RETRY_DELAYS) {
+            // Nova E2E (02.12.2026, Wire-Vergleich Nr. 20): after the quick retries keep trying slowly instead of
+            // ending the call; a stale epoch may be repaired meanwhile (buffered-message repair, next commit).
+            for (backoff in MLS_ANSWER_RETRY_DELAYS + MLS_ANSWER_SLOW_RETRY_DELAYS) {
                 delay(backoff)
                 if (!isAwaitingAnswer(conversationId)) {
                     callingLogger.i("$tagWithUserId: call ${conversationId.toLogString()} no longer waiting, MLS answer retry stopped")
@@ -439,7 +441,11 @@ internal class CallManagerImpl internal constructor(
                     }
                 }
             }
-            if (isAwaitingAnswer(conversationId)) endCallAfterFailedMlsAnswer(conversationId)
+            // Like upstream Wire the call is not ended: it stays "connecting" until the caller ends it or the user
+            // hangs up (both stop this job), and nothing is closed on the user's behalf.
+            if (isAwaitingAnswer(conversationId)) {
+                callingLogger.w("$tagWithUserId: MLS conference join kept failing for ${conversationId.toLogString()}, no more retries")
+            }
         }
         mlsAnswerRetryJobs.put(conversationId, retryJob)?.cancel()
         retryJob.invokeOnCompletion { mlsAnswerRetryJobs.remove(conversationId, retryJob) }
@@ -448,16 +454,6 @@ internal class CallManagerImpl internal constructor(
 
     private fun isAwaitingAnswer(conversationId: ConversationId): Boolean =
         callRepository.getCallMetadata(conversationId)?.callStatus in MLS_ANSWER_RETRY_STATUSES
-
-    /** Same as the user ending the call from the connecting screen, so the UI and the system call do not stay open. */
-    private suspend fun endCallAfterFailedMlsAnswer(conversationId: ConversationId) {
-        callingLogger.w("$tagWithUserId: MLS conference join kept failing, ending call ${conversationId.toLogString()}")
-        val isGroup = callRepository.getCallMetadata(conversationId)?.conversationType is Conversation.Type.Group
-        callRepository.updateCallStatusById(conversationId, if (isGroup) CallStatus.CLOSED_INTERNALLY else CallStatus.CLOSED)
-        withCalling {
-            wcall_end(inst = it, conversationId = federatedIdMapper.parseToFederatedId(conversationId))
-        }
-    }
 
     override suspend fun endCall(conversationId: ConversationId) = withCalling {
         mlsAnswerRetryJobs.remove(conversationId)?.cancel()
@@ -787,6 +783,8 @@ internal class CallManagerImpl internal constructor(
 
         /** About 30 s in total: covers a short network loss while the caller is still ringing. */
         internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)
+        /** Nova E2E (Nr. 20): every 15 s for 3 more minutes instead of ending the call after the quick retries. */
+        internal val MLS_ANSWER_SLOW_RETRY_DELAYS = List(12) { 15.seconds }
         private val MLS_ANSWER_RETRY_STATUSES = setOf(CallStatus.INCOMING, CallStatus.STILL_ONGOING)
     }
 }
