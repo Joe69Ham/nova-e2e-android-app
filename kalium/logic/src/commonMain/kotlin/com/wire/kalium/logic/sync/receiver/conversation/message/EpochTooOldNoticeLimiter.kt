@@ -39,6 +39,8 @@ internal class EpochTooOldNoticeLimiter(
 
     suspend fun shouldNotify(conversationId: ConversationId): Boolean = mutex.withLock {
         val current = now()
+        // Grok 02.12.: drop entries whose window has passed, so the map does not grow for the whole session.
+        lastNotice.entries.removeAll { current - it.value >= window }
         val last = lastNotice[conversationId]
         if (last != null && current - last < window) return@withLock false
         lastNotice[conversationId] = current
