@@ -1377,7 +1377,7 @@ class PushTokenUpdaterTest {
         assertEquals(window, arrangement.state().retryAfterEpochMs)
         assertEquals(0, arrangement.state().transientRetries)
         // No short retry: the next attempt comes when the window ends.
-        advanceTimeBy(2 * INITIAL_APP_NOT_FOUND_BACKOFF - START_RETRY_MIN_AGE - 1.milliseconds)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF * 2 - START_RETRY_MIN_AGE - 1.milliseconds)
         runCurrent()
         assertEquals(3, arrangement.registerCalls)
         advanceTimeBy(1.milliseconds)
@@ -1401,7 +1401,7 @@ class PushTokenUpdaterTest {
         advanceTimeBy(1.milliseconds)
         arrangement.restart()
         assertEquals(2, arrangement.registerCalls)
-        advanceTimeBy(2 * INITIAL_APP_NOT_FOUND_BACKOFF - 1.milliseconds)
+        advanceTimeBy(INITIAL_APP_NOT_FOUND_BACKOFF * 2 - 1.milliseconds)
         runCurrent()
         assertEquals(2, arrangement.registerCalls)
     }

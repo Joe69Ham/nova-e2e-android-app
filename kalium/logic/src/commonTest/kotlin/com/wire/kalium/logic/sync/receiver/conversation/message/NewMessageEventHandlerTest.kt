@@ -1015,8 +1015,8 @@ class NewMessageEventHandlerTest {
     }
 
     private class Arrangement(
-        private val recovery: MLSReceiveRecoveryHandler? = null,
         private val scheduler: BufferedMLSMessageRecoveryScheduler? = null,
+        private val recovery: MLSReceiveRecoveryHandler? = null,
     ): CryptoTransactionProviderArrangement by CryptoTransactionProviderArrangementMokkeryImpl() {
         val proteusMessageUnpacker = mock<ProteusMessageUnpacker>()
         val mlsMessageUnpacker = mock<MLSMessageUnpacker>()

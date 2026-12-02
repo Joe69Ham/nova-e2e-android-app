@@ -89,9 +89,9 @@ class BufferedMLSMessageRecoverySchedulerTest {
         assertEquals(0, arrangement.calls.size)
         advanceTimeBy(1.milliseconds)
         runCurrent()
-        assertEquals(listOf(conversationA to null), arrangement.calls)
+        assertEquals(listOf<Pair<ConversationId, SubconversationId?>>(conversationA to null), arrangement.calls)
         assertEquals(0, arrangement.store.rows.size)
-        advanceTimeBy(5 * 60.seconds)
+        advanceTimeBy(60.seconds * 5)
         runCurrent()
         assertEquals(1, arrangement.calls.size)
     }
@@ -183,7 +183,7 @@ class BufferedMLSMessageRecoverySchedulerTest {
         runCurrent()
         assertEquals(3, arrangement.calls.size)
         assertEquals(0, arrangement.store.rows.size)
-        advanceTimeBy(10 * 60.seconds)
+        advanceTimeBy(60.seconds * 10)
         runCurrent()
         assertEquals(3, arrangement.calls.size)
     }
@@ -193,7 +193,7 @@ class BufferedMLSMessageRecoverySchedulerTest {
         val arrangement = Arrangement(this)
         repeat(20) { arrangement.results += noNetwork }
         arrangement.scheduler.onBufferedMessage(conversationA, null, instant)
-        advanceTimeBy(60 * 60.seconds)
+        advanceTimeBy(60.seconds * 60)
         runCurrent()
         assertEquals(BufferedMLSMessageRecoveryScheduler.DEFAULT_MAX_ATTEMPTS, arrangement.calls.size)
         assertEquals(0, arrangement.store.rows.size)
@@ -207,7 +207,7 @@ class BufferedMLSMessageRecoverySchedulerTest {
         val arrangement = Arrangement(this)
         arrangement.results += Either.Left(MLSFailure.ConversationDoesNotSupportMLS)
         arrangement.scheduler.onBufferedMessage(conversationA, null, instant)
-        advanceTimeBy(10 * 60.seconds)
+        advanceTimeBy(60.seconds * 10)
         runCurrent()
         assertEquals(1, arrangement.calls.size)
         assertEquals(0, arrangement.store.rows.size)
@@ -239,7 +239,7 @@ class BufferedMLSMessageRecoverySchedulerTest {
         assertEquals(1, arrangement.calls.size)
         arrangement.scheduler.clear(conversationA, null)
         arrangement.recoverGate!!.complete(Unit)
-        advanceTimeBy(5 * 60.seconds)
+        advanceTimeBy(60.seconds * 5)
         runCurrent()
         assertEquals(1, arrangement.calls.size)
     }
@@ -257,7 +257,7 @@ class BufferedMLSMessageRecoverySchedulerTest {
         arrangement.live.complete(Unit)
         advanceTimeBy(2.seconds)
         runCurrent()
-        assertEquals(listOf(conversationA to null), arrangement.calls)
+        assertEquals(listOf<Pair<ConversationId, SubconversationId?>>(conversationA to null), arrangement.calls)
         assertEquals(0, store.rows.size)
     }
 
