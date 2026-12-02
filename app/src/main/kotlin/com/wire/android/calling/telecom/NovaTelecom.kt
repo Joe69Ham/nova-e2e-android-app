@@ -24,6 +24,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -64,6 +66,14 @@ object NovaTelecom {
     private var nextRequestId = 0L
     private val pending = mutableMapOf<String, IncomingRequest>()
     private val connections = mutableMapOf<String, NovaConnection>()
+
+    /**
+     * Nova E2E (02.12.2026, Wire-Vergleich Nr. 10): Telecom may never call back after [TelecomManager.addNewIncomingCall]
+     * (binding problems, OEM Telecom, a call of another app shows Telecom's own UI). Without a fallback the call would
+     * not ring at all, so the ringing UI is shown directly after [INCOMING_UI_WATCHDOG_MS].
+     */
+    internal const val INCOMING_UI_WATCHDOG_MS = 2_500L
+    private val watchdogHandler by lazy { Handler(Looper.getMainLooper()) }
 
     fun key(userId: String, conversationId: String) = "$userId|$conversationId"
 
@@ -121,9 +131,25 @@ object NovaTelecom {
             putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, addressUri(key))
             putBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS, incomingExtras)
         }
-        runCatching { telecom.addNewIncomingCall(handle, extras) }.onFailure {
+        runCatching { telecom.addNewIncomingCall(handle, extras) }.onSuccess {
+            watchdogHandler.postDelayed({ onIncomingUiWatchdog(key, request.id) }, INCOMING_UI_WATCHDOG_MS)
+        }.onFailure {
             appLogger.w("$TAG: addNewIncomingCall failed: ${it.message}")
             if (pending[key]?.id == request.id) pending.remove(key)?.call?.showIncomingCallUi()
+        }
+    }
+
+    /** Shows the ringing UI if Telecom neither created the connection nor showed its UI for this request in time. */
+    @Synchronized
+    internal fun onIncomingUiWatchdog(key: String, requestId: Long) {
+        pending[key]?.takeIf { it.id == requestId }?.let {
+            appLogger.w("$TAG: no Telecom callback after ${INCOMING_UI_WATCHDOG_MS}ms, showing the ringing UI directly")
+            pending.remove(key)
+            it.call.showIncomingCallUi()
+            return
+        }
+        connections[key]?.takeIf { it.requestId == requestId }?.let { connection ->
+            whileRinging(connection) { connection.showIncomingCallUiFromWatchdog() }
         }
     }
 
@@ -165,7 +191,7 @@ object NovaTelecom {
         val key = extras.getString(EXTRA_CALL_KEY) ?: return null
         val incoming = pending[key]?.takeIf { it.id == extras.getLong(EXTRA_REQUEST_ID) } ?: return null
         pending.remove(key)
-        return NovaConnection(key, incoming.call).also { connections[key] = it }
+        return NovaConnection(key, incoming.call, incoming.id).also { connections[key] = it }
     }
 
     @Synchronized
@@ -217,7 +243,11 @@ object NovaTelecom {
 
     private fun PendingIntent.fire() = runCatching { send() }.onFailure { appLogger.w("$TAG: action failed: ${it.message}") }
 
-    internal class NovaConnection(internal val key: String, incoming: IncomingCall) : Connection() {
+    internal class NovaConnection(
+        internal val key: String,
+        incoming: IncomingCall,
+        internal val requestId: Long = 0,
+    ) : Connection() {
         private var call: IncomingCall? = incoming
         private var hasShownIncomingCallUi = false
 
@@ -239,6 +269,14 @@ object NovaTelecom {
         /** Drops notification actions and the UI lambda once the connection is gone. */
         internal fun releaseCallPayload() {
             call = null
+        }
+
+        /** Telecom created the connection but did not ask for the UI (e.g. its own UI for a parallel call). */
+        internal fun showIncomingCallUiFromWatchdog() {
+            if (hasShownIncomingCallUi) return
+            appLogger.w("$TAG: Telecom did not ask for the ringing UI in time, showing it directly")
+            hasShownIncomingCallUi = true
+            call?.showIncomingCallUi()
         }
 
         override fun onShowIncomingCallUi() = whileRinging(this) {
