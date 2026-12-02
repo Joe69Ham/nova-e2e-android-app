@@ -127,6 +127,7 @@ internal class PushTokenUpdater(
             webSocketLock.withLock { finishWebSocketSetting(pushTokenRepository, sessionRepository, userId) }
             finishCleanup()
             retryPendingWebSocketFallback()
+            bindLegacyWindowToCurrentRequest()
         }
         combine(
             // Only requests and token saves restart the loop; its own writes do not.
@@ -161,6 +162,17 @@ internal class PushTokenUpdater(
 
         /** Another client, an unknown state or an error retried on the next start, request or token save. */
         data object Stop : Outcome
+    }
+
+    /**
+     * Nova E2E (Nr. 21, Grok 02.12.): a window stored by an older version has no [NativePushState.retryRequestId].
+     * Bind it once to the current request, so it keeps holding now but a later logout/login request lifts it.
+     */
+    private suspend fun bindLegacyWindowToCurrentRequest() {
+        pushTokenRepository.updateNativePushState<Unit> { state ->
+            val legacy = state.retryAfterEpochMs != null && state.retryRequestId == null
+            NativePushStateTransition(if (legacy) state.copy(retryRequestId = state.requestId) else null, Unit)
+        }.onFailure { kaliumLogger.e("$TAG Failed to bind an older retry window to the current request: $it") }
     }
 
     private suspend fun registerWhileNeeded(clientId: ClientId) {
