@@ -25,8 +25,6 @@ data class IncomingCallState(
     // Nova E2E Variante D: nach CallClosed entscheidet das ViewModel, ob „Verpasster Anruf“ gezeigt wird
     val missedCheckDone: Boolean = false,
     val missedCall: Boolean = false,
-    // Nova E2E: nach Neustart wartet der Bildschirm, bis AVS den Anruf wieder meldet – Knöpfe so lange gesperrt
-    val waitingForCall: Boolean = false,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

@@ -51,10 +51,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -87,9 +83,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     // Zuletzt beendeter Anruf (Kalium, mit AVS-Grund) und wann er ankam – für „Verpasster Anruf“
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
-    // Nova E2E: Kalium hat den Anruf (mit AVS-Videokennzeichen) in dieser Sitzung schon gemeldet.
-    private val callSeen = MutableStateFlow(false)
-    private val createdAt = System.currentTimeMillis()
 
     var incomingCallState by mutableStateOf(IncomingCallState())
         private set
@@ -120,43 +113,18 @@ class IncomingCallViewModel @AssistedInject constructor(
             }
     }
 
-    /**
-     * Nova E2E (Grok 02.12.): Nach einem Prozess-Neustart stellt Android den Klingel-Bildschirm wieder her, Kaliums
-     * Anrufspeicher ist aber leer, bis AVS den Anruf erneut meldet – erst dann mit dem richtigen Videokennzeichen.
-     * Eine leere Liste heißt deshalb erst „beendet“, wenn der Anruf schon einmal da war oder nach
-     * [CALL_REAPPEAR_TIMEOUT_MS] nicht wiederkommt.
-     */
-    private suspend fun observeIncomingCall() = coroutineScope {
-        val calls = incomingCalls().distinctUntilChanged()
-        // Knöpfe erst sichtbar sperren, wenn das Warten wirklich auffällt – im Normalfall ist der Anruf sofort da.
-        val dimJob = launch {
-            delay(CALL_WAIT_VISIBLE_AFTER_MS)
-            if (!callSeen.value) incomingCallState = incomingCallState.copy(waitingForCall = true)
+    private suspend fun observeIncomingCall() {
+        incomingCalls().distinctUntilChanged().collect { calls ->
+            calls.find { call -> call.conversationId == conversationId }.also {
+                if (it == null) {
+                    // Weder angenommen noch abgelehnt (beides beendet diese Beobachtung): der Anruf endete woanders.
+                    incomingCallState =
+                        incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
+                    val missed = wasMissed(goneAt = System.currentTimeMillis())
+                    incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = missed)
+                }
+            }
         }
-        // Erster von: Anruf (wieder) da · Anruf in der Wartezeit beendet (für „Verpasst“) · Frist abgelaufen.
-        val appeared = withTimeoutOrNull(CALL_REAPPEAR_TIMEOUT_MS) {
-            merge(
-                calls.filter { list -> list.any { it.conversationId == conversationId } }.map { true },
-                lastEndedCall.filter { it != null && it.first >= createdAt }.map { false },
-            ).first()
-        }
-        dimJob.cancel()
-        if (appeared != true) {
-            closeAsEndedElsewhere()
-            return@coroutineScope
-        }
-        callSeen.value = true
-        incomingCallState = incomingCallState.copy(waitingForCall = false)
-        calls.collect { list ->
-            if (list.none { it.conversationId == conversationId }) closeAsEndedElsewhere()
-        }
-    }
-
-    // Weder angenommen noch abgelehnt (beides beendet die Beobachtung): der Anruf endete woanders.
-    private suspend fun closeAsEndedElsewhere() {
-        incomingCallState = incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
-        val missed = wasMissed(goneAt = System.currentTimeMillis())
-        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = missed)
     }
 
     /**
@@ -175,8 +143,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     fun declineCall() {
-        // Vor dem bekannten Anruf (Neustart) würde Ablehnen ins Leere gehen – Knöpfe sind dann gesperrt.
-        if (!callSeen.value) return
         isDeclining = true
         incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false)
         viewModelScope.launch {
@@ -194,7 +160,6 @@ class IncomingCallViewModel @AssistedInject constructor(
      * liegt danach in jedem Fall in der Warteschlange der Unterhaltung.
      */
     fun declineWithMessage(text: String) {
-        if (!callSeen.value) return
         if (text.isBlank()) return declineCall()
         if (isDeclining || isAnswering) return
         isDeclining = true
@@ -238,8 +203,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     fun acceptCall() {
         viewModelScope.launch {
             if (isAnswering || isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
-            // Erst annehmen, wenn AVS den Anruf (wieder) kennt – sonst ginge das Annehmen ins Leere.
-            if (!callSeen.value) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
             if (isAnswering || isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             if (establishedCall != null) {
@@ -264,7 +227,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     fun bringBackNotificationIfNeeded() {
         viewModelScope.launch {
             if (isAnswering || isDeclining || incomingCallState.flowState !is IncomingCallState.FlowState.Default) return@launch
-            if (!callSeen.value) return@launch
             callNotificationManager.bringBackIncomingCallNotification(currentAccount.toString(), conversationId.toString())
         }
     }
@@ -274,8 +236,6 @@ class IncomingCallViewModel @AssistedInject constructor(
         const val QUICK_REPLY_TIMEOUT_MS = 3_000L
         const val MISSED_DECISION_TIMEOUT_MS = 1_500L
         const val MISSED_MATCH_WINDOW_MS = 3_000L
-        const val CALL_REAPPEAR_TIMEOUT_MS = 8_000L
-        const val CALL_WAIT_VISIBLE_AFTER_MS = 500L
         // AVS CallClosedReason: NORMAL 0, TIMEOUT 2, CANCELLED 4, TIMEOUT_ECONN 8
         val MISSED_AVS_REASONS = setOf(0, 2, 4, 8)
     }

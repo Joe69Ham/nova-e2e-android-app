@@ -48,7 +48,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -387,81 +386,6 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.missedCheckDone }
         assertTrue { !viewModel.incomingCallState.missedCall }
     }
-
-    @Test
-    fun `given a restored screen, when the call comes back within the grace time, then actions wait for it and accept answers once`() =
-        runTest {
-            val arrangement = Arrangement()
-            val calls = MutableStateFlow<List<Call>>(emptyList())
-            coEvery { arrangement.incomingCalls() } returns calls
-            val (_, viewModel) = arrangement.arrange()
-
-            advanceTimeBy(IncomingCallViewModel.CALL_REAPPEAR_TIMEOUT_MS / 2)
-            assertTrue { viewModel.incomingCallState.waitingForCall }
-            viewModel.acceptCall()
-            viewModel.declineCall()
-            viewModel.declineWithMessage("Kann gerade nicht.")
-            viewModel.bringBackNotificationIfNeeded()
-            advanceTimeBy(1_000)
-            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default }
-            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
-            coVerify(exactly = 0) { arrangement.rejectCall(any()) }
-            coVerify(exactly = 0) { arrangement.sendTextMessage(any(), any()) }
-            verify(exactly = 0) { arrangement.callNotificationManager.bringBackIncomingCallNotification(any(), any()) }
-
-            calls.value = listOf(provideCall())
-            advanceTimeBy(100)
-            assertTrue { !viewModel.incomingCallState.waitingForCall }
-            viewModel.acceptCall()
-            viewModel.acceptCall()
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) { arrangement.acceptCall(any()) }
-            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted }
-        }
-
-    @Test
-    fun `given a restored screen, when the caller cancels during the grace time, then it closes right away as missed`() =
-        runTest {
-            val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
-            val arrangement = Arrangement().withRecentlyEnded(ended)
-            coEvery { arrangement.incomingCalls() } returns MutableStateFlow(emptyList())
-            val (_, viewModel) = arrangement.arrange()
-
-            advanceTimeBy(1_000)
-            ended.emit(provideEndedMetadata(reason = 4))
-            advanceTimeBy(IncomingCallViewModel.MISSED_DECISION_TIMEOUT_MS + 100)
-
-            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
-            assertTrue { viewModel.incomingCallState.missedCheckDone }
-            assertTrue { viewModel.incomingCallState.missedCall }
-        }
-
-    @Test
-    fun `given a normal incoming call, when the screen opens, then the buttons are never dimmed`() = runTest {
-        val (_, viewModel) = Arrangement().arrange()
-
-        advanceTimeBy(IncomingCallViewModel.CALL_WAIT_VISIBLE_AFTER_MS * 2)
-
-        assertTrue { !viewModel.incomingCallState.waitingForCall }
-    }
-
-    @Test
-    fun `given a restored screen, when the call does not come back, then it closes after the grace time and is not missed`() =
-        runTest {
-            val arrangement = Arrangement()
-            coEvery { arrangement.incomingCalls() } returns MutableStateFlow(emptyList())
-            val (_, viewModel) = arrangement.arrange()
-
-            advanceTimeBy(IncomingCallViewModel.CALL_REAPPEAR_TIMEOUT_MS - 1)
-            assertTrue { viewModel.incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed }
-
-            advanceUntilIdle()
-            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
-            assertTrue { viewModel.incomingCallState.missedCheckDone }
-            assertTrue { !viewModel.incomingCallState.missedCall }
-            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
-        }
 
     @Test
     fun `given a quick reply is being sent, when accept is tapped, then the call is not answered`() = runTest {

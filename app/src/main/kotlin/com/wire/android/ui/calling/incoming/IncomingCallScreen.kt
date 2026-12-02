@@ -331,7 +331,6 @@ fun IncomingCallScreen(
                 answerWithVideo = true
                 beginAccept()
             },
-            actionsEnabled = !incomingCallViewModel.incomingCallState.waitingForCall,
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(
                     PermissionPermanentlyDeniedDialogState.Visible(
@@ -396,8 +395,6 @@ private fun IncomingCallContent(
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
-    // Nova E2E: nach einem Neustart gesperrt, bis AVS den Anruf (mit Videokennzeichen) wieder meldet
-    actionsEnabled: Boolean = true,
 ) {
     BackHandler {
         // DO NOTHING
@@ -437,7 +434,6 @@ private fun IncomingCallContent(
         contentDescription = stringResource(R.string.calling_halo_decline),
         style = NovaHaloButtonStyle.Danger,
         onClick = declineCall,
-        enabled = actionsEnabled,
     )
     val buttons = if (incomingVideo) {
         listOf(
@@ -447,7 +443,6 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_audio_only),
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
-                enabled = actionsEnabled,
                 onClick = {
                     setCameraThen(false, acceptCall)
                 },
@@ -458,7 +453,6 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_with_video),
                 style = NovaHaloButtonStyle.Accept,
                 onClick = cameraPermissionCheck::launch,
-                enabled = actionsEnabled,
             ),
         )
     } else {
@@ -470,7 +464,6 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_decline_with_message),
                 style = NovaHaloButtonStyle.Neutral,
                 onClick = { showQuickReplies = true },
-                enabled = actionsEnabled,
             ),
             NovaHaloButton(
                 icon = R.drawable.ic_call_accept,
@@ -478,7 +471,6 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_accept),
                 style = NovaHaloButtonStyle.Accept,
                 onClick = acceptCall,
-                enabled = actionsEnabled,
             ),
         )
     }
