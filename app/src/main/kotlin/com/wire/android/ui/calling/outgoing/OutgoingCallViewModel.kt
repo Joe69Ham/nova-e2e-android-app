@@ -28,6 +28,7 @@ import com.wire.android.appLogger
 import com.wire.android.media.CallRinger
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
@@ -56,7 +57,8 @@ class OutgoingCallViewModel @AssistedInject constructor(
     private val startCall: StartCallUseCase,
     private val endCall: EndCallUseCase,
     private val isLastCallClosed: IsLastCallClosedUseCase,
-    private val callRinger: CallRinger
+    private val callRinger: CallRinger,
+    private val incomingCalls: GetIncomingCallsUseCase,
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
@@ -116,15 +118,20 @@ class OutgoingCallViewModel @AssistedInject constructor(
     suspend fun initiateCall() {
         observeOutgoingCall().first().run {
             if (isEmpty()) {
+                // Nova E2E (Grok 02.12.): Klingelt diese Unterhaltung gerade bei uns, nimmt StartCallUseCase den Anruf an,
+                // statt einen neuen zu starten – dann kein Ausgehend-Klingelton.
+                val answersIncoming = incomingCalls().first().any { it.conversationId == conversationId }
                 val result = startCall(
                     conversationId = conversationId,
                     callType = if (startWithVideo) CallType.VIDEO else CallType.AUDIO,
                 )
                 when (result) {
-                    StartCallUseCase.Result.Success -> callRinger.ring(
-                        resource = R.raw.ringing_from_me,
-                        isIncomingCall = false
-                    )
+                    StartCallUseCase.Result.Success -> if (!answersIncoming) {
+                        callRinger.ring(
+                            resource = R.raw.ringing_from_me,
+                            isIncomingCall = false
+                        )
+                    }
 
                     StartCallUseCase.Result.SyncFailure,
                     StartCallUseCase.Result.StartFailure -> {

@@ -26,6 +26,7 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
@@ -33,6 +34,7 @@ import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import io.mockk.MockKAnnotations
 import com.wire.kalium.logic.data.call.CallType
 import io.mockk.coEvery
+import io.mockk.verify
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
@@ -122,6 +124,35 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
+    fun `given this conversation is ringing for us, when the video button answers it, then no outgoing ring tone is played`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement()
+                .withStartWithVideo()
+                .withIncomingCallOnThisConversation()
+                .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallSucceeding()
+                .arrange()
+
+            viewModel.initiateCall()
+
+            coVerify(exactly = 1) { arrangement.startCall(any(), any()) }
+            verify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+        }
+
+    @Test
+    fun `given no incoming call, when the call starts, then the outgoing ring tone is played`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallSucceeding()
+                .arrange()
+
+            viewModel.initiateCall()
+
+            verify(exactly = 1) { arrangement.callRinger.ring(any(), any(), any()) }
+        }
+
+    @Test
     fun `given user already started a call, when user tries to start another call, then do not initiat a new one`() =
         runTest {
 
@@ -159,6 +190,9 @@ class OutgoingCallViewModelTest {
         @MockK
         lateinit var endCall: EndCallUseCase
 
+        @MockK
+        lateinit var incomingCalls: GetIncomingCallsUseCase
+
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
         var startWithVideo = false
 
@@ -173,7 +207,8 @@ class OutgoingCallViewModelTest {
                 startCall = startCall,
                 endCall = endCall,
                 isLastCallClosed = isLastCallClosed,
-                callRinger = callRinger
+                callRinger = callRinger,
+                incomingCalls = incomingCalls,
             )
         }
 
@@ -182,6 +217,11 @@ class OutgoingCallViewModelTest {
             coEvery { isLastCallClosed.invoke(any(), any()) } returns flowOf(false)
             coEvery { establishedCalls() } returns flowOf(emptyList())
             every { callRinger.ring(any(), any(), any()) } returns Unit
+            coEvery { incomingCalls() } returns flowOf(emptyList())
+        }
+
+        fun withIncomingCallOnThisConversation() = apply {
+            coEvery { incomingCalls() } returns flowOf(listOf(call.copy(conversationId = dummyConversationId)))
         }
 
         fun withEndingCall(): Arrangement = apply {
