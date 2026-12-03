@@ -37,6 +37,8 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.jetbrains.annotations.VisibleForTesting
 import java.util.Calendar
 import com.wire.android.di.metro.WireAssistedViewModelBinding
@@ -59,6 +61,9 @@ class OutgoingCallViewModel @AssistedInject constructor(
     }
 
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
+    private val callGate = Mutex()
+    private var hangUpRequested: Boolean = false
+    private var startRequested: Boolean = false
     private var wasCallHangUp: Boolean = false
     private var handedToEstablished = false
     private var cameraHandedOff = false
@@ -76,13 +81,16 @@ class OutgoingCallViewModel @AssistedInject constructor(
 
     private suspend fun observeStartedCall() {
         observeEstablishedCalls().collect { calls ->
-            if (handedToEstablished) return@collect
-            val ours = calls.find { it.conversationId == conversationId } ?: return@collect
-            // Ein noch nicht beendeter vorheriger Anruf derselben Unterhaltung ist kein neuer Verbindungsaufbau.
-            val startedAt = ours.establishedTime?.toEpochMilliseconds()
-            if (startedAt != null && startedAt < callStartTime) return@collect
-            handedToEstablished = true
-            onCallEstablished()
+            // Die Sperre nur für die Entscheidung, nicht über das Warten auf das nächste Ereignis.
+            callGate.withLock {
+                if (handedToEstablished || hangUpRequested || wasCallHangUp) return@withLock
+                val ours = calls.find { it.conversationId == conversationId } ?: return@withLock
+                // Ein noch nicht beendeter vorheriger Anruf derselben Unterhaltung ist kein neuer Verbindungsaufbau.
+                val startedAt = ours.establishedTime?.toEpochMilliseconds()
+                if (startedAt != null && startedAt < callStartTime) return@withLock
+                handedToEstablished = true
+                onCallEstablished()
+            }
         }
     }
 
@@ -91,7 +99,9 @@ class OutgoingCallViewModel @AssistedInject constructor(
             conversationId = conversationId,
             startedTime = callStartTime
         ).collect { isCurrentCallClosed ->
-            if (isCurrentCallClosed && wasCallHangUp.not()) {
+            if (!isCurrentCallClosed) return@collect
+            callGate.withLock {
+                if (wasCallHangUp) return@withLock
                 stopRingerAndMarkCallAsHungUp()
                 state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
             }
@@ -99,6 +109,7 @@ class OutgoingCallViewModel @AssistedInject constructor(
     }
 
     private fun stopRingerAndMarkCallAsHungUp() {
+        hangUpRequested = true
         wasCallHangUp = true
         callRinger.stop()
     }
@@ -110,25 +121,41 @@ class OutgoingCallViewModel @AssistedInject constructor(
 
     @VisibleForTesting
     suspend fun initiateCall() {
-        observeOutgoingCall().first().run {
-            if (isEmpty()) {
-                val result = startCall(
-                    conversationId = conversationId
-                )
-                when (result) {
-                    StartCallUseCase.Result.Success -> callRinger.ring(
-                        resource = R.raw.ringing_from_me,
-                        isIncomingCall = false
-                    )
+        // Nicht unter der Sperre auf den ersten Stand warten, sonst kann Auflegen nicht mehr hinein.
+        val outgoing = observeOutgoingCall().first()
+        callGate.withLock {
+            if (startRequested || hangUpRequested || wasCallHangUp) return@withLock
+            startRequested = true
+            if (outgoing.isNotEmpty()) return@withLock
+            publishStartResult(startCall(conversationId = conversationId))
+        }
+    }
 
-                    StartCallUseCase.Result.SyncFailure,
-                    StartCallUseCase.Result.StartFailure -> {
-                        // TODO: handle case where start call fails
-                        appLogger.i("Failed to start call")
-                    }
-                }
+    private suspend fun publishStartResult(result: StartCallUseCase.Result) {
+        if (hangUpRequested || wasCallHangUp) {
+            finishHangUp()
+            return
+        }
+        when (result) {
+            StartCallUseCase.Result.Success -> callRinger.ring(
+                resource = R.raw.ringing_from_me,
+                isIncomingCall = false
+            )
+
+            StartCallUseCase.Result.SyncFailure,
+            StartCallUseCase.Result.StartFailure -> {
+                // TODO: handle case where start call fails
+                appLogger.i("Failed to start call")
             }
         }
+    }
+
+    /** Nur aufrufen, während [callGate] gehalten wird. */
+    private suspend fun finishHangUp() {
+        if (wasCallHangUp) return
+        stopRingerAndMarkCallAsHungUp()
+        endCall(conversationId)
+        state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
     }
 
     fun onCameraRequested(on: Boolean) {
@@ -146,11 +173,12 @@ class OutgoingCallViewModel @AssistedInject constructor(
         return state.cameraRequested
     }
 
-    fun hangUpCall() = viewModelScope.launch {
-        if (wasCallHangUp) return@launch
-        wasCallHangUp = true
-        callRinger.stop()
-        endCall(conversationId)
-        state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
+    fun hangUpCall() {
+        // Vor der Sperre, damit ein noch laufender Start das Auflegen nicht übersieht.
+        if (hangUpRequested || wasCallHangUp) return
+        hangUpRequested = true
+        viewModelScope.launch {
+            callGate.withLock { finishHangUp() }
+        }
     }
 }

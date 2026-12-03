@@ -38,6 +38,7 @@ import io.mockk.impl.annotations.MockK
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -144,6 +145,70 @@ class OutgoingCallViewModelTest {
             assertEquals(OutgoingCallState.FlowState.CallEstablished, viewModel.state.flowState)
         }
 
+    @Test
+    fun `given the outgoing call has not started, when the user hangs up, then it never starts or rings`() = runTest {
+        val outgoing = MutableSharedFlow<List<Call>>()
+        val (arrangement, viewModel) = Arrangement()
+            .withOutgoingCallFlow(outgoing)
+            .withEndingCall()
+            .withStartCallSucceeding()
+            .arrange()
+
+        viewModel.hangUpCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.endCall(any()) }
+        coVerify(exactly = 0) { arrangement.startCall(any(), any()) }
+        coVerify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+        assertEquals(OutgoingCallState.FlowState.CallClosed, viewModel.state.flowState)
+
+        outgoing.emit(emptyList())
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.startCall(any(), any()) }
+        coVerify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+        assertEquals(OutgoingCallState.FlowState.CallClosed, viewModel.state.flowState)
+    }
+
+    @Test
+    fun `given start is still running, when the user hangs up, then the call ends without ringing or navigating`() =
+        runTest {
+            val startGate = CompletableDeferred<StartCallUseCase.Result>()
+            val established = MutableSharedFlow<List<Call>>(extraBufferCapacity = 1)
+            val arrangement = Arrangement()
+                .withObserveOutgoingCallReturning(emptyList())
+                .withEstablishedCalls(established)
+                .withEndingCall()
+            coEvery { arrangement.startCall(any(), any()) } coAnswers { startGate.await() }
+            val viewModel = arrangement.outgoingCallViewModel
+
+            viewModel.hangUpCall()
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+            assertEquals(OutgoingCallState.FlowState.Default, viewModel.state.flowState)
+
+            startGate.complete(StartCallUseCase.Result.Success)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.endCall(any()) }
+            coVerify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+            assertEquals(OutgoingCallState.FlowState.CallClosed, viewModel.state.flowState)
+
+            established.emit(
+                listOf(
+                    call.copy(
+                        conversationId = arrangement.dummyConversationId,
+                        status = CallStatus.ESTABLISHED,
+                        establishedTime = kotlin.time.Instant.fromEpochMilliseconds(System.currentTimeMillis() + 60_000L),
+                    )
+                )
+            )
+            advanceUntilIdle()
+
+            assertEquals(OutgoingCallState.FlowState.CallClosed, viewModel.state.flowState)
+            coVerify(exactly = 0) { arrangement.callRinger.ring(any(), any(), any()) }
+        }
+
     @ParameterizedTest
     @MethodSource("callStartFailures")
     fun `given a start call error, when user tries to start a call, call ring tone is not called`(failure: StartCallUseCase.Result) =
@@ -238,6 +303,10 @@ class OutgoingCallViewModelTest {
 
         fun withObserveOutgoingCallReturning(calls: List<Call>) = apply {
             coEvery { observeOutgoingCall() } returns flowOf(calls)
+        }
+
+        fun withOutgoingCallFlow(flow: Flow<List<Call>>) = apply {
+            coEvery { observeOutgoingCall() } returns flow
         }
 
         fun withEstablishedCalls(flow: kotlinx.coroutines.flow.Flow<List<Call>>) = apply {
