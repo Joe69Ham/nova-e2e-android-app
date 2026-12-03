@@ -72,9 +72,9 @@ import kotlinx.coroutines.flow.map
 import kotlin.time.Instant
 import okio.Path
 
-class ConversationMessagesViewModelArrangement {
-
-    val conversationId: ConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+class ConversationMessagesViewModelArrangement(
+    val conversationId: ConversationId = ConversationId("some-dummy-value", "some.dummy.domain"),
+) {
 
     private val messagesFlow = MutableSharedFlow<PagingData<UIMessage>>(replay = 1, extraBufferCapacity = 10)
     val networkState = MutableStateFlow<NetworkState>(NetworkState.ConnectedWithInternet)
@@ -172,6 +172,12 @@ class ConversationMessagesViewModelArrangement {
         coEvery { conversationAudioMessagePlayer.audioSpeed } returns flowOf(AudioSpeed.NORMAL)
         coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns flowOf(PlayingAudioMessage.None)
         coEvery { isWireCellFeatureEnabled() } returns false
+    }
+
+    fun useAudioPlayer(player: ConversationAudioMessagePlayer) = apply {
+        conversationAudioMessagePlayer = player
+        coEvery { conversationAudioMessagePlayer.audioSpeed } returns flowOf(AudioSpeed.NORMAL)
+        coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns flowOf(PlayingAudioMessage.None)
     }
 
     fun withSuccessfulViewModelInit() = apply {

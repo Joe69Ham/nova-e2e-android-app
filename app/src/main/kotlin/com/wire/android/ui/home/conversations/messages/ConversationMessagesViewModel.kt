@@ -212,15 +212,25 @@ class ConversationMessagesViewModel @AssistedInject constructor(
         }
     }
 
+    private var releasePlaybackWhenCleared = false
+
     /**
-     * Called when [com.wire.android.ui.home.conversations.ConversationScreen] leaves composition.
-     * Back, switching chats and other navigation pass `isChangingConfigurations = false` and stop
-     * the voice message. Rotation and other configuration changes pass true and keep playback.
-     * Screen lock and a brief background do not dispose the screen, so they do not call this.
+     * Marks the ViewModel owned by the conversation navigation entry.
+     *
+     * Image preview, message details, group info and search keep that entry on the back stack,
+     * so this ViewModel survives and playback continues. Back, switching conversations and
+     * leaving for the list remove the entry; [onCleared] then stops playback. Rotation, screen
+     * lock and a brief app switch do not clear the entry's ViewModel store.
      */
-    fun onConversationScreenDisposed(isChangingConfigurations: Boolean) {
-        if (isChangingConfigurations) return
-        audioMessagePlayer.stopPlaybackForConversation(conversationId)
+    fun bindPlaybackToConversationEntry() {
+        releasePlaybackWhenCleared = true
+    }
+
+    override fun onCleared() {
+        if (releasePlaybackWhenCleared) {
+            audioMessagePlayer.stopPlaybackForConversation(conversationId)
+        }
+        super.onCleared()
     }
 
     private fun getOriginalMessageId(message: UIMessage) =

@@ -60,6 +60,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.time.Instant
 import okio.Path.Companion.toPath
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wire.android.assertions.shouldBeEqualTo
 import com.wire.android.ui.home.conversations.messages.item.withOfflineIndicator
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -698,13 +702,17 @@ class ConversationMessagesViewModelTest {
     }
 
     @Test
-    fun givenVoiceMessage_whenConversationScreenIsLeft_thenPlaybackStops() = runTest {
+    fun givenVoiceMessage_whenConversationEntryIsDiscarded_thenPlaybackStopsOnce() = runTest {
         val (arrangement, viewModel) = ConversationMessagesViewModelArrangement()
             .withSuccessfulViewModelInit()
             .arrange()
         advanceUntilIdle()
+        viewModel.bindPlaybackToConversationEntry()
+        val store = ViewModelStore()
+        val factory = viewModelFactory { initializer { viewModel } }
 
-        viewModel.onConversationScreenDisposed(isChangingConfigurations = false)
+        ViewModelProvider.create(store, factory)[ConversationMessagesViewModel::class]
+        store.clear()
 
         verify(exactly = 1) {
             arrangement.conversationAudioMessagePlayer.stopPlaybackForConversation(arrangement.conversationId)
@@ -712,13 +720,31 @@ class ConversationMessagesViewModelTest {
     }
 
     @Test
-    fun givenVoiceMessage_whenConversationScreenIsRecreatedForRotation_thenPlaybackContinues() = runTest {
+    fun givenVoiceMessage_whenUnboundViewModelIsCleared_thenPlaybackContinues() = runTest {
+        val (arrangement, viewModel) = ConversationMessagesViewModelArrangement()
+            .withSuccessfulViewModelInit()
+            .arrange()
+        advanceUntilIdle()
+        val store = ViewModelStore()
+        val factory = viewModelFactory { initializer { viewModel } }
+
+        ViewModelProvider.create(store, factory)[ConversationMessagesViewModel::class]
+        store.clear()
+
+        verify(exactly = 0) {
+            arrangement.conversationAudioMessagePlayer.stopPlaybackForConversation(arrangement.conversationId)
+        }
+    }
+
+    @Test
+    fun givenBoundViewModel_whenEntryIsKept_thenPlaybackContinues() = runTest {
         val (arrangement, viewModel) = ConversationMessagesViewModelArrangement()
             .withSuccessfulViewModelInit()
             .arrange()
         advanceUntilIdle()
 
-        viewModel.onConversationScreenDisposed(isChangingConfigurations = true)
+        viewModel.bindPlaybackToConversationEntry()
+        viewModel.bindPlaybackToConversationEntry()
 
         verify(exactly = 0) {
             arrangement.conversationAudioMessagePlayer.stopPlaybackForConversation(arrangement.conversationId)

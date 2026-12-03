@@ -329,7 +329,9 @@ private fun ConversationNavigation3Entry(
         conversationInfoViewModel = conversationInfoViewModel(viewModelArgs),
         conversationBannerViewModel = conversationBannerViewModel(viewModelArgs),
         conversationCallViewModel = conversationCallViewModel(viewModelArgs),
-        conversationMessagesViewModel = conversationMessagesViewModel(viewModelArgs),
+        conversationMessagesViewModel = conversationMessagesViewModel(viewModelArgs).also {
+            it.bindPlaybackToConversationEntry()
+        },
         messageComposerViewModel = messageComposerViewModel(viewModelArgs),
         sendMessageViewModel = sendMessageViewModel(viewModelArgs),
         conversationMigrationViewModel = conversationMigrationViewModel(viewModelArgs),

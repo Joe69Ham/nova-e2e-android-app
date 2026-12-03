@@ -101,7 +101,6 @@ import com.wire.android.ui.home.messagecomposer.state.MessageComposerStateHolder
 import com.wire.android.ui.home.messagecomposer.state.rememberMessageComposerStateHolder
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.ui.userprofile.service.ServiceDetailsNavArgs
-import com.wire.android.util.extension.getActivity
 import com.wire.android.util.fileShareUri
 import com.wire.android.util.normalizeLink
 import com.wire.android.util.openDownloadFolder
@@ -584,12 +583,8 @@ internal fun ConversationScreenRouteContent(
     // the activity is then changing configuration, so playback continues. Locking the screen
     // or switching apps does not dispose this screen.
     DisposableEffect(conversationMessagesViewModel) {
-        val activity = context.getActivity()
         onDispose {
             conversationMessagesViewModel.clearReplyHighlight()
-            conversationMessagesViewModel.onConversationScreenDisposed(
-                isChangingConfigurations = activity?.isChangingConfigurations == true,
-            )
         }
     }
 
