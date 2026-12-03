@@ -24,7 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.MotionDurationScale
 import com.wire.android.ui.calling.ongoing.callingParticipantHandleActions
-import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -57,7 +57,8 @@ class CallMotionTest {
 
         var scale = 1f
         runCallSheetChange(animationsEnabled = false) {
-            scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            // runTest's receiver hides the continuation, where the zero scale is installed.
+            scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
             actions.custom.first { it.label == "Collapse" }.perform()
         }
         assertEquals(0f, scale)
@@ -65,7 +66,7 @@ class CallMotionTest {
 
         var untouched = -1f
         runCallSheetChange(animationsEnabled = true) {
-            untouched = coroutineContext[MotionDurationScale]?.scaleFactor ?: -1f
+            untouched = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: -1f
         }
         assertEquals(-1f, untouched)
     }
