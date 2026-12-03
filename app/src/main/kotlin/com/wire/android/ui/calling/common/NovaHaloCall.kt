@@ -872,6 +872,7 @@ fun NovaHaloEndedStage(
     onCallBack: () -> Unit,
     onMessage: () -> Unit,
     onClose: () -> Unit,
+    callBackEnabled: Boolean = true,
 ) {
     val status = when {
         missed -> stringResource(R.string.calling_halo_missed_call, detail.orEmpty())
@@ -891,6 +892,7 @@ fun NovaHaloEndedStage(
                 label = stringResource(R.string.calling_halo_call_back),
                 contentDescription = stringResource(R.string.calling_halo_call_back),
                 style = NovaHaloButtonStyle.Accept,
+                enabled = callBackEnabled,
                 onClick = onCallBack,
             ),
             NovaHaloButton(

@@ -28,6 +28,7 @@ import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloEndedTalkDuration
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.CallTermination
 import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
@@ -227,9 +228,15 @@ fun OngoingCallScreen(
         }
     }
 
+    val callTermination = sharedCallingViewModel.callTermination
+    LaunchedEffect(callTermination) {
+        if (callTermination != CallTermination.Live) showEnded()
+    }
+
     LaunchedEffect(ongoingCallViewModel.state.flowState) {
         when (ongoingCallViewModel.state.flowState) {
             OngoingCallState.FlowState.CallClosed -> {
+                sharedCallingViewModel.markRemoteEnded()
                 showEnded()
             }
 
@@ -316,7 +323,10 @@ fun OngoingCallScreen(
             accentId = callState.accentId,
             missed = false,
             detail = endedDetail,
-            onCallBack = callBack,
+            callBackEnabled = sharedCallingViewModel.callBackAllowed,
+            onCallBack = {
+                if (sharedCallingViewModel.callBackAllowed) callBack()
+            },
             onMessage = openChat,
             onClose = { activity.finishAndRemoveTask() },
         )

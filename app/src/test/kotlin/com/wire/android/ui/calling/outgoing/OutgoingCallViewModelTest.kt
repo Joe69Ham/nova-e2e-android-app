@@ -35,11 +35,15 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
@@ -69,6 +73,57 @@ class OutgoingCallViewModelTest {
                 coVerify(exactly = 1) { callRinger.stop() }
             }
             assertTrue { viewModel.state.flowState is OutgoingCallState.FlowState.CallClosed }
+        }
+
+    @Test
+    fun `given end call has not returned, when the user hangs up, then the outgoing screen stays until the call is over`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val (arrangement, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withEndingCall()
+                .withStartCallSucceeding()
+                .arrange()
+            coEvery { arrangement.endCall(any()) } coAnswers { gate.await() }
+
+            viewModel.hangUpCall()
+            advanceUntilIdle()
+
+            assertEquals(OutgoingCallState.FlowState.Default, viewModel.state.flowState)
+            gate.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(OutgoingCallState.FlowState.CallClosed, viewModel.state.flowState)
+        }
+
+    @Test
+    fun `given a previous call is still established, when this call starts, then it is not treated as connected`() =
+        runTest {
+            val established = MutableSharedFlow<List<Call>>(extraBufferCapacity = 1)
+            val (arrangement, viewModel) = Arrangement()
+                .withEstablishedCalls(established)
+                .withObserveOutgoingCallReturning(emptyList())
+                .arrange()
+            val previous = call.copy(
+                conversationId = arrangement.dummyConversationId,
+                status = CallStatus.ESTABLISHED,
+                establishedTime = Instant.fromEpochMilliseconds(1_000L),
+            )
+
+            established.emit(listOf(previous))
+            advanceUntilIdle()
+
+            assertEquals(OutgoingCallState.FlowState.Default, viewModel.state.flowState)
+
+            established.emit(
+                listOf(
+                    previous.copy(
+                        establishedTime = Instant.fromEpochMilliseconds(System.currentTimeMillis() + 60_000L),
+                    )
+                )
+            )
+            advanceUntilIdle()
+
+            assertEquals(OutgoingCallState.FlowState.CallEstablished, viewModel.state.flowState)
         }
 
     @ParameterizedTest
@@ -165,6 +220,10 @@ class OutgoingCallViewModelTest {
 
         fun withObserveOutgoingCallReturning(calls: List<Call>) = apply {
             coEvery { observeOutgoingCall() } returns flowOf(calls)
+        }
+
+        fun withEstablishedCalls(flow: kotlinx.coroutines.flow.Flow<List<Call>>) = apply {
+            coEvery { establishedCalls() } returns flow
         }
 
         fun arrange() = this to outgoingCallViewModel

@@ -32,6 +32,7 @@ import com.wire.kalium.logic.feature.call.usecase.TurnLoudSpeakerOffUseCase
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +119,27 @@ class HangUpCallUseCaseTest {
         // then
         coVerify(exactly = 1) { arrangement.flipToFrontCameraUseCase(call.conversationId) }
     }
+
+    @Test
+    fun `given an active call, when hanging up, then the call ends before mute speaker and camera are reset`() =
+        runTest(dispatcher) {
+            val call = CALL.copy(isCameraOn = true)
+            val (arrangement, hangUpCallUseCase) = Arrangement()
+                .withEstablishedCall(call)
+                .withSpeaker(true)
+                .arrange()
+
+            hangUpCallUseCase(call.conversationId)
+            advanceUntilIdle()
+
+            coVerifyOrder {
+                arrangement.endCallUseCase(call.conversationId)
+                arrangement.muteCallUseCase(call.conversationId, false)
+                arrangement.turnLoudSpeakerOffUseCase()
+                arrangement.flipToFrontCameraUseCase(call.conversationId)
+                arrangement.callRinger.stop()
+            }
+        }
 
     @Test
     fun `given an active call with camera off, when hanging up, then do not reset call camera status to front`() = runTest(dispatcher) {

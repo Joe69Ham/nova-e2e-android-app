@@ -26,6 +26,7 @@ import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.framework.TestUser
 import com.wire.android.mapper.UserTypeMapper
+import com.wire.android.ui.calling.common.CallTermination
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.incoming.incomingAnswerEnablesCamera
@@ -60,6 +61,7 @@ import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
 import io.mockk.secondArg
 import kotlin.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -304,10 +306,39 @@ class SharedCallingViewModelTest {
             sharedCallingViewModel.hangUpCall()
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { arrangement.hangUpCall(any()) }
+            coVerify(exactly = 1) { arrangement.hangUpCall.beginHangUp(any()) }
+            assertEquals(CallTermination.Ended, sharedCallingViewModel.callTermination)
+            assertEquals(true, sharedCallingViewModel.callBackAllowed)
             assertEquals(SharedCallingViewActions.HungUpCall(conversationId), awaitItem())
         }
     }
+
+    @Test
+    fun `given hang up has not finished, when the user could call back, then the callback stays closed`() =
+        runTest(dispatchers.main()) {
+            val gate = CompletableDeferred<Unit>()
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            coEvery { arrangement.hangUpCall.beginHangUp(any()) } returns gate
+
+            sharedCallingViewModel.actions.test {
+                sharedCallingViewModel.hangUpCall()
+                advanceUntilIdle()
+
+                assertEquals(CallTermination.Ending, sharedCallingViewModel.callTermination)
+                assertEquals(false, sharedCallingViewModel.callBackAllowed)
+                expectNoEvents()
+
+                sharedCallingViewModel.markRemoteEnded()
+                assertEquals(CallTermination.Ending, sharedCallingViewModel.callTermination)
+
+                gate.complete(Unit)
+                advanceUntilIdle()
+
+                assertEquals(CallTermination.Ended, sharedCallingViewModel.callTermination)
+                assertEquals(true, sharedCallingViewModel.callBackAllowed)
+                assertEquals(SharedCallingViewActions.HungUpCall(conversationId), awaitItem())
+            }
+        }
 
     @Test
     fun `given a call, when setVideoPreview is called, then set the video preview`() = runTest(dispatchers.main()) {
@@ -491,6 +522,7 @@ class SharedCallingViewModelTest {
 
         init {
             MockKAnnotations.init(this, relaxed = true)
+            coEvery { hangUpCall.beginHangUp(any()) } returns CompletableDeferred(Unit)
             coEvery { observeLastActiveCall.invoke(any()) } returns callFlow
             coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
             coEvery { observeSpeaker.invoke() } returns emptyFlow()

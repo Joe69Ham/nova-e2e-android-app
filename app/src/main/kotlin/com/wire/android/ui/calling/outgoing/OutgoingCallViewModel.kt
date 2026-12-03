@@ -35,9 +35,7 @@ import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.jetbrains.annotations.VisibleForTesting
 import java.util.Calendar
@@ -62,6 +60,7 @@ class OutgoingCallViewModel @AssistedInject constructor(
 
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
     private var wasCallHangUp: Boolean = false
+    private var handedToEstablished = false
 
     var state by mutableStateOf(OutgoingCallState())
         private set
@@ -75,16 +74,15 @@ class OutgoingCallViewModel @AssistedInject constructor(
     }
 
     private suspend fun observeStartedCall() {
-        observeEstablishedCalls()
-            .map { calls -> calls.map { it.conversationId } }
-            .distinctUntilChanged()
-            .collect { conversationIds ->
-                conversationIds.find { convId ->
-                    convId == conversationId
-                }?.let {
-                    onCallEstablished()
-                }
-            }
+        observeEstablishedCalls().collect { calls ->
+            if (handedToEstablished) return@collect
+            val ours = calls.find { it.conversationId == conversationId } ?: return@collect
+            // Ein noch nicht beendeter vorheriger Anruf derselben Unterhaltung ist kein neuer Verbindungsaufbau.
+            val startedAt = ours.establishedTime?.toEpochMilliseconds()
+            if (startedAt != null && startedAt < callStartTime) return@collect
+            handedToEstablished = true
+            onCallEstablished()
+        }
     }
 
     private suspend fun observeClosedCall() {
@@ -133,10 +131,10 @@ class OutgoingCallViewModel @AssistedInject constructor(
     }
 
     fun hangUpCall() = viewModelScope.launch {
-        launch { endCall(conversationId) }
-        launch {
-            stopRingerAndMarkCallAsHungUp()
-            state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
-        }
+        if (wasCallHangUp) return@launch
+        wasCallHangUp = true
+        callRinger.stop()
+        endCall(conversationId)
+        state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
     }
 }

@@ -27,6 +27,8 @@ import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveSpeakerUseCase
 import com.wire.kalium.logic.feature.call.usecase.TurnLoudSpeakerOffUseCase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import dev.zacsweers.metro.Inject
@@ -42,12 +44,23 @@ class HangUpCallUseCase @Inject constructor(
 ) {
 
     operator fun invoke(conversationId: ConversationId) {
-        coroutineScope.launch {
-            resetCallConfig(conversationId)
-            endCall(conversationId)
-            callRinger.stop()
-        }
+        beginHangUp(conversationId)
     }
+
+    /**
+     * Beendet den Anruf und setzt danach erst Mikrofon, Lautsprecher und Kamera zurück.
+     * Läuft im Application-Scope, damit das Auflegen den Bildschirm überlebt.
+     * Der Rückruf darf erst warten, bis dieses Deferred fertig ist.
+     */
+    fun beginHangUp(conversationId: ConversationId): Deferred<Unit> =
+        coroutineScope.async {
+            try {
+                endCall(conversationId)
+            } finally {
+                resetCallConfig(conversationId)
+                callRinger.stop()
+            }
+        }
 
     private suspend fun resetCallConfig(conversationId: ConversationId) {
         // we need to update mute state to false, so if the user re-join the call te mic will will be muted

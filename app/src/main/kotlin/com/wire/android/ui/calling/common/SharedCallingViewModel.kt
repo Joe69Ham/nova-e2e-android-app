@@ -102,6 +102,13 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     var callState by mutableStateOf(CallState(conversationId))
 
+    /** Live, bis Auflegen bestätigt ist. Rückruf bleibt zu, solange das nicht [CallTermination.Ended] ist. */
+    var callTermination by mutableStateOf(CallTermination.Live)
+        private set
+
+    val callBackAllowed: Boolean
+        get() = callTermination == CallTermination.Ended
+
     /** Kaliums Abschluss (Dauer ab Verbunden). Kommt, wenn der Bildschirm die Zeit selbst nicht mehr hat. */
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
 
@@ -227,8 +234,23 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     fun hangUpCall() {
-        hangUpCall(conversationId)
-        sendAction(SharedCallingViewActions.HungUpCall(conversationId))
+        if (callTermination != CallTermination.Live) return
+        callTermination = CallTermination.Ending
+        val done = hangUpCall.beginHangUp(conversationId)
+        viewModelScope.launch {
+            done.await()
+            if (callTermination == CallTermination.Ending) {
+                callTermination = CallTermination.Ended
+            }
+            sendAction(SharedCallingViewActions.HungUpCall(conversationId))
+        }
+    }
+
+    /** Die Gegenseite hat aufgelegt. Der Anruf ist schon zu; Rückruf braucht kein lokales endCall mehr. */
+    fun markRemoteEnded() {
+        if (callTermination == CallTermination.Live) {
+            callTermination = CallTermination.Ended
+        }
     }
 
     fun toggleSpeaker() {
@@ -352,3 +374,5 @@ sealed interface SharedCallingViewActions {
 
 private const val RESTORED_DURATION_TIMEOUT_MS = 1_500L
 private const val RESTORED_DURATION_WINDOW_MS = 3_000L
+
+enum class CallTermination { Live, Ending, Ended }
