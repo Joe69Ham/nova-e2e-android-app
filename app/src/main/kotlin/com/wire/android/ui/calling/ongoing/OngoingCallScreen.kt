@@ -970,13 +970,33 @@ fun PreviewOngoingCallScreen_WithToasts() = WireTheme {
 @PreviewMultipleThemes
 @Composable
 fun PreviewOngoingCallTopBar() = WireTheme {
-    OngoingCallTopBar("Default", true, null, null, null, CallQualityState.Quality.GOOD, {}, {})
+    OngoingCallTopBar(
+        conversationName = "Default",
+        isCbrEnabled = true,
+        showEncryption = false,
+        protocolInfo = null,
+        mlsVerificationStatus = null,
+        proteusVerificationStatus = null,
+        callQuality = CallQualityState.Quality.GOOD,
+        onCollapse = {},
+        onOpenCallDetails = {},
+    )
 }
 
 @PreviewMultipleThemes
 @Composable
 fun PreviewOngoingCallTopBarWithPoorQuality() = WireTheme {
-    OngoingCallTopBar("Default", true, null, null, null, CallQualityState.Quality.POOR, {}, {})
+    OngoingCallTopBar(
+        conversationName = "Default",
+        isCbrEnabled = true,
+        showEncryption = false,
+        protocolInfo = null,
+        mlsVerificationStatus = null,
+        proteusVerificationStatus = null,
+        callQuality = CallQualityState.Quality.POOR,
+        onCollapse = {},
+        onOpenCallDetails = {},
+    )
 }
 
 fun buildPreviewParticipantsList(count: Int = 10) = buildList {
