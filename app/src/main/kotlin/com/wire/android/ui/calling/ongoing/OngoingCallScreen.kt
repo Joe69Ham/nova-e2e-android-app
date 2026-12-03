@@ -535,6 +535,7 @@ private fun OngoingCallContent(
                 conversationId = callState.conversationId,
                 isMuted = callState.isMuted ?: true,
                 isCameraOn = callState.isCameraOn,
+                isOnFrontCamera = callState.isOnFrontCamera,
                 isSpeakerOn = callState.isSpeakerOn,
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,
@@ -895,6 +896,7 @@ private fun CallingControls(
     conversationId: ConversationId,
     isMuted: Boolean,
     isCameraOn: Boolean,
+    isOnFrontCamera: Boolean,
     isSpeakerOn: Boolean,
     isShowingCallReactions: Boolean,
     isConnecting: Boolean,
@@ -945,6 +947,13 @@ private fun CallingControls(
                 icon = R.drawable.ic_flip_camera,
                 label = stringResource(R.string.calling_halo_flip),
                 contentDescription = stringResource(R.string.calling_halo_flip),
+                stateDescription = stringResource(
+                    if (isOnFrontCamera) {
+                        R.string.content_description_calling_flip_camera_off
+                    } else {
+                        R.string.content_description_calling_flip_camera_on
+                    }
+                ),
                 style = NovaHaloButtonStyle.Neutral,
                 onClick = flipCamera,
             ),

@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -136,6 +137,7 @@ data class NovaHaloButton(
     val style: NovaHaloButtonStyle,
     val onClick: () -> Unit,
     val enabled: Boolean = true,
+    val stateDescription: String? = null,
 )
 
 enum class NovaHaloPhase { Ringing, Active, Dimmed }
@@ -479,6 +481,7 @@ private fun NovaHaloRoundButton(button: NovaHaloButton, size: Dp) {
             .semantics {
                 contentDescription = button.contentDescription
                 role = Role.Button
+                button.stateDescription?.let { this.stateDescription = it }
             }
             .padding(horizontal = 2.dp)
     ) {
