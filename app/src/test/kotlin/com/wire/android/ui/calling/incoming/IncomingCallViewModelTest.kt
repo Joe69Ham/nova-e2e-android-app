@@ -33,7 +33,9 @@ import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
+import com.wire.kalium.common.error.CoreFailure
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
+import com.wire.kalium.logic.feature.message.MessageOperationResult
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -42,6 +44,7 @@ import io.mockk.impl.annotations.MockK
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -156,7 +159,7 @@ class IncomingCallViewModelTest {
     fun `given an incoming call, when the user declines with a message, then reject, send the text and open the chat`() = runTest {
         val (arrangement, viewModel) = Arrangement()
             .arrange()
-        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns io.mockk.mockk(relaxed = true)
+        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns MessageOperationResult.Success
 
         viewModel.actions.test {
             viewModel.declineWithMessage("Rufe gleich zurück.")
@@ -164,7 +167,63 @@ class IncomingCallViewModelTest {
             assertEquals(IncomingCallViewActions.RejectedWithMessage(dummyConversationId), awaitItem())
             coVerify { arrangement.rejectCall(conversationId = dummyConversationId) }
             coVerify { arrangement.sendTextMessage(dummyConversationId, "Rufe gleich zurück.", any(), any(), any(), any()) }
+            assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed)
+            assertTrue(viewModel.incomingCallState.closedByQuickReply)
+            assertFalse(viewModel.incomingCallState.quickReplyFailed)
         }
+    }
+
+    @Test
+    fun `given the message is not accepted, when declining with it, then the call is declined and the failure is visible`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns
+            MessageOperationResult.Failure(CoreFailure.Unknown(null))
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("Kann gerade nicht.")
+
+            assertEquals(IncomingCallViewActions.QuickReplyFailed(dummyConversationId), awaitItem())
+            coVerify(exactly = 1) { arrangement.rejectCall(conversationId = dummyConversationId) }
+            assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed)
+            assertTrue(viewModel.incomingCallState.closedByQuickReply)
+            assertTrue(viewModel.incomingCallState.quickReplyFailed)
+        }
+    }
+
+    @Test
+    fun `given the message does not return in time, when declining with it, then the failure is visible and the chat is not opened`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement().arrange()
+            coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } coAnswers {
+                delay(60_000)
+                MessageOperationResult.Success
+            }
+
+            viewModel.actions.test {
+                viewModel.declineWithMessage("Schreib mir bitte.")
+
+                assertEquals(IncomingCallViewActions.QuickReplyFailed(dummyConversationId), awaitItem())
+            }
+            assertTrue(viewModel.incomingCallState.closedByQuickReply)
+            assertTrue(viewModel.incomingCallState.quickReplyFailed)
+            assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed)
+        }
+
+    @Test
+    fun `given decline itself fails, when a quick reply is confirmed, then nothing is sent and the buttons stay usable`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        coEvery { arrangement.rejectCall(any()) } throws IllegalStateException("reject failed")
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("Kann gerade nicht.")
+
+            assertEquals(IncomingCallViewActions.QuickReplyFailed(dummyConversationId), awaitItem())
+        }
+        coVerify(exactly = 0) { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) }
+        assertFalse(viewModel.incomingCallState.actionsLocked)
+        assertFalse(viewModel.incomingCallState.closedByQuickReply)
+        assertTrue(viewModel.incomingCallState.quickReplyFailed)
+        assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default)
     }
 
     @Test
@@ -460,6 +519,7 @@ class IncomingCallViewModelTest {
     @Test
     fun `given a quick reply is being sent, when accept is tapped, then the call is not answered`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
+        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns MessageOperationResult.Success
 
         viewModel.declineWithMessage("Kann gerade nicht.")
         viewModel.acceptCall()

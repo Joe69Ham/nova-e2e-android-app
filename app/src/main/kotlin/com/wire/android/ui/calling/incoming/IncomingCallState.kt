@@ -27,6 +27,10 @@ data class IncomingCallState(
     val missedCall: Boolean = false,
     // Annehmen, Ablehnen und „Trotzdem beitreten“ teilen sich eine Aktion pro Anruf.
     val actionsLocked: Boolean = false,
+    // Schnellantwort hat den Anruf abgelehnt. CallClosed schließt dann nicht von selbst.
+    val closedByQuickReply: Boolean = false,
+    // Ablehnen oder Senden ist fehlgeschlagen. Der Bildschirm zeigt das, statt es zu verschweigen.
+    val quickReplyFailed: Boolean = false,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

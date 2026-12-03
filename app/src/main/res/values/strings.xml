@@ -2125,4 +2125,10 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="calling_halo_reply_call_back">I\'ll call you back soon.</string>
     <string name="calling_halo_reply_text_me">Please text me.</string>
     <string name="calling_halo_reply_custom">Custom message …</string>
+    <string name="calling_halo_reply_failed_title">Message not sent</string>
+    <string name="calling_halo_reply_failed_message">The call was declined, but the message could not be sent.</string>
+    <string name="calling_halo_decline_failed_title">Could not decline</string>
+    <string name="calling_halo_decline_failed_message">The call could not be declined. You can try again.</string>
+    <string name="calling_halo_chat_open_failed_title">Chat not opened</string>
+    <string name="calling_halo_chat_open_failed_message">The message was sent, but the chat could not be opened.</string>
 </resources>

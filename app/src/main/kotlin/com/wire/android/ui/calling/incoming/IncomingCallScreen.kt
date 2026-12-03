@@ -20,6 +20,7 @@ package com.wire.android.ui.calling.incoming
 
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloDismissKeyguardThen
+import com.wire.android.ui.calling.common.novaHaloOpenConversation
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
 import com.wire.android.ui.calling.common.novaHaloShowEndedOverKeyguard
 import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
@@ -239,10 +240,13 @@ fun IncomingCallScreen(
     // bleibt stehen bis Zurückrufen, Nachricht oder Schließen (Joe, 01.12.). Ob verpasst, entscheidet das ViewModel
     // aus Kaliums Abschlussgrund (nicht bei Ablehnen, „woanders angenommen“ oder Gruppen).
     var missedAt by remember { mutableStateOf<String?>(null) }
+    var chatOpenFailed by remember { mutableStateOf(false) }
     val incomingState = incomingCallViewModel.incomingCallState
-    LaunchedEffect(incomingState.flowState, incomingState.missedCheckDone) {
+    LaunchedEffect(incomingState.flowState, incomingState.missedCheckDone, incomingState.closedByQuickReply) {
         when (incomingState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
+                // Schnellantwort: nicht selbst schließen. Chat-Öffnen oder der Fehlerdialog tun das.
+                if (incomingState.closedByQuickReply) return@LaunchedEffect
                 if (incomingState.missedCheckDone) {
                     val showMissed = incomingState.missedCall &&
                         novaHaloShowEndedOverKeyguard(activity.keyguardLocked())
@@ -289,12 +293,22 @@ fun IncomingCallScreen(
         when (action) {
             is IncomingCallViewActions.RejectedCall -> activity.finishAndRemoveTask()
             is IncomingCallViewActions.RejectedWithMessage -> {
-                // Chat öffnen (gleicher Weg wie die Nachrichten-Benachrichtigung, ggf. nach Entsperren), dann schließen
-                novaHaloOpenConversationThenFinish(
-                    activity,
-                    action.conversationId.toString(),
-                    incomingCallViewModel.currentAccount.toString()
-                )
+                // Entsperren ist schon passiert. Scheitert der Chat-Start, bleibt kein totes Klingeln stehen.
+                novaHaloDismissKeyguardThen(activity) {
+                    val opened = novaHaloOpenConversation(
+                        activity,
+                        action.conversationId.toString(),
+                        incomingCallViewModel.currentAccount.toString(),
+                    )
+                    if (opened) {
+                        activity.finishAndRemoveTask()
+                    } else {
+                        chatOpenFailed = true
+                    }
+                }
+            }
+            is IncomingCallViewActions.QuickReplyFailed -> {
+                // Der Dialog liest quickReplyFailed. Hier nichts schließen.
             }
         }
     }
@@ -331,6 +345,42 @@ fun IncomingCallScreen(
             onClose = { activity.finishAndRemoveTask() },
         )
         return
+    }
+
+    if (incomingState.closedByQuickReply && incomingState.flowState is IncomingCallState.FlowState.CallClosed) {
+        val callState = sharedCallingViewModel.callState
+        if (incomingState.quickReplyFailed || chatOpenFailed) {
+            QuickReplyProblemDialog(
+                declined = incomingState.quickReplyFailed,
+                chatFailed = chatOpenFailed && !incomingState.quickReplyFailed,
+                onClose = { activity.finishAndRemoveTask() },
+            )
+        }
+        NovaHaloStage(
+            name = callDisplayName(callState.conversationName),
+            status = stringResource(R.string.calling_halo_call_ended_plain),
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            phase = NovaHaloPhase.Dimmed,
+            buttons = listOf(
+                NovaHaloButton(
+                    icon = com.wire.android.ui.common.R.drawable.ic_keyboard_arrow_down,
+                    label = stringResource(R.string.calling_halo_close),
+                    contentDescription = stringResource(R.string.calling_halo_close),
+                    style = NovaHaloButtonStyle.Neutral,
+                    onClick = { activity.finishAndRemoveTask() },
+                )
+            ),
+        )
+        return
+    }
+
+    if (incomingState.quickReplyFailed) {
+        QuickReplyProblemDialog(
+            declined = false,
+            chatFailed = false,
+            onClose = incomingCallViewModel::dismissQuickReplyFailure,
+        )
     }
 
     with(sharedCallingViewModel) {
@@ -402,6 +452,30 @@ private fun android.content.Context.keyguardLocked(): Boolean =
  * Benachrichtigung, „Annehmen“ und „Nur Audio“ bleiben bei false, unabhängig vom Kamera-Snapshot.
  */
 internal fun incomingAnswerEnablesCamera(explicitVideoChoice: Boolean): Boolean = explicitVideoChoice
+
+@Composable
+private fun QuickReplyProblemDialog(declined: Boolean, chatFailed: Boolean, onClose: () -> Unit) {
+    val title = when {
+        chatFailed -> R.string.calling_halo_chat_open_failed_title
+        declined -> R.string.calling_halo_reply_failed_title
+        else -> R.string.calling_halo_decline_failed_title
+    }
+    val text = when {
+        chatFailed -> R.string.calling_halo_chat_open_failed_message
+        declined -> R.string.calling_halo_reply_failed_message
+        else -> R.string.calling_halo_decline_failed_message
+    }
+    WireDialog(
+        title = stringResource(title),
+        text = stringResource(text),
+        onDismiss = onClose,
+        optionButton1Properties = WireDialogButtonProperties(
+            text = stringResource(R.string.label_ok),
+            onClick = onClose,
+            type = WireDialogButtonType.Primary,
+        ),
+    )
+}
 
 @Composable
 private fun IncomingCallContent(

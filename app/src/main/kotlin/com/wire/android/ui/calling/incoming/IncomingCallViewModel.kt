@@ -37,6 +37,7 @@ import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
+import com.wire.kalium.logic.feature.message.MessageOperationResult
 import com.wire.kalium.logic.feature.message.SendTextMessageUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -178,6 +179,7 @@ class IncomingCallViewModel @AssistedInject constructor(
      * Nova E2E Variante D (Joe, 01.12.): ablehnen, Schnellantwort senden, danach den Chat öffnen.
      * Der Bildschirm ruft das erst nach erfolgreichem Entsperren auf. Ist der Anruf dann nicht mehr eingehend,
      * wird weder abgelehnt noch geschrieben, und die Klingelknöpfe bleiben bedienbar.
+     * Ablehnen, Senden und Chat-Start sind getrennte Ergebnisse. Nur ein bestätigtes Senden öffnet den Chat.
      */
     fun declineWithMessage(text: String) {
         if (text.isBlank()) return declineCall()
@@ -191,20 +193,55 @@ class IncomingCallViewModel @AssistedInject constructor(
                 return@launch
             }
             isDeclining = true
-            incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
-            observeIncomingCallJob.cancel()
-            callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
-            try {
+            incomingCallState = incomingCallState.copy(actionsLocked = true)
+            val rejected = try {
                 rejectCall(conversationId = conversationId)
-                withTimeoutOrNull(QUICK_REPLY_TIMEOUT_MS) { sendTextMessage(conversationId, text) }
+                true
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-                appLogger.w("IncomingCallViewModel: quick reply failed: ${e::class.simpleName}")
-            } finally {
+                appLogger.w("IncomingCallViewModel: quick reply decline failed: ${e::class.simpleName}")
+                false
+            }
+            if (!rejected) {
+                isDeclining = false
+                releaseClaim()
+                incomingCallState = incomingCallState.copy(quickReplyFailed = true)
+                sendAction(IncomingCallViewActions.QuickReplyFailed(conversationId))
+                return@launch
+            }
+            observeIncomingCallJob.cancel()
+            callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
+            // Klingelansicht verlassen, sobald abgelehnt ist. Der Versand darf die Knöpfe nicht tot stehen lassen.
+            incomingCallState = incomingCallState.copy(
+                flowState = IncomingCallState.FlowState.CallClosed,
+                missedCheckDone = true,
+                missedCall = false,
+                actionsLocked = true,
+                closedByQuickReply = true,
+                quickReplyFailed = false,
+            )
+            val sent = try {
+                val result = withTimeoutOrNull(QUICK_REPLY_TIMEOUT_MS) { sendTextMessage(conversationId, text) }
+                result is MessageOperationResult.Success
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                appLogger.w("IncomingCallViewModel: quick reply send failed: ${e::class.simpleName}")
+                false
+            }
+            if (sent) {
                 sendAction(IncomingCallViewActions.RejectedWithMessage(conversationId))
+            } else {
+                incomingCallState = incomingCallState.copy(quickReplyFailed = true)
+                sendAction(IncomingCallViewActions.QuickReplyFailed(conversationId))
             }
         }
+    }
+
+    fun dismissQuickReplyFailure() {
+        if (incomingCallState.flowState !is IncomingCallState.FlowState.Default) return
+        incomingCallState = incomingCallState.copy(quickReplyFailed = false)
     }
 
     private fun showJoinCallAnywayDialog() {
@@ -300,4 +337,5 @@ class IncomingCallViewModel @AssistedInject constructor(
 sealed interface IncomingCallViewActions {
     data class RejectedCall(val conversationId: ConversationId) : IncomingCallViewActions
     data class RejectedWithMessage(val conversationId: ConversationId) : IncomingCallViewActions
+    data class QuickReplyFailed(val conversationId: ConversationId) : IncomingCallViewActions
 }
