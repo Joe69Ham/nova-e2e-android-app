@@ -213,21 +213,25 @@ class ConversationMessagesViewModel @AssistedInject constructor(
     }
 
     private var releasePlaybackWhenCleared = false
+    private var conversationStillPresent: () -> Boolean = { false }
 
     /**
      * Marks the ViewModel owned by the conversation navigation entry.
      *
      * Image preview, message details, group info and search keep that entry on the back stack,
-     * so this ViewModel survives and playback continues. Back, switching conversations and
-     * leaving for the list remove the entry; [onCleared] then stops playback. Rotation, screen
-     * lock and a brief app switch do not clear the entry's ViewModel store.
+     * so this ViewModel survives and playback continues. Replacing the entry with another entry
+     * of the same conversation (a search hit) also keeps playback: [conversationStillPresent] is
+     * read when the store is cleared, after the back stack has already been updated. Playback
+     * stops only when this conversation is no longer on the stack. Rotation, screen lock and a
+     * brief app switch do not clear the entry's ViewModel store.
      */
-    fun bindPlaybackToConversationEntry() {
+    fun bindPlaybackToConversationEntry(conversationStillPresent: () -> Boolean = { false }) {
         releasePlaybackWhenCleared = true
+        this.conversationStillPresent = conversationStillPresent
     }
 
     override fun onCleared() {
-        if (releasePlaybackWhenCleared) {
+        if (releasePlaybackWhenCleared && !conversationStillPresent()) {
             audioMessagePlayer.stopPlaybackForConversation(conversationId)
         }
         super.onCleared()

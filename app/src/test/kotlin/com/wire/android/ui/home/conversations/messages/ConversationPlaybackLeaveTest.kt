@@ -24,11 +24,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation3.runtime.NavKey
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.navigation.navigation3.WireNavigation3Runtime
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.ImagesPreviewRoute
 import com.wire.android.navigation.routes.media.MediaConversationId
 import com.wire.android.navigation.routes.media.MediaGalleryRoute
 import com.wire.android.navigation.routes.media.MessageDetailsRoute
+import com.wire.android.navigation.runtime.WireNavigation3ProductionActions
 import com.wire.android.navigation.runtime.startup.HomeRoute
 import com.wire.android.navigation.runtime.wireNavigation3TabletDialogRouteTypes
 import com.wire.android.ui.home.conversations.ConversationAuxId
@@ -37,6 +39,7 @@ import com.wire.android.ui.home.conversations.ConversationRouteId
 import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
 import com.wire.android.ui.home.conversations.details.ConversationDetailsId
 import com.wire.android.ui.home.conversations.details.GroupConversationDetailsRoute
+import com.wire.android.ui.userprofile.UserProfileQualifiedId
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.navigation.WireBackStackMode
 import com.wire.navigation.WireNavEntryId
@@ -44,6 +47,7 @@ import com.wire.navigation.WireNavigationCommand
 import com.wire.navigation.WireNavigationController
 import com.wire.navigation.WireRoute
 import com.wire.navigation.WireSessionId
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
@@ -177,6 +181,49 @@ class ConversationPlaybackLeaveTest {
         assertEquals(entryIds, navigation.entryIds())
         verify(exactly = 0) { player.stopPlaybackForConversation(conversation) }
     }
+
+    @Test
+    fun givenPlayingConversation_whenSearchHitIsChosen_thenPlaybackContinuesOnTheSameConversation() {
+        val conversation = conversationId("conversation-a")
+        val before = navigation.openConversation(conversation)
+        navigation.open(navigation.search(conversation))
+
+        navigation.selectSearchHit(conversation, "found-message")
+
+        val after = navigation.conversationRoutes()
+        assertEquals(1, after.size)
+        assertEquals(before.conversationId, after.single().conversationId)
+        assertEquals("found-message", after.single().searchedMessageId)
+        assertTrue(after.single().entryId != before.entryId)
+        verify(exactly = 0) { player.stopPlaybackForConversation(conversation) }
+    }
+
+    @Test
+    fun givenPlayingConversation_whenProductionBackLeavesIt_thenPlaybackStops() {
+        val conversation = conversationId("conversation-a")
+        navigation.openConversation(conversation)
+        navigation.open(navigation.search(conversation))
+
+        navigation.leaveByProductionBack()
+        navigation.leaveByProductionBack()
+
+        verify(exactly = 1) { player.stopPlaybackForConversation(conversation) }
+        assertFalse(navigation.conversationEntryRemains(conversation))
+    }
+
+    @Test
+    fun givenPlayingConversation_whenProductionOpensAnotherConversation_thenOnlyTheLeftOneStops() {
+        val first = conversationId("conversation-a")
+        val second = conversationId("conversation-b")
+        navigation.openConversation(first)
+
+        navigation.openConversationViaProduction(second)
+
+        verify(exactly = 1) { player.stopPlaybackForConversation(first) }
+        verify(exactly = 0) { player.stopPlaybackForConversation(second) }
+        assertFalse(navigation.conversationEntryRemains(first))
+        assertTrue(navigation.conversationEntryRemains(second))
+    }
 }
 
 class ConversationPlaybackLeaveSourceTest {
@@ -204,8 +251,10 @@ class ConversationPlaybackLeaveSourceTest {
         assertFalse(screen.contains("isChangingConfigurations"))
         assertTrue(viewModel.contains("override fun onCleared()"))
         assertTrue(viewModel.contains("stopPlaybackForConversation(conversationId)"))
-        assertTrue(viewModel.contains("bindPlaybackToConversationEntry()"))
-        assertTrue(conversationEntry.contains("it.bindPlaybackToConversationEntry()"))
+        assertTrue(viewModel.contains("conversationStillPresent()"))
+        assertTrue(viewModel.contains("bindPlaybackToConversationEntry"))
+        assertTrue(conversationEntry.contains("bindPlaybackToConversationEntry"))
+        assertTrue(conversationEntry.contains("conversationStillOnStack"))
         assertTrue(conversationEntry.contains("WireBackStackMode.REMOVE_CURRENT"))
         assertTrue(mediaEntry.contains("conversationMessagesViewModel("))
         assertFalse(mediaEntry.contains("bindPlaybackToConversationEntry"))
@@ -241,6 +290,16 @@ private class ConversationPlaybackStack(
             }
             current.forEach(::install)
         },
+    )
+
+    private val productionActions = WireNavigation3ProductionActions(
+        runtime = mockk<WireNavigation3Runtime>().also { runtime ->
+            every { runtime.navigator } returns controller
+        },
+        activity = mockk(relaxed = true),
+        currentSessionId = { sessionId },
+        loginTypeSelector = mockk(relaxed = true),
+        authenticationRouter = mockk(relaxed = true),
     )
 
     fun openConversation(
@@ -287,9 +346,26 @@ private class ConversationPlaybackStack(
     fun entryIds(): List<WireNavEntryId> = controller.routes.map { it.entryId }
 
     fun conversationEntryRemains(conversationId: ConversationId): Boolean =
-        controller.routes.filterIsInstance<ConversationRoute>().any {
-            it.conversationId.value == conversationId.value && it.conversationId.domain == conversationId.domain
-        }
+        conversationStillOnStack(conversationId, controller.routes)
+
+    fun conversationRoutes(): List<ConversationRoute> = controller.routes.filterIsInstance<ConversationRoute>()
+
+    fun selectSearchHit(conversationId: ConversationId, messageId: String) {
+        productionActions.openConversationAtMessage(
+            ConversationAuxId(conversationId.value, conversationId.domain),
+            messageId,
+        )
+    }
+
+    fun leaveByProductionBack() {
+        productionActions.exitConversation()
+    }
+
+    fun openConversationViaProduction(conversationId: ConversationId) {
+        productionActions.openConversation(
+            UserProfileQualifiedId(conversationId.value, conversationId.domain),
+        )
+    }
 
     fun imagePreview(conversationId: ConversationId) = ImagesPreviewRoute(
         sessionId = sessionId,
@@ -358,7 +434,11 @@ private class ConversationPlaybackStack(
         val store = stores.getOrPut(entryId) { ViewModelStore() }
         val factory = viewModelFactory { initializer { arrangement.arrange().second } }
         val viewModel = ViewModelProvider.create(store, factory)[ConversationMessagesViewModel::class]
-        if (bindToEntry) viewModel.bindPlaybackToConversationEntry()
+        if (bindToEntry) {
+            viewModel.bindPlaybackToConversationEntry {
+                conversationStillOnStack(conversationId, controller.routes)
+            }
+        }
         viewModels[entryId] = viewModel
         return viewModel
     }

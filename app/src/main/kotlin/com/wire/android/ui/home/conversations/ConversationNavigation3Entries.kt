@@ -40,6 +40,7 @@ import com.wire.android.ui.home.conversations.details.GroupConversationActionTyp
 import com.wire.android.ui.home.conversations.details.GroupConversationDetailsNavBackArgs
 import com.wire.android.ui.home.conversations.details.GroupConversationDetailsRoute
 import com.wire.android.ui.home.conversations.media.preview.ImagesPreviewNavBackArgs
+import com.wire.android.ui.home.conversations.messages.conversationStillOnStack
 import com.wire.android.ui.home.gallery.MediaGalleryActionType
 import com.wire.android.ui.home.gallery.MediaGalleryNavBackArgs
 import com.wire.android.ui.userprofile.UserProfileQualifiedId
@@ -329,8 +330,10 @@ private fun ConversationNavigation3Entry(
         conversationInfoViewModel = conversationInfoViewModel(viewModelArgs),
         conversationBannerViewModel = conversationBannerViewModel(viewModelArgs),
         conversationCallViewModel = conversationCallViewModel(viewModelArgs),
-        conversationMessagesViewModel = conversationMessagesViewModel(viewModelArgs).also {
-            it.bindPlaybackToConversationEntry()
+        conversationMessagesViewModel = conversationMessagesViewModel(viewModelArgs).also { messages ->
+            messages.bindPlaybackToConversationEntry {
+                conversationStillOnStack(messages.conversationId, runtime.navigator.routes)
+            }
         },
         messageComposerViewModel = messageComposerViewModel(viewModelArgs),
         sendMessageViewModel = sendMessageViewModel(viewModelArgs),

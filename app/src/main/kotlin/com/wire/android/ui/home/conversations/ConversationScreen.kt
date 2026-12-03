@@ -578,10 +578,6 @@ internal fun ConversationScreenRouteContent(
         }
     }
 
-    // Stop a voice message when this screen leaves composition (back, another conversation,
-    // or any other navigation away from the chat). Rotation disposes composition as well, but
-    // the activity is then changing configuration, so playback continues. Locking the screen
-    // or switching apps does not dispose this screen.
     DisposableEffect(conversationMessagesViewModel) {
         onDispose {
             conversationMessagesViewModel.clearReplyHighlight()
