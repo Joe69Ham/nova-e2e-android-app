@@ -22,6 +22,9 @@ import com.wire.kalium.logic.data.id.ConversationId
 data class IncomingCallState(
     val shouldShowJoinCallAnywayDialog: Boolean = false,
     val flowState: FlowState = FlowState.Default,
+    // Nova E2E Variante D: nach CallClosed entscheidet das ViewModel, ob „Verpasster Anruf“ gezeigt wird
+    val missedCheckDone: Boolean = false,
+    val missedCall: Boolean = false,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

@@ -18,6 +18,16 @@
 
 package com.wire.android.ui.calling.incoming
 
+import com.wire.android.ui.calling.common.NovaHaloEndedStage
+import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.novaHaloTimeOfDay
+import com.wire.android.ui.calling.common.NovaHaloButton
+import com.wire.android.ui.calling.common.NovaHaloButtonStyle
+import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
+import com.wire.android.ui.calling.common.NovaHaloPhase
+import com.wire.android.ui.calling.common.NovaHaloQuickReplySheet
+import com.wire.android.ui.calling.common.NovaHaloStage
+import com.wire.android.util.permission.rememberCameraPermissionFlow
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.pm.PackageManager
@@ -64,9 +74,6 @@ import com.wire.android.ui.calling.common.ringingSubtitle
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.incomingCallViewModel
 import com.wire.android.ui.calling.sharedCallingViewModel
-import com.wire.android.ui.calling.controlbuttons.AcceptButton
-import com.wire.android.ui.calling.controlbuttons.CallOptionsControls
-import com.wire.android.ui.calling.controlbuttons.HangUpButton
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.ConversationName
 import com.wire.android.ui.common.ConversationVerificationIcons
@@ -219,10 +226,21 @@ fun IncomingCallScreen(
             )
         }
     }
-    LaunchedEffect(incomingCallViewModel.incomingCallState.flowState) {
-        when (incomingCallViewModel.incomingCallState.flowState) {
+    // Nova E2E Variante D: Anrufer hat aufgelegt, bevor angenommen wurde → „Verpasster Anruf · Uhrzeit“,
+    // bleibt stehen bis Zurückrufen, Nachricht oder Schließen (Joe, 01.12.). Ob verpasst, entscheidet das ViewModel
+    // aus Kaliums Abschlussgrund (nicht bei Ablehnen, „woanders angenommen“ oder Gruppen).
+    var missedAt by remember { mutableStateOf<String?>(null) }
+    val incomingState = incomingCallViewModel.incomingCallState
+    LaunchedEffect(incomingState.flowState, incomingState.missedCheckDone) {
+        when (incomingState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
-                activity.finishAndRemoveTask()
+                if (incomingState.missedCheckDone) {
+                    if (incomingState.missedCall) {
+                        missedAt = novaHaloTimeOfDay(context)
+                    } else {
+                        activity.finishAndRemoveTask()
+                    }
+                }
             }
 
             is IncomingCallState.FlowState.CallAccepted -> {
@@ -259,18 +277,46 @@ fun IncomingCallScreen(
     HandleActions(incomingCallViewModel.actions) { action ->
         when (action) {
             is IncomingCallViewActions.RejectedCall -> activity.finishAndRemoveTask()
+            is IncomingCallViewActions.RejectedWithMessage -> {
+                // Chat öffnen (gleicher Weg wie die Nachrichten-Benachrichtigung, ggf. nach Entsperren), dann schließen
+                novaHaloOpenConversationThenFinish(
+                    activity,
+                    action.conversationId.toString(),
+                    incomingCallViewModel.currentAccount.toString()
+                )
+            }
         }
+    }
+
+    missedAt?.let { time ->
+        val callState = sharedCallingViewModel.callState
+        val openChat = {
+            novaHaloOpenConversationThenFinish(
+                activity,
+                callState.conversationId.toString(),
+                incomingCallViewModel.currentAccount.toString()
+            )
+        }
+        NovaHaloEndedStage(
+            name = callDisplayName(callState.conversationName),
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            missed = true,
+            detail = time,
+            onCallBack = openChat,
+            onMessage = openChat,
+            onClose = { activity.finishAndRemoveTask() },
+        )
+        return
     }
 
     with(sharedCallingViewModel) {
         IncomingCallContent(
             callState = callState,
-            toggleMute = { sharedCallingViewModel.toggleMute(true) },
-            toggleVideo = ::toggleVideo,
+            setCameraThen = ::setCameraThen,
             declineCall = incomingCallViewModel::declineCall,
+            declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
-            onVideoPreviewCreated = ::setVideoPreview,
-            onSelfClearVideoPreview = ::clearVideoPreview,
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(
                     PermissionPermanentlyDeniedDialogState.Visible(
@@ -324,16 +370,13 @@ fun IncomingCallScreen(
 private fun android.content.Context.keyguardLocked(): Boolean =
     getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IncomingCallContent(
     callState: CallState,
-    toggleMute: () -> Unit,
-    toggleVideo: () -> Unit,
+    setCameraThen: (on: Boolean, then: () -> Unit) -> Unit,
     declineCall: () -> Unit,
+    declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
-    onVideoPreviewCreated: (view: View) -> Unit,
-    onSelfClearVideoPreview: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
@@ -341,123 +384,119 @@ private fun IncomingCallContent(
     BackHandler {
         // DO NOTHING
     }
-    val scaffoldState = rememberBottomSheetScaffoldState()
-    val audioOnly = !callState.isCameraOn
+    // Nova E2E Variante D (Joe, 01.12.): kein eigenes Kamerabild vor dem Annehmen – die Kamera startet erst im Gespräch.
+    // Grok-Befund (übertragen von iOS): „Nur Audio“ schaltet isCameraOn vor dem Annehmen aus – ohne Merker sprang die
+    // Ansicht kurz auf „Eingehender Anruf“ mit Ablehnen/Nachricht/Annehmen. Einmal Video, bleibt Video bis zum Annehmen.
+    var startedAsVideo by remember { mutableStateOf(callState.isCameraOn) }
+    LaunchedEffect(callState.isCameraOn) { if (callState.isCameraOn) startedAsVideo = true }
+    val incomingVideo = startedAsVideo || callState.isCameraOn
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
         callState.callerName
     } else {
         null
     }
+    var showQuickReplies by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (audioOnly) {
-            CallAudioBackdrop(
-                avatarAsset = callState.avatarAssetId,
-                showPictureInPreview = previewShowsAvatarPicture,
+    val cameraPermissionCheck = rememberCameraPermissionFlow(
+        onPermissionGranted = {
+            setCameraThen(true, acceptCall)
+        },
+        // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
+        onPermissionDenied = {
+            setCameraThen(false, acceptCall)
+        },
+        onPermissionPermanentlyDenied = {
+            onCameraPermissionPermanentlyDenied()
+        },
+    )
+
+    val decline = NovaHaloButton(
+        icon = R.drawable.ic_call_reject,
+        label = stringResource(R.string.calling_halo_decline),
+        contentDescription = stringResource(R.string.calling_halo_decline),
+        style = NovaHaloButtonStyle.Danger,
+        onClick = declineCall,
+    )
+    val buttons = if (incomingVideo) {
+        listOf(
+            decline,
+            NovaHaloButton(
+                icon = R.drawable.ic_call_accept,
+                label = stringResource(R.string.calling_halo_audio_only),
+                contentDescription = stringResource(R.string.calling_halo_audio_only),
+                style = NovaHaloButtonStyle.Neutral,
+                onClick = {
+                    setCameraThen(false, acceptCall)
+                },
+            ),
+            NovaHaloButton(
+                icon = com.wire.android.ui.common.R.drawable.ic_video_call,
+                label = stringResource(R.string.calling_halo_with_video),
+                contentDescription = stringResource(R.string.calling_halo_with_video),
+                style = NovaHaloButtonStyle.Accept,
+                onClick = cameraPermissionCheck::launch,
+            ),
+        )
+    } else {
+        listOf(
+            decline,
+            NovaHaloButton(
+                icon = R.drawable.ic_conversation,
+                label = stringResource(R.string.calling_halo_message),
+                contentDescription = stringResource(R.string.calling_halo_decline_with_message),
+                style = NovaHaloButtonStyle.Neutral,
+                onClick = { showQuickReplies = true },
+            ),
+            NovaHaloButton(
+                icon = R.drawable.ic_call_accept,
+                label = stringResource(R.string.calling_halo_accept),
+                contentDescription = stringResource(R.string.calling_halo_accept),
+                style = NovaHaloButtonStyle.Accept,
+                onClick = acceptCall,
+            ),
+        )
+    }
+
+    NovaHaloStage(
+        name = callDisplayName(callState.conversationName),
+        status = when {
+            groupCallerName != null -> ringingSubtitle(groupCallerName, callState.conversationTypeForCall)
+            incomingVideo -> stringResource(R.string.calling_halo_incoming_video_call)
+            else -> stringResource(R.string.calling_halo_incoming_call)
+        },
+        avatarAsset = callState.avatarAssetId,
+        accentId = callState.accentId,
+        phase = NovaHaloPhase.Ringing,
+        buttons = buttons,
+        showPictureInPreview = previewShowsAvatarPicture,
+        topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+        nameTrailing = {
+            ConversationVerificationIcons(
+                callState.protocolInfo,
+                callState.mlsVerificationStatus,
+                callState.proteusVerificationStatus,
             )
-        }
-        WireBottomSheetScaffold(
-            sheetDragHandle = null,
-            sheetSwipeEnabled = false,
-            scaffoldState = scaffoldState,
-            sheetPeekHeight = dimensions().defaultIncomingCallSheetPeekHeight,
-            sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
-            sheetShadowElevation = if (audioOnly) 0.dp else BottomSheetDefaults.Elevation,
-            containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
-            sheetContent = {
-                CallOptionsControls(
-                    isMuted = callState.isMuted ?: true,
-                    isCameraOn = callState.isCameraOn,
-                    isSpeakerOn = callState.isSpeakerOn,
-                    toggleSpeaker = {},
-                    toggleMute = toggleMute,
-                    toggleVideo = toggleVideo,
-                    shouldShowSpeakerButton = false,
-                    onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = dimensions().spacing40x,
-                            top = dimensions().spacing32x,
-                            end = dimensions().spacing40x
-                        )
-                ) {
-                    HangUpButton(
-                        size = dimensions().bigCallingControlsSize,
-                        iconSize = dimensions().bigCallingHangUpButtonIconSize,
-                        onHangUpButtonClicked = { declineCall() },
-                        label = stringResource(id = R.string.calling_button_label_decline),
-                        modifier = Modifier
-                            .align(alignment = Alignment.CenterStart)
-                            .padding(bottom = dimensions().spacing40x)
-                    )
-                    AcceptButton(
-                        size = dimensions().bigCallingControlsSize,
-                        iconSize = dimensions().bigCallingAcceptButtonIconSize,
-                        buttonClicked = acceptCall,
-                        label = stringResource(id = R.string.calling_button_label_accept),
-                        modifier = Modifier
-                            .align(alignment = Alignment.CenterEnd)
-                            .padding(bottom = dimensions().spacing40x)
-                    )
-                }
-            },
-        ) { padding ->
-            Box(modifier = if (audioOnly) Modifier.padding(padding) else Modifier) {
-                if (audioOnly) {
-                    CallAudioIdentity(
-                        name = callDisplayName(callState.conversationName),
-                        subtitle = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
-                        avatarAsset = callState.avatarAssetId,
-                        accentId = callState.accentId,
-                        pulsing = true,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        showPictureInPreview = previewShowsAvatarPicture,
-                        onMinimise = onMinimiseScreen,
-                        nameTrailing = {
-                            ConversationVerificationIcons(
-                                callState.protocolInfo,
-                                callState.mlsVerificationStatus,
-                                callState.proteusVerificationStatus,
-                            )
-                        },
-                        belowName = {
-                            if (callState.membership.hasLabel()) {
-                                VerticalSpace.x16()
-                                MembershipQualifierLabel(callState.membership)
-                            }
-                            SecurityClassificationBannerForConversation(
-                                conversationId = callState.conversationId,
-                                modifier = Modifier.padding(top = dimensions().spacing8x)
-                            )
-                        },
-                    )
-                } else {
-                    CallVideoPreview(
-                        isCameraOn = callState.isCameraOn,
-                        onVideoPreviewCreated = onVideoPreviewCreated,
-                        onSelfClearVideoPreview = onSelfClearVideoPreview
-                    )
-                    CallerDetails(
-                        conversationId = callState.conversationId,
-                        conversationName = callState.conversationName,
-                        isCameraOn = callState.isCameraOn,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        avatarAssetId = callState.avatarAssetId,
-                        conversationTypeForCall = callState.conversationTypeForCall,
-                        membership = callState.membership,
-                        groupCallerName = groupCallerName,
-                        protocolInfo = callState.protocolInfo,
-                        mlsVerificationStatus = callState.mlsVerificationStatus,
-                        proteusVerificationStatus = callState.proteusVerificationStatus,
-                        onMinimiseScreen = onMinimiseScreen,
-                        accentId = callState.accentId
-                    )
-                }
+        },
+        belowTitle = {
+            if (callState.membership.hasLabel()) {
+                VerticalSpace.x8()
+                MembershipQualifierLabel(callState.membership)
             }
-        }
+            SecurityClassificationBannerForConversation(
+                conversationId = callState.conversationId,
+                modifier = Modifier.padding(top = dimensions().spacing8x)
+            )
+        },
+    )
+
+    if (showQuickReplies) {
+        NovaHaloQuickReplySheet(
+            onDismiss = { showQuickReplies = false },
+            onSend = { text ->
+                showQuickReplies = false
+                declineWithMessage(text)
+            },
+        )
     }
 }
 
@@ -484,12 +523,10 @@ fun PreviewIncomingOneOnOneCallScreen() = WireTheme {
             conversationName = ConversationName.Known("Jon Doe"),
             conversationTypeForCall = ConversationTypeForCall.OneOnOne
         ),
-        toggleMute = { },
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
+        declineWithMessage = { },
         acceptCall = { },
-        onVideoPreviewCreated = { },
-        onSelfClearVideoPreview = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { }
     )
@@ -505,12 +542,10 @@ fun PreviewIncomingCallWithPicture() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        toggleMute = { },
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
+        declineWithMessage = { },
         acceptCall = { },
-        onVideoPreviewCreated = { },
-        onSelfClearVideoPreview = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { },
         previewShowsAvatarPicture = true,
@@ -527,12 +562,10 @@ fun PreviewIncomingCallTablet() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        toggleMute = { },
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
+        declineWithMessage = { },
         acceptCall = { },
-        onVideoPreviewCreated = { },
-        onSelfClearVideoPreview = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { },
         previewShowsAvatarPicture = true,
@@ -549,13 +582,54 @@ fun PreviewIncomingGroupCallScreen() = WireTheme {
             callerName = "Jon Doe",
             conversationTypeForCall = ConversationTypeForCall.Conference
         ),
-        toggleMute = { },
-        toggleVideo = { },
+        setCameraThen = { _, then -> then() },
         declineCall = { },
+        declineWithMessage = { },
         acceptCall = { },
-        onVideoPreviewCreated = { },
-        onSelfClearVideoPreview = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { }
     )
+}
+
+@Preview(name = "Nova D incoming video", widthDp = 412, heightDp = 915)
+@Composable
+fun PreviewNovaHaloIncomingVideo() = WireTheme {
+    IncomingCallContent(
+        callState = CallState(
+            conversationId = ConversationId("value", "domain"),
+            conversationName = ConversationName.Known("Sarah Miller"),
+            conversationTypeForCall = ConversationTypeForCall.OneOnOne,
+            isCameraOn = true,
+        ),
+        setCameraThen = { _, then -> then() },
+        declineCall = { },
+        declineWithMessage = { },
+        acceptCall = { },
+        onCameraPermissionPermanentlyDenied = { },
+        onMinimiseScreen = { },
+    )
+}
+
+@Preview(name = "Nova D call ended", widthDp = 412, heightDp = 915)
+@Composable
+fun PreviewNovaHaloCallEnded() = WireTheme {
+    NovaHaloEndedStage(
+        name = "Sarah Miller", avatarAsset = null, accentId = 1, missed = false, detail = "04:27",
+        onCallBack = { }, onMessage = { }, onClose = { },
+    )
+}
+
+@Preview(name = "Nova D missed call", widthDp = 412, heightDp = 915)
+@Composable
+fun PreviewNovaHaloMissedCall() = WireTheme {
+    NovaHaloEndedStage(
+        name = "Sarah Miller", avatarAsset = null, accentId = 1, missed = true, detail = "9:38",
+        onCallBack = { }, onMessage = { }, onClose = { },
+    )
+}
+
+@Preview(name = "Nova D quick replies", widthDp = 412, heightDp = 915)
+@Composable
+fun PreviewNovaHaloQuickReplies() = WireTheme {
+    NovaHaloQuickReplySheet(onDismiss = { }, onSend = { })
 }

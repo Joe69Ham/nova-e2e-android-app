@@ -20,6 +20,30 @@
 
 package com.wire.android.ui.calling.ongoing
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.wire.android.ui.calling.common.NovaHaloVideoHeader
+import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
+import com.wire.android.ui.calling.common.NOVA_HALO_ENDED_VISIBLE_MS
+import com.wire.android.ui.calling.common.NovaHaloEndedStage
+import com.wire.android.ui.calling.common.novaHaloFormatDuration
+import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import kotlinx.coroutines.delay
+import com.wire.android.ui.calling.common.NovaHalo
+import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
+import com.wire.android.ui.calling.common.NovaHaloBackdrop
+import com.wire.android.ui.calling.common.NovaHaloButton
+import com.wire.android.ui.calling.common.NovaHaloButtonStyle
+import com.wire.android.ui.calling.common.NovaHaloControlCard
+import com.wire.android.ui.calling.common.NovaHaloTitle
+import com.wire.android.ui.calling.common.novaHaloCameraButton
+import com.wire.android.ui.calling.common.novaHaloEndButton
+import com.wire.android.ui.calling.common.novaHaloMicButton
+import com.wire.android.ui.calling.common.novaHaloSpeakerButton
+import com.wire.android.ui.calling.common.rememberNovaHaloCallDuration
+import com.wire.android.ui.calling.common.rememberNovaHaloCameraToggle
+import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -77,6 +101,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
@@ -181,11 +206,29 @@ fun OngoingCallScreen(
         }
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
+    // Nova E2E Variante D: „Anruf beendet · Dauer“ bleibt 2,5 s stehen und schließt sich dann selbst (Joe, 01.12.).
+    // rememberUpdatedState: showEnded() wird aus früher gemerkten Lambdas (HandleActions/LaunchedEffect) gerufen;
+    // ohne das stand dort noch der Wert vor dem Verbinden → „Anruf beendet · 00:00“ (Gerätetest 02.12.).
+    val durationNow by rememberUpdatedState(rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime))
+    var endedDetail by remember { mutableStateOf<String?>(null) }
+    fun showEnded() {
+        if (endedDetail != null) return
+        endedDetail = durationNow ?: novaHaloFormatDuration(0)
+        // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)
+        if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
+        sharedCallingViewModel.clearVideoPreview()
+    }
+    LaunchedEffect(endedDetail) {
+        if (endedDetail != null) {
+            delay(NOVA_HALO_ENDED_VISIBLE_MS)
+            activity.finishAndRemoveTask()
+        }
+    }
 
     LaunchedEffect(ongoingCallViewModel.state.flowState) {
         when (ongoingCallViewModel.state.flowState) {
             OngoingCallState.FlowState.CallClosed -> {
-                activity.finishAndRemoveTask()
+                showEnded()
             }
 
             OngoingCallState.FlowState.Default -> {
@@ -204,7 +247,7 @@ fun OngoingCallScreen(
 
     HandleActions(sharedCallingViewModel.actions) { action ->
         when (action) {
-            is SharedCallingViewActions.HungUpCall -> activity.finishAndRemoveTask()
+            is SharedCallingViewActions.HungUpCall -> showEnded()
         }
     }
     val onCollapse = remember {
@@ -234,6 +277,28 @@ fun OngoingCallScreen(
             ongoingCallViewModel.state.selectedParticipant != null -> ongoingCallViewModel.onSelectedParticipant(null)
             else -> activity.moveTaskToBack(true)
         }
+    }
+
+    endedDetail?.let { detail ->
+        val callState = sharedCallingViewModel.callState
+        val openChat = {
+            novaHaloOpenConversationThenFinish(
+                activity,
+                callState.conversationId.toString(),
+                ongoingCallViewModel.currentUserId.toString()
+            )
+        }
+        NovaHaloEndedStage(
+            name = callDisplayName(callState.conversationName),
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            missed = false,
+            detail = detail,
+            onCallBack = openChat,
+            onMessage = openChat,
+            onClose = { activity.finishAndRemoveTask() },
+        )
+        return
     }
 
     OngoingCallContent(
@@ -385,17 +450,26 @@ private fun OngoingCallContent(
     val emojiPickerState = rememberWireModalSheetState<Unit>(skipPartiallyExpanded = false)
     val isConnecting = participants.isEmpty()
     val audioOnly = !callState.isCameraOn && participants.none { it.isCameraOn || it.isSharingScreen }
+    // Nova E2E Variante D: Gruppe zeigt immer Kacheln + Kopf „Name · Zeit · N Teilnehmer“; 1:1-Audio zeigt den Halo.
+    val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
+    val showHalo = audioOnly && !isGroupCall
+    val showTiles = !showHalo
+    // Nova E2E Variante D, 1:1-Video: Gegenüber im Vollbild, eigenes Bild klein oben rechts, Name/Zeit/E2E oben links.
+    // Die Knopf-Karte bleibt immer sichtbar (kein automatisches Ausblenden wie bei iOS, Mitte-Befund 01.12.).
+    val selfParticipant = participants.firstOrNull { it.isSelfUser }
+    val otherParticipant = participants.firstOrNull { !it.isSelfUser }
+    val showOneOnOneVideo = showTiles && !isGroupCall && participants.size == 2 &&
+        selfParticipant != null && otherParticipant != null
+    val duration = rememberNovaHaloCallDuration(callState.establishedTime)
     Box(modifier = Modifier.fillMaxSize()) {
-        if (audioOnly) {
-            CallAudioBackdrop(avatarAsset = callState.avatarAssetId)
-        }
+        NovaHaloBackdrop()
     WireBottomSheetScaffold(
         topBar = {
             OngoingCallTopBar(
-                conversationName = when (callState.conversationName) {
-                    is ConversationName.Known -> callState.conversationName.name
-                    is ConversationName.Unknown -> stringResource(id = callState.conversationName.resourceId)
-                    else -> ""
+                conversationName = if (showHalo || isGroupCall || showOneOnOneVideo) {
+                    "" // Name steht groß im Halo, im Gruppenkopf bzw. im Video-Kopf oben links
+                } else {
+                    callDisplayName(callState.conversationName)
                 },
                 isCbrEnabled = callState.isCbrEnabled,
                 onCollapse = onCollapse,
@@ -428,8 +502,8 @@ private fun OngoingCallContent(
         },
         sheetPeekHeight = with(LocalDensity.current) { sheetPeekHeight.toDp() },
         scaffoldState = scaffoldState,
-        sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
-        containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
+        sheetContainerColor = Color.Transparent,
+        containerColor = Color.Transparent,
         sheetShadowElevation = dimensions().spacing0x,
         sheetMaxWidth = LocalConfiguration.current.screenWidthDp.dp,
         sheetScrim = SheetScrimState.Visible {
@@ -446,6 +520,9 @@ private fun OngoingCallContent(
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
+                isGroupCall = isGroupCall,
+                isVideoLayout = !audioOnly,
+                flipCamera = flipCamera,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
                 onHangUpCall = hangUpCall,
@@ -496,17 +573,17 @@ private fun OngoingCallContent(
                 .padding(internalPadding)
                 .fillMaxSize()
         ) {
-            if (audioOnly) {
-                CallAudioIdentity(
+            if (showHalo) {
+                NovaHaloActiveIdentity(
                     name = callDisplayName(callState.conversationName),
-                    subtitle = if (isConnecting) {
+                    status = if (isConnecting || duration == null) {
                         stringResource(id = R.string.calling_screen_connecting_until_call_established)
                     } else {
-                        null
+                        duration
                     },
+                    liveDot = !isConnecting && duration != null,
                     avatarAsset = callState.avatarAssetId,
                     accentId = callState.accentId,
-                    pulsing = false,
                 )
                 InCallToastPanel(
                     items = toasts,
@@ -516,8 +593,25 @@ private fun OngoingCallContent(
                         .padding(dimensions().spacing4x)
                 )
             }
-            if (!audioOnly) BoxWithConstraints(
-                modifier = Modifier.fillMaxSize()
+            if (showTiles) Column(modifier = Modifier.fillMaxSize()) {
+                if (isGroupCall) {
+                    NovaHaloTitle(
+                        name = callDisplayName(callState.conversationName),
+                        status = listOfNotNull(
+                            duration,
+                            stringResource(R.string.calling_halo_participants, participants.size)
+                        ).joinToString(" · "),
+                        statusColor = NovaHalo.TextSecondary,
+                        liveDot = duration != null,
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = dimensions().spacing4x, bottom = dimensions().spacing12x)
+                    )
+                }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
                 LaunchedEffect(this.maxHeight.value) {
                     inCallReactionsState.updateHeight(this@BoxWithConstraints.maxHeight.value)
@@ -566,7 +660,22 @@ private fun OngoingCallContent(
                             }
                         }
 
-                        uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
+                        if (showOneOnOneVideo && uiCallParticipantToShowOnFullScreen == null) {
+                            NovaHaloOneOnOneVideo(
+                                callState = callState,
+                                other = otherParticipant!!,
+                                self = selfParticipant!!,
+                                height = this@BoxWithConstraints.maxHeight,
+                                name = callDisplayName(callState.conversationName),
+                                status = duration,
+                                requestVideoStreams = requestVideoStreams,
+                                setVideoPreview = setVideoPreview,
+                                clearVideoPreview = clearVideoPreview,
+                                flipCamera = flipCamera,
+                                othersVideosDisabled = othersVideosDisabled,
+                                onDoubleTap = onSelectedParticipant,
+                            )
+                        } else uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
                             FullScreenTile(
                                 callState = callState,
                                 selectedParticipant = uiCallParticipantToShowOnFullScreen,
@@ -607,6 +716,7 @@ private fun OngoingCallContent(
                         )
                     }
                 }
+            }
             }
             AnimatedVisibility(
                 visible = showInCallReactionsPanel && inCallReactionsEnabled,
@@ -701,6 +811,66 @@ private fun OngoingCallTopBar(
     }
 }
 
+/** Nova E2E Variante D: laufender 1:1-Videoanruf. */
+@Composable
+private fun NovaHaloOneOnOneVideo(
+    callState: CallState,
+    other: UICallParticipant,
+    self: UICallParticipant,
+    height: Dp,
+    name: String,
+    status: String?,
+    requestVideoStreams: (participants: List<UICallParticipant>) -> Unit,
+    setVideoPreview: (View) -> Unit,
+    clearVideoPreview: () -> Unit,
+    flipCamera: () -> Unit,
+    othersVideosDisabled: Boolean,
+    onDoubleTap: (SelectedParticipant?) -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        FullScreenTile(
+            callState = callState,
+            selectedParticipant = other,
+            height = height,
+            onDoubleTap = { onDoubleTap(SelectedParticipant(other.id, other.clientId, other.isSelfUser)) },
+            requestVideoStreams = requestVideoStreams,
+            setVideoPreview = setVideoPreview,
+            clearVideoPreview = clearVideoPreview,
+            isOnFrontCamera = callState.isOnFrontCamera,
+            flipCamera = flipCamera,
+            othersVideosDisabled = othersVideosDisabled,
+            contentPadding = 0.dp,
+        )
+        NovaHaloVideoHeader(
+            name = name,
+            status = status,
+            topPadding = 12.dp,
+            endPadding = NOVA_HALO_SELF_TILE_WIDTH + 28.dp,
+            statusColor = NovaHalo.Teal, // laufende Zeit türkis wie im Audioanruf
+            modifier = Modifier.align(Alignment.TopStart),
+        )
+        ParticipantTile(
+            participantTitleState = self,
+            isSelfUserMuted = callState.isMuted ?: true,
+            isSelfUserCameraOn = callState.isCameraOn,
+            onSelfUserVideoPreviewCreated = setVideoPreview,
+            onClearSelfUserVideoPreview = clearVideoPreview,
+            isOnFrontCamera = callState.isOnFrontCamera,
+            flipCamera = flipCamera,
+            othersVideosDisabled = othersVideosDisabled,
+            shouldFillSelfUserCameraPreview = true,
+            showFlipCameraButton = false, // „Wechseln“ sitzt in der Knopf-Karte
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 16.dp)
+                .size(width = NOVA_HALO_SELF_TILE_WIDTH, height = NOVA_HALO_SELF_TILE_WIDTH * 4 / 3)
+                .clip(RoundedCornerShape(16.dp)),
+        )
+    }
+}
+
+private val NOVA_HALO_SELF_TILE_WIDTH = 108.dp
+
 @Composable
 private fun CallingControls(
     conversationId: ConversationId,
@@ -710,49 +880,63 @@ private fun CallingControls(
     isShowingCallReactions: Boolean,
     isConnecting: Boolean,
     inCallReactionsEnabled: Boolean,
+    isGroupCall: Boolean,
+    isVideoLayout: Boolean,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
     onHangUpCall: () -> Unit,
     onToggleVideo: () -> Unit,
+    flipCamera: () -> Unit,
     onCallReactionsClick: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier = modifier) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = dimensions().spacing4x, bottom = dimensions().spacing8x)
-        ) {
-            MicrophoneButton(
-                isMuted = isMuted,
-                onMicrophoneButtonClicked = toggleMute
-            )
-            CameraButton(
-                isCameraOn = isCameraOn,
-                onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
-                onCameraButtonClicked = onToggleVideo
-            )
-
-            SpeakerButton(
-                isSpeakerOn = isSpeakerOn,
-                onSpeakerButtonClicked = toggleSpeaker
-            )
-
-            if (inCallReactionsEnabled) {
-                InCallReactionsButton(
-                    isSelected = isShowingCallReactions,
-                    isEnabled = !isConnecting,
-                    onInCallReactionsClick = onCallReactionsClick
-                )
-            }
-
-            HangUpOngoingButton(
-                onHangUpButtonClicked = onHangUpCall
-            )
-        }
+    // Nova E2E Variante D: Glas-Karte mit runden Knöpfen in einer Linie.
+    // 1:1 Audio: Stumm · Lautspr. · Kamera · Auflegen; Video: Stumm · Kamera · Wechseln · Lautspr. · Auflegen;
+    // Gruppe: Mikrofon · Lautspr. · Kamera · Verlassen.
+    val cameraToggle = rememberNovaHaloCameraToggle(isCameraOn, onToggleVideo, onCameraPermissionPermanentlyDenied)
+    val mic = novaHaloMicButton(isMuted = isMuted, onClick = toggleMute, muteLabel = !isGroupCall)
+    val speaker = novaHaloSpeakerButton(isSpeakerOn = isSpeakerOn, onClick = toggleSpeaker)
+    val camera = novaHaloCameraButton(isCameraOn = isCameraOn, onClick = cameraToggle)
+    val end = novaHaloEndButton(onClick = onHangUpCall, leave = isGroupCall)
+    val reactions = if (inCallReactionsEnabled) {
+        NovaHaloButton(
+            icon = R.drawable.ic_incall_reactions,
+            label = "😊",
+            contentDescription = stringResource(
+                if (isShowingCallReactions) {
+                    R.string.content_description_calling_in_call_reactions_hide
+                } else {
+                    R.string.content_description_calling_in_call_reactions_show
+                }
+            ),
+            style = if (isShowingCallReactions) NovaHaloButtonStyle.Active else NovaHaloButtonStyle.Neutral,
+            onClick = onCallReactionsClick,
+            enabled = !isConnecting,
+        )
+    } else {
+        null
+    }
+    val buttons = when {
+        isGroupCall -> listOfNotNull(mic, speaker, camera, reactions, end)
+        isVideoLayout && isCameraOn -> listOfNotNull(
+            mic,
+            camera,
+            NovaHaloButton(
+                icon = R.drawable.ic_flip_camera,
+                label = stringResource(R.string.calling_halo_flip),
+                contentDescription = stringResource(R.string.calling_halo_flip),
+                style = NovaHaloButtonStyle.Neutral,
+                onClick = flipCamera,
+            ),
+            speaker,
+            reactions,
+            end,
+        )
+        else -> listOfNotNull(mic, speaker, camera, reactions, end)
+    }
+    Column(modifier = modifier.padding(horizontal = dimensions().spacing16x)) {
+        NovaHaloControlCard(buttons = buttons)
         SecurityClassificationBannerForConversation(conversationId)
     }
 }
@@ -764,11 +948,14 @@ fun PreviewOngoingCallContent(
     inCallReactionsPanelVisible: Boolean = false,
     toasts: Set<InCallToast> = emptySet(),
     sheetValue: SheetValue = SheetValue.PartiallyExpanded,
+    conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+    conversationName: String = "Conversation Name",
 ) {
     OngoingCallContent(
         callState = CallState(
             conversationId = ConversationId("conversationId", "domain"),
-            conversationName = ConversationName.Known("Conversation Name"),
+            conversationName = ConversationName.Known(conversationName),
+            conversationTypeForCall = conversationTypeForCall,
             isMuted = false,
             isCameraOn = false,
             isOnFrontCamera = false,
@@ -912,3 +1099,13 @@ fun buildPreviewParticipantsList(count: Int = 10) = buildList {
 }.toPersistentList()
 
 private const val IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS = 200
+
+@Preview(name = "Nova D group call", widthDp = 412, heightDp = 915)
+@Composable
+fun PreviewNovaHaloGroupCall() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(4),
+        conversationTypeForCall = ConversationTypeForCall.Conference,
+        conversationName = "Running Club",
+    )
+}

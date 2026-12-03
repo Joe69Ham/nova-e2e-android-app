@@ -110,7 +110,8 @@ object CallScreenStyle {
 
 @Composable
 fun isCallWideLayout(): Boolean =
-    LocalConfiguration.current.screenWidthDp >= CALL_WIDE_LAYOUT_MIN_WIDTH_DP
+    // Nova E2E: nur echte Tablets (kürzeste Seite), nicht Telefone im Querformat (Grok 01.12.)
+    LocalConfiguration.current.smallestScreenWidthDp >= CALL_WIDE_LAYOUT_MIN_WIDTH_DP
 
 @Composable
 fun callDisplayName(conversationName: ConversationName?): String = when (conversationName) {
@@ -374,7 +375,7 @@ private fun PulseRings(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun rememberSystemAnimationsEnabled(): Boolean {
+internal fun rememberSystemAnimationsEnabled(): Boolean {
     if (LocalInspectionMode.current) return true
     val resolver = LocalContext.current.contentResolver
     val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -382,7 +383,7 @@ private fun rememberSystemAnimationsEnabled(): Boolean {
 }
 
 @Composable
-private fun rememberCallAvatarPainter(
+internal fun rememberCallAvatarPainter(
     avatarAsset: ImageAsset.UserAvatarAsset?,
     showPictureInPreview: Boolean,
 ): Painter? {

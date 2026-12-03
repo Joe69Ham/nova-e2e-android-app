@@ -43,6 +43,7 @@ import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -79,6 +80,12 @@ class IncomingCallViewModelTest {
         lateinit var muteCall: MuteCallUseCase
 
         @MockK
+        lateinit var sendTextMessage: com.wire.kalium.logic.feature.message.SendTextMessageUseCase
+
+        @MockK
+        lateinit var observeRecentlyEndedCallMetadata: com.wire.kalium.logic.feature.call.usecase.ObserveRecentlyEndedCallMetadataUseCase
+
+        @MockK
         lateinit var callNotificationManager: CallNotificationManager
 
         @MockK
@@ -93,6 +100,11 @@ class IncomingCallViewModelTest {
             coEvery { incomingCalls.invoke() } returns flowOf(listOf(provideCall()))
             coEvery { observeEstablishedCalls.invoke() } returns flowOf(emptyList())
             coEvery { muteCall(any(), any()) } returns Unit
+            coEvery { observeRecentlyEndedCallMetadata() } returns emptyFlow()
+        }
+
+        fun withRecentlyEnded(flow: Flow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>) = apply {
+            coEvery { observeRecentlyEndedCallMetadata() } returns flow
         }
 
         fun withEstablishedCalls(flow: Flow<List<Call>>) = apply {
@@ -114,6 +126,8 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
+            sendTextMessage = sendTextMessage,
+            observeRecentlyEndedCallMetadata = observeRecentlyEndedCallMetadata,
         )
     }
 
@@ -133,6 +147,34 @@ class IncomingCallViewModelTest {
             }
             assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
             assertEquals(IncomingCallViewActions.RejectedCall(dummyConversationId), awaitItem())
+        }
+    }
+
+    @Test
+    fun `given an incoming call, when the user declines with a message, then reject, send the text and open the chat`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .arrange()
+        coEvery { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) } returns io.mockk.mockk(relaxed = true)
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("Rufe gleich zurück.")
+
+            assertEquals(IncomingCallViewActions.RejectedWithMessage(dummyConversationId), awaitItem())
+            coVerify { arrangement.rejectCall(conversationId = dummyConversationId) }
+            coVerify { arrangement.sendTextMessage(dummyConversationId, "Rufe gleich zurück.", any(), any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun `given a blank quick reply, when declining with it, then it is a plain decline`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .arrange()
+
+        viewModel.actions.test {
+            viewModel.declineWithMessage("   ")
+
+            assertEquals(IncomingCallViewActions.RejectedCall(dummyConversationId), awaitItem())
+            coVerify(inverse = true) { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) }
         }
     }
 
@@ -310,6 +352,54 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
     }
 
+    @Test
+    fun `given the caller cancels before answering, when the call disappears, then it is shown as missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall()))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        advanceUntilIdle()
+
+        calls.value = emptyList()
+        ended.emit(provideEndedMetadata(reason = 4))
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertTrue { viewModel.incomingCallState.missedCheckDone }
+        assertTrue { viewModel.incomingCallState.missedCall }
+    }
+
+    @Test
+    fun `given the call was answered on another device, when it disappears, then it is not shown as missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall()))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        advanceUntilIdle()
+
+        calls.value = emptyList()
+        ended.emit(provideEndedMetadata(reason = 5))
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.missedCheckDone }
+        assertTrue { !viewModel.incomingCallState.missedCall }
+    }
+
+    @Test
+    fun `given a quick reply is being sent, when accept is tapped, then the call is not answered`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+
+        viewModel.declineWithMessage("Kann gerade nicht.")
+        viewModel.acceptCall()
+        viewModel.bringBackNotificationIfNeeded()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        verify(exactly = 0) { arrangement.callNotificationManager.bringBackIncomingCallNotification(any(), any()) }
+    }
+
     companion object {
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
 
@@ -326,6 +416,28 @@ class IncomingCallViewModelTest {
             callerName = "otherUsername",
             callerTeamName = "team_1",
             isCbrEnabled = false
+        )
+
+        private fun provideEndedMetadata(reason: Int) = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata(
+            callEndReason = reason,
+            callDetails = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata.CallDetails(
+                isCallScreenShare = false,
+                screenShareDurationInSeconds = 0L,
+                callScreenShareUniques = 0,
+                isOutgoingCall = false,
+                callDurationInSeconds = 0L,
+                callParticipantsCount = 0,
+                conversationServices = 0,
+                callAVSwitchToggle = false,
+                callVideoEnabled = false,
+            ),
+            conversationDetails = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata.ConversationDetails(
+                conversationType = Conversation.Type.OneOnOne,
+                conversationSize = 2,
+                conversationGuests = 0,
+                conversationGuestsPro = 0,
+            ),
+            isTeamMember = false,
         )
     }
 }

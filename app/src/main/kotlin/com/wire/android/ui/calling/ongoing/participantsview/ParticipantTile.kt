@@ -112,6 +112,7 @@ fun ParticipantTile(
     isZoomingEnabled: Boolean = false,
     recentReaction: String? = null,
     inCallReactionsEnabled: Boolean = BuildConfig.CALL_REACTIONS_ENABLED,
+    showFlipCameraButton: Boolean = true,
 ) {
     Surface(
         modifier = modifier
@@ -195,7 +196,7 @@ fun ParticipantTile(
             )
 
             // Layer 5: Flip camera button (top-right)
-            if (participantTitleState.isSelfUser && isSelfUserCameraOn) {
+            if (showFlipCameraButton && participantTitleState.isSelfUser && isSelfUserCameraOn) {
                 FlipCameraButton(
                     modifier = Modifier.align(Alignment.TopEnd),
                     isOnFrontCamera = isOnFrontCamera,
@@ -244,12 +245,13 @@ private val activeSpeakerBorderModifier
         .border(
             width = dimensions().spacing3x,
             shape = RoundedCornerShape(dimensions().corner8x),
-            color = colorsScheme().primary
+            // Nova E2E Variante D: Sprecher mit Türkis-Rahmen
+            color = com.wire.android.ui.calling.common.NovaHalo.Teal
         )
         .border(
             width = dimensions().spacing6x,
             shape = RoundedCornerShape(dimensions().corner9x),
-            color = colorsScheme().background
+            color = Color.Transparent // Nova D: Kacheln liegen auf dem dunklen Halo-Hintergrund
         )
 
 @Composable
@@ -431,10 +433,10 @@ private fun UsernameTile(
     modifier: Modifier = Modifier,
 ) {
     val color =
-        if (isSpeaking) colorsScheme().primary else darkColorsScheme().inverseOnSurface
+        if (isSpeaking) com.wire.android.ui.calling.common.NovaHalo.Teal else darkColorsScheme().inverseOnSurface // Nova D
     val nameLabelColor =
         when {
-            isSpeaking -> colorsScheme().onPrimary
+            isSpeaking -> Color(0xFF0B1A24) // dunkle Schrift auf Türkis (Nova D)
             hasEstablishedAudio -> darkColorsScheme().onSurface
             else -> darkColorsScheme().secondaryText
         }
@@ -485,7 +487,7 @@ private fun MicrophoneTile(
                     .padding(dimensions().spacing3x)
                     .size(dimensions().spacing16x),
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_participant_muted),
-                tint = darkColorsScheme().error,
+                tint = com.wire.android.ui.calling.common.NovaHalo.Red, // Nova D: stumm = rotes Symbol
                 contentDescription = stringResource(R.string.content_description_calling_participant_muted)
             )
         }

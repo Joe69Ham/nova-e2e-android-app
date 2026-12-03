@@ -1941,4 +1941,31 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_image_viewer_close">Schließen</string>
     <!-- Nova E2E: eigener Anruf in der Chatliste -->
     <string name="last_message_self_user_call">haben angerufen.</string>
+    <!-- Nova E2E: Anrufbildschirm Variante D (gleiche Texte wie iOS) -->
+    <string name="calling_halo_decline">Ablehnen</string>
+    <string name="calling_halo_message">Nachricht</string>
+    <string name="calling_halo_accept">Annehmen</string>
+    <string name="calling_halo_audio_only">Nur Audio</string>
+    <string name="calling_halo_with_video">Mit Video</string>
+    <string name="calling_halo_microphone">Mikrofon</string>
+    <string name="calling_halo_mute">Stumm</string>
+    <string name="calling_halo_speaker">Lautspr.</string>
+    <string name="calling_halo_camera">Kamera</string>
+    <string name="calling_halo_flip">Wechseln</string>
+    <string name="calling_halo_end">Auflegen</string>
+    <string name="calling_halo_leave">Verlassen</string>
+    <string name="calling_halo_call_back">Zurückrufen</string>
+    <string name="calling_halo_close">Schließen</string>
+    <string name="calling_halo_incoming_call">Eingehender Anruf</string>
+    <string name="calling_halo_incoming_video_call">Eingehender Videoanruf</string>
+    <string name="calling_halo_ringing">Klingelt …</string>
+    <string name="calling_halo_call_ended">Anruf beendet · %1$s</string>
+    <string name="calling_halo_missed_call">Verpasster Anruf · %1$s</string>
+    <string name="calling_halo_participants">%1$d Teilnehmer</string>
+    <string name="calling_halo_end_to_end_encrypted">Ende-zu-Ende-verschlüsselt</string>
+    <string name="calling_halo_decline_with_message">Mit Nachricht ablehnen</string>
+    <string name="calling_halo_reply_cant_talk">Kann gerade nicht.</string>
+    <string name="calling_halo_reply_call_back">Rufe gleich zurück.</string>
+    <string name="calling_halo_reply_text_me">Schreib mir bitte.</string>
+    <string name="calling_halo_reply_custom">Eigene Nachricht …</string>
 </resources>

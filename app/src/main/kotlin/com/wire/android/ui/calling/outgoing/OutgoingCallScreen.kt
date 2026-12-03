@@ -18,6 +18,18 @@
 
 package com.wire.android.ui.calling.outgoing
 
+import com.wire.android.ui.calling.common.NovaHaloBackdrop
+import com.wire.android.ui.calling.common.NovaHaloControlCard
+import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
+import com.wire.android.ui.calling.common.NovaHaloPhase
+import com.wire.android.ui.calling.common.NovaHaloStage
+import com.wire.android.ui.calling.common.NovaHaloVideoHeader
+import com.wire.android.ui.calling.common.novaHaloCameraButton
+import com.wire.android.ui.calling.common.novaHaloEndButton
+import com.wire.android.ui.calling.common.novaHaloMicButton
+import com.wire.android.ui.calling.common.novaHaloSpeakerButton
+import com.wire.android.ui.calling.common.rememberNovaHaloCameraToggle
+import androidx.compose.ui.res.stringResource
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -125,7 +137,6 @@ fun OutgoingCallScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OutgoingCallContent(
     callState: CallState,
@@ -141,100 +152,65 @@ private fun OutgoingCallContent(
     BackHandler {
         // DO NOTHING
     }
+    // Nova E2E Variante D (Joe, 01.12.): Mikrofon · Lautsprecher · Kamera · Auflegen in der Glas-Karte.
+    val cameraToggle = rememberNovaHaloCameraToggle(callState.isCameraOn, toggleVideo, onCameraPermissionPermanentlyDenied)
+    val buttons = listOf(
+        novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
+        novaHaloSpeakerButton(isSpeakerOn = callState.isSpeakerOn, onClick = toggleSpeaker),
+        novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraToggle),
+        novaHaloEndButton(onClick = onHangUpCall),
+    )
+    val name = callDisplayName(callState.conversationName)
+    val status = stringResource(R.string.calling_halo_ringing)
 
-    val scaffoldState = rememberBottomSheetScaffoldState()
-    val audioOnly = !callState.isCameraOn
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (audioOnly) {
-            CallAudioBackdrop(avatarAsset = callState.avatarAssetId)
-        }
-        WireBottomSheetScaffold(
-            sheetDragHandle = null,
-            scaffoldState = scaffoldState,
-            sheetSwipeEnabled = false,
-            sheetPeekHeight = dimensions().defaultOutgoingCallSheetPeekHeight,
-            sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
-            sheetShadowElevation = if (audioOnly) 0.dp else BottomSheetDefaults.Elevation,
-            containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
-            sheetContent = {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    CallOptionsControls(
-                        isMuted = callState.isMuted ?: true,
-                        isCameraOn = callState.isCameraOn,
-                        isSpeakerOn = callState.isSpeakerOn,
-                        toggleSpeaker = toggleSpeaker,
-                        toggleMute = toggleMute,
-                        toggleVideo = toggleVideo,
-                        onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied
-                    )
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(45.dp)
-                    )
-                    HangUpButton(
-                        size = dimensions().bigCallingControlsSize,
-                        iconSize = dimensions().bigCallingHangUpButtonIconSize,
-                        onHangUpButtonClicked = onHangUpCall
-                    )
+    if (!callState.isCameraOn) {
+        NovaHaloStage(
+            name = name,
+            status = status,
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            phase = NovaHaloPhase.Ringing,
+            buttons = buttons,
+            topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+            nameTrailing = {
+                ConversationVerificationIcons(
+                    callState.protocolInfo,
+                    callState.mlsVerificationStatus,
+                    callState.proteusVerificationStatus,
+                )
+            },
+            belowTitle = {
+                if (callState.membership.hasLabel()) {
+                    VerticalSpace.x8()
+                    MembershipQualifierLabel(callState.membership)
                 }
-            }
-        ) { padding ->
-            Box(modifier = if (audioOnly) Modifier.padding(padding) else Modifier) {
-                if (audioOnly) {
-                    CallAudioIdentity(
-                        name = callDisplayName(callState.conversationName),
-                        subtitle = ringingSubtitle(null, callState.conversationTypeForCall),
-                        avatarAsset = callState.avatarAssetId,
-                        accentId = callState.accentId,
-                        pulsing = true,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        onMinimise = onMinimiseScreen,
-                        nameTrailing = {
-                            ConversationVerificationIcons(
-                                callState.protocolInfo,
-                                callState.mlsVerificationStatus,
-                                callState.proteusVerificationStatus,
-                            )
-                        },
-                        belowName = {
-                            if (callState.membership.hasLabel()) {
-                                VerticalSpace.x16()
-                                MembershipQualifierLabel(callState.membership)
-                            }
-                            SecurityClassificationBannerForConversation(
-                                conversationId = callState.conversationId,
-                                modifier = Modifier.padding(top = dimensions().spacing8x)
-                            )
-                        },
-                    )
-                } else {
-                    CallVideoPreview(
-                        isCameraOn = callState.isCameraOn,
-                        onVideoPreviewCreated = onVideoPreviewCreated,
-                        onSelfClearVideoPreview = onSelfClearVideoPreview
-                    )
-                    CallerDetails(
-                        callState.conversationId,
-                        conversationName = callState.conversationName,
-                        isCameraOn = callState.isCameraOn,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        avatarAssetId = callState.avatarAssetId,
-                        conversationTypeForCall = callState.conversationTypeForCall,
-                        membership = callState.membership,
-                        groupCallerName = null,
-                        protocolInfo = callState.protocolInfo,
-                        mlsVerificationStatus = callState.mlsVerificationStatus,
-                        proteusVerificationStatus = callState.proteusVerificationStatus,
-                        onMinimiseScreen = onMinimiseScreen,
-                        accentId = callState.accentId
-                    )
-                }
-            }
+                SecurityClassificationBannerForConversation(
+                    conversationId = callState.conversationId,
+                    modifier = Modifier.padding(top = dimensions().spacing8x)
+                )
+            },
+        )
+    } else {
+        // Ausgehender Videoanruf: eigenes Kamerabild (selbst gewählt) im Vollbild, Name oben, Karte unten.
+        Box(modifier = Modifier.fillMaxSize()) {
+            NovaHaloBackdrop()
+            CallVideoPreview(
+                isCameraOn = callState.isCameraOn,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview
+            )
+            NovaHaloVideoHeader(
+                name = name,
+                status = status,
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+            NovaHaloMinimiseButton(onMinimiseScreen)
+            NovaHaloControlCard(
+                buttons = buttons,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+            )
         }
     }
 }

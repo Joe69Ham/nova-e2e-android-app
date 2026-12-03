@@ -2097,4 +2097,31 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="nova_image_viewer_close">Close</string>
     <!-- Nova E2E: eigener Anruf in der Chatliste -->
     <string name="last_message_self_user_call">called.</string>
+    <!-- Nova E2E: Anrufbildschirm Variante D (gleiche Texte wie iOS) -->
+    <string name="calling_halo_decline">Decline</string>
+    <string name="calling_halo_message">Message</string>
+    <string name="calling_halo_accept">Accept</string>
+    <string name="calling_halo_audio_only">Audio only</string>
+    <string name="calling_halo_with_video">With video</string>
+    <string name="calling_halo_microphone">Microphone</string>
+    <string name="calling_halo_mute">Mute</string>
+    <string name="calling_halo_speaker">Speaker</string>
+    <string name="calling_halo_camera">Camera</string>
+    <string name="calling_halo_flip">Flip</string>
+    <string name="calling_halo_end">End</string>
+    <string name="calling_halo_leave">Leave</string>
+    <string name="calling_halo_call_back">Call back</string>
+    <string name="calling_halo_close">Close</string>
+    <string name="calling_halo_incoming_call">Incoming call</string>
+    <string name="calling_halo_incoming_video_call">Incoming video call</string>
+    <string name="calling_halo_ringing">Ringing …</string>
+    <string name="calling_halo_call_ended">Call ended · %1$s</string>
+    <string name="calling_halo_missed_call">Missed call · %1$s</string>
+    <string name="calling_halo_participants">%1$d participants</string>
+    <string name="calling_halo_end_to_end_encrypted">End-to-end encrypted</string>
+    <string name="calling_halo_decline_with_message">Decline with message</string>
+    <string name="calling_halo_reply_cant_talk">Can\'t talk right now.</string>
+    <string name="calling_halo_reply_call_back">I\'ll call you back soon.</string>
+    <string name="calling_halo_reply_text_me">Please text me.</string>
+    <string name="calling_halo_reply_custom">Custom message …</string>
 </resources>

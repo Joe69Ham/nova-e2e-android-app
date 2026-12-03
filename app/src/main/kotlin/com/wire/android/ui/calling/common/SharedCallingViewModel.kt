@@ -168,7 +168,8 @@ class SharedCallingViewModel @AssistedInject constructor(
                     callerName = call.callerName,
                     isMuted = call.isMuted,
                     isCameraOn = call.isCameraOn,
-                    isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne
+                    isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
+                    establishedTime = call.establishedTime,
                 )
             }
     }
@@ -233,6 +234,22 @@ class SharedCallingViewModel @AssistedInject constructor(
             } else {
                 updateVideoState(conversationId, VideoState.STOPPED)
             }
+        }
+    }
+
+    /**
+     * Nova E2E Variante D: Kamera fest ein-/ausschalten, auf Kalium warten und erst danach [then] ausführen
+     * (eingehend „Nur Audio“/„Mit Video“). Ein Umschalten parallel zum Annehmen konnte die Kamera nach dem
+     * Verbinden wieder einschalten (Grok 01.12.).
+     */
+    fun setCameraThen(on: Boolean, then: () -> Unit) {
+        viewModelScope.launch {
+            if (callState.isCameraOn != on) {
+                appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
+                callState = callState.copy(isCameraOn = on)
+                updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
+            }
+            then()
         }
     }
 
