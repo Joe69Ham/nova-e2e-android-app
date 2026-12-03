@@ -22,6 +22,7 @@ import androidx.paging.PagingData
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.config.mockUri
 import com.wire.android.media.audiomessage.AudioSpeed
+import com.wire.android.navigation.OpenConversationRoutes
 import com.wire.android.media.audiomessage.AudioState
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer.MessageIdWrapper
@@ -64,11 +65,14 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlin.time.Instant
 import okio.Path
 
@@ -128,10 +132,14 @@ class ConversationMessagesViewModelArrangement {
     lateinit var networkStateObserver: NetworkStateObserver
 
     private var navArgs = ConversationNavArgs(conversationId = conversationId)
+    private var stopsAudioOnLeave: Boolean = true
+    private var openConversationRoutes: OpenConversationRoutes = OpenConversationRoutes()
+    private val applicationScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
 
     private val viewModel: ConversationMessagesViewModel by lazy {
         ConversationMessagesViewModel(
             navArgs,
+            stopsAudioOnLeave,
             observeConversationDetails,
             getMessageAsset,
             getMessageById,
@@ -149,6 +157,8 @@ class ConversationMessagesViewModelArrangement {
             deleteMessage,
             isWireCellFeatureEnabled,
             networkStateObserver,
+            openConversationRoutes,
+            applicationScope,
         )
     }
 
@@ -171,6 +181,8 @@ class ConversationMessagesViewModelArrangement {
 
         coEvery { conversationAudioMessagePlayer.audioSpeed } returns flowOf(AudioSpeed.NORMAL)
         coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns flowOf(PlayingAudioMessage.None)
+        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns null
+        coEvery { conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() } returns Unit
         coEvery { isWireCellFeatureEnabled() } returns false
     }
 
@@ -242,6 +254,24 @@ class ConversationMessagesViewModelArrangement {
 
     fun withPlayingAudioMessageFlow(playingAudioMessageFlow: Flow<PlayingAudioMessage>) = apply {
         coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns playingAudioMessageFlow
+    }
+
+    fun withStopsAudioOnLeave(enabled: Boolean) = apply {
+        stopsAudioOnLeave = enabled
+    }
+
+    fun withOpenConversationRoutes(routes: OpenConversationRoutes) = apply {
+        openConversationRoutes = routes
+    }
+
+    fun withPlayingOrPausedMessage(messageId: String = "audio-message") = apply {
+        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns
+            MessageIdWrapper(conversationId, messageId)
+    }
+
+    fun withPlayingOrPausedMessageIn(otherConversationId: ConversationId, messageId: String = "audio-message") = apply {
+        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns
+            MessageIdWrapper(otherConversationId, messageId)
     }
 
     suspend fun withPaginatedMessagesReturning(pagingDataFlow: PagingData<UIMessage>) = apply {

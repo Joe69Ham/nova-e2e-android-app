@@ -34,6 +34,7 @@ class WireActivityProductionNavigation3HostSourceTest {
             "WireActivityGraphContext",
             "rememberWireNavigation3ProductionActions(",
             "WireNavigation3ProductionHost(",
+            "openConversationRoutes.attach(runtime.backStack)",
         ).forEach { required ->
             assertTrue(required in source, "WireActivity is missing Navigation 3 host element: $required")
         }

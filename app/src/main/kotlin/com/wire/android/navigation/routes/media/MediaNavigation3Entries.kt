@@ -74,7 +74,10 @@ internal fun mediaNavigation3Entries(
     wireEntry<ConversationMediaRoute>(presentation = WireEntryPresentation.PopUp) { route ->
         ConversationMediaRouteScreen(
             conversationAssetMessagesViewModel(route.toViewModelArgs()),
-            conversationMessagesViewModel(ConversationNavArgs(route.conversationId.toQualifiedId())),
+            conversationMessagesViewModel(
+                ConversationNavArgs(route.conversationId.toQualifiedId()),
+                stopsAudioOnLeave = false,
+            ),
             runtime.navigator::goBack,
             onShareAssetViaWire = { uri ->
                 runtime.navigator.navigate(

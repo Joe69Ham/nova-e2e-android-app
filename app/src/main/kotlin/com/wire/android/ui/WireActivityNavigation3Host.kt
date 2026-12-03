@@ -184,6 +184,8 @@ private fun WireActivityNavigation3ThemedHost(
         },
         onNavigationChanged = WireNavigationDiagnostics::navigation,
     )
+    // Before entries compose, so a chat ViewModel cleared later still sees this live stack.
+    dependencies.appGraph.openConversationRoutes.attach(runtime.backStack)
     val authenticationRouter = remember(runtime) {
         AuthenticationNavigation3Router(runtime)
     }

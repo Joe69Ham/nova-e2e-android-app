@@ -93,13 +93,16 @@ import kotlinx.coroutines.withContext
 import okio.Path
 import kotlin.math.max
 import kotlin.time.Duration.Companion.seconds
+import com.wire.android.di.ApplicationScope
 import com.wire.android.di.metro.WireAssistedViewModelBinding
+import com.wire.android.navigation.OpenConversationRoutes
 import com.wire.android.ui.home.conversations.ConversationCoreManualViewModelFactoryGroup
 
 @Suppress("LongParameterList", "TooManyFunctions")
 @WireAssistedViewModelBinding(ConversationCoreManualViewModelFactoryGroup::class)
 class ConversationMessagesViewModel @AssistedInject constructor(
     @Assisted navigationArgs: ConversationNavArgs,
+    @Assisted private val stopsAudioOnLeave: Boolean,
     private val observeConversationDetails: ObserveConversationDetailsUseCase,
     private val getMessageAsset: GetMessageAssetUseCase,
     private val getMessageByIdUseCase: GetMessageByIdUseCase,
@@ -117,11 +120,13 @@ class ConversationMessagesViewModel @AssistedInject constructor(
     private val deleteMessage: DeleteMessageUseCase,
     private val isWireCellFeatureEnabled: IsWireCellsEnabledUseCase,
     private val networkStateObserver: NetworkStateObserver,
+    private val openConversationRoutes: OpenConversationRoutes,
+    @ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
     @AssistedFactory
     interface Factory {
-        fun create(navigationArgs: ConversationNavArgs): ConversationMessagesViewModel
+        fun create(navigationArgs: ConversationNavArgs, stopsAudioOnLeave: Boolean): ConversationMessagesViewModel
     }
 
     private val conversationNavArgs: ConversationNavArgs = navigationArgs
@@ -512,6 +517,25 @@ class ConversationMessagesViewModel @AssistedInject constructor(
                 .onFailure { onSnackbarMessage(ConversationSnackbarMessages.ErrorDeletingMessage) }
             deleteMessageDialogState.dismiss()
         }
+    }
+
+    /**
+     * Stops playback when this chat entry is really gone.
+     *
+     * viewModelScope is cancelled before this runs, so the stop uses the application scope, the
+     * same one as the notification stop button. A search hit replaces this entry with the same
+     * conversation and must not stop. The media screen has its own instance and opts out.
+     */
+    override fun onCleared() {
+        if (stopsAudioOnLeave && !openConversationRoutes.contains(conversationId)) {
+            applicationScope.launch {
+                val current = audioMessagePlayer.currentPlayingOrPausedMessage()
+                if (current?.conversationId == conversationId) {
+                    audioMessagePlayer.forceToStopCurrentAudioMessage()
+                }
+            }
+        }
+        super.onCleared()
     }
 
     private companion object {

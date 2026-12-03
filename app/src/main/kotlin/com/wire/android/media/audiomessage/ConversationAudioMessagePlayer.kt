@@ -560,6 +560,11 @@ class ConversationAudioMessagePlayer
         servicesManager.value.stopPlayingAudioMessageService()
     }
 
+    internal fun currentPlayingOrPausedMessage(): MessageIdWrapper? {
+        val current = currentAudioMessageId ?: return null
+        return if (audioMessageStateHistory[current]?.isPlayingOrPaused() == true) current else null
+    }
+
     data class MessageIdWrapper(val conversationId: ConversationId, val messageId: String)
 }
 

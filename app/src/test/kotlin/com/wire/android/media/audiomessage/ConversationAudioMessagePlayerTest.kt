@@ -37,6 +37,7 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.asset.GetMessageAssetUseCase
 import com.wire.kalium.logic.feature.asset.MessageAssetResult
 import com.wire.kalium.logic.feature.message.GetMessageByIdUseCase
+import com.wire.kalium.logic.feature.message.GetNextAudioMessageInConversationUseCase
 import com.wire.kalium.logic.feature.message.ObserveMessageByIdUseCase
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import io.mockk.MockKAnnotations
@@ -44,6 +45,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -736,6 +739,51 @@ class ConversationAudioMessagePlayerTest {
             verify(exactly = 0) { servicesManager.startPlayingAudioMessageService() }
             verify(exactly = 1) { audioFocusHelper.abandon() }
         }
+    }
+
+    @Test
+    fun givenPlayingAudio_whenForceStopped_thenNextMessageDoesNotAutoplay() = runTest(dispatcher) {
+        assertForceStopPreventsAutoplay(pauseBeforeStop = false)
+    }
+
+    @Test
+    fun givenPausedAudio_whenForceStopped_thenNextMessageDoesNotAutoplay() = runTest(dispatcher) {
+        assertForceStopPreventsAutoplay(pauseBeforeStop = true)
+    }
+
+    private suspend fun assertForceStopPreventsAutoplay(pauseBeforeStop: Boolean) {
+        val messageId = "some-dummy-message-id"
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val message = MessageIdWrapper(conversationId, messageId)
+        val nextAudio = mockk<GetNextAudioMessageInConversationUseCase>()
+        val completion = slot<MediaPlayer.OnCompletionListener>()
+        val (arrangement, player) = Arrangement(tempDir)
+            .withAudioMediaPlayerReturningTotalTime(1000)
+            .withSuccessfulAssetFetch()
+            .withCurrentSession()
+            .arrange()
+        every { arrangement.coreLogic.getSessionScope(any()).messages.getNextAudioMessageInConversation } returns nextAudio
+        coEvery { nextAudio(any(), any()) } returns GetNextAudioMessageInConversationUseCase.Result.Success("next-message", "")
+        if (pauseBeforeStop) every { arrangement.mediaPlayer.isPlaying } returns true
+        verify { arrangement.mediaPlayer.setOnCompletionListener(capture(completion)) }
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            assertEquals(null, player.currentPlayingOrPausedMessage())
+            player.playAudio(conversationId, messageId)
+            if (pauseBeforeStop) player.playAudio(conversationId, messageId)
+            assertEquals(message, player.currentPlayingOrPausedMessage())
+            player.forceToStopCurrentAudioMessage()
+            assertEquals(null, player.currentPlayingOrPausedMessage())
+            completion.captured.onCompletion(arrangement.mediaPlayer)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 0) { nextAudio(any(), any()) }
+        coVerify(exactly = 1) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
+        verify(exactly = if (pauseBeforeStop) 1 else 0) { arrangement.mediaPlayer.pause() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
     }
 
     private suspend fun <T> TurbineTestContext<T>.awaitAndAssertStateUpdate(assertion: (T) -> Unit) {

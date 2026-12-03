@@ -36,6 +36,7 @@ class MediaNavigation3SourceTest {
         assertFalse(source.contains("SavedStateHandle"))
         assertFalse(source.contains("Bundle"))
         assertTrue(source.contains("toViewModelArgs()"))
+        assertTrue(source.contains("stopsAudioOnLeave = false"))
     }
 
     private fun source(path: String): String {

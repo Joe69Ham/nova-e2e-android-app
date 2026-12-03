@@ -58,9 +58,12 @@ fun conversationMessagesViewModel(): ConversationMessagesViewModel =
     conversationCoreViewModel()
 
 @Composable
-fun conversationMessagesViewModel(args: ConversationNavArgs): ConversationMessagesViewModel =
+fun conversationMessagesViewModel(
+    args: ConversationNavArgs,
+    stopsAudioOnLeave: Boolean = true,
+): ConversationMessagesViewModel =
     wireAssistedMetroViewModel<ConversationMessagesViewModel, ConversationCoreManualViewModelFactory> { _ ->
-        conversationMessagesViewModel(args)
+        this.conversationMessagesViewModel(args, stopsAudioOnLeave)
     }
 
 @Composable
