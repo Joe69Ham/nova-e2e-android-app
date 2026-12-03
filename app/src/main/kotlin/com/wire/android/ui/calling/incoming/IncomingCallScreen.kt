@@ -48,15 +48,14 @@ import com.wire.android.ui.common.R as commonR
 import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
-import com.wire.android.ui.calling.common.CallerDetails
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
-import com.wire.android.ui.calling.common.NovaHaloOverVideo
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloMicButton
@@ -321,7 +320,7 @@ private fun android.content.Context.keyguardLocked(): Boolean =
     getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
 @Composable
-private fun IncomingCallContent(
+internal fun IncomingCallContent(
     callState: CallState,
     toggleMute: () -> Unit,
     toggleVideo: () -> Unit,
@@ -336,7 +335,6 @@ private fun IncomingCallContent(
     BackHandler {
         // DO NOTHING
     }
-    val audioOnly = !callState.isCameraOn
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
         callState.callerName
     } else {
@@ -385,61 +383,35 @@ private fun IncomingCallContent(
         )
     }
 
-    if (audioOnly) {
-        NovaHaloStage(
-            name = callDisplayName(callState.conversationName),
-            status = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
-            avatarAsset = callState.avatarAssetId,
-            accentId = callState.accentId,
-            phase = NovaHaloPhase.Ringing,
-            buttons = buttons,
-            showPictureInPreview = previewShowsAvatarPicture,
-            topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
-            nameTrailing = {
-                ConversationVerificationIcons(
-                    callState.protocolInfo,
-                    callState.mlsVerificationStatus,
-                    callState.proteusVerificationStatus,
-                )
-            },
-            belowTitle = belowTitle,
-        )
-    } else {
-        NovaHaloOverVideo(
-            buttons = buttons,
-            name = callDisplayName(callState.conversationName),
-            avatarAsset = callState.avatarAssetId,
-            accentId = callState.accentId,
-            onMinimise = onMinimiseScreen,
-            phase = NovaHaloPhase.Ringing,
-            showPictureInPreview = previewShowsAvatarPicture,
-            preview = {
-                CallVideoPreview(
-                    isCameraOn = callState.isCameraOn,
-                    onVideoPreviewCreated = onVideoPreviewCreated,
-                    onSelfClearVideoPreview = onSelfClearVideoPreview
-                )
-            },
-            details = {
-                CallerDetails(
-                    conversationId = callState.conversationId,
-                    conversationName = callState.conversationName,
-                    isCameraOn = callState.isCameraOn,
-                    isCbrEnabled = callState.isCbrEnabled,
-                    avatarAssetId = callState.avatarAssetId,
-                    conversationTypeForCall = callState.conversationTypeForCall,
-                    membership = callState.membership,
-                    groupCallerName = groupCallerName,
-                    protocolInfo = callState.protocolInfo,
-                    mlsVerificationStatus = callState.mlsVerificationStatus,
-                    proteusVerificationStatus = callState.proteusVerificationStatus,
-                    onMinimiseScreen = onMinimiseScreen,
-                    showMinimiseButton = false,
-                    accentId = callState.accentId,
-                )
-            },
+    // The self camera starts only when novaHaloMayStartSelfPreview is true.
+    // That is outgoing && cameraOn. Incoming (ringing, or accepted before connect) is never
+    // outgoing, so this branch does not run and CameraPreviewBuilder is not created.
+    // The callbacks stay here so this screen still wires setVideoPreview for the ViewModel.
+    if (novaHaloMayStartSelfPreview(outgoing = false, cameraOn = callState.isCameraOn)) {
+        CallVideoPreview(
+            isCameraOn = callState.isCameraOn,
+            onVideoPreviewCreated = onVideoPreviewCreated,
+            onSelfClearVideoPreview = onSelfClearVideoPreview,
         )
     }
+    NovaHaloStage(
+        name = callDisplayName(callState.conversationName),
+        status = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
+        avatarAsset = callState.avatarAssetId,
+        accentId = callState.accentId,
+        phase = NovaHaloPhase.Ringing,
+        buttons = buttons,
+        showPictureInPreview = previewShowsAvatarPicture,
+        topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+        nameTrailing = {
+            ConversationVerificationIcons(
+                callState.protocolInfo,
+                callState.mlsVerificationStatus,
+                callState.proteusVerificationStatus,
+            )
+        },
+        belowTitle = belowTitle,
+    )
 }
 
 @Composable
