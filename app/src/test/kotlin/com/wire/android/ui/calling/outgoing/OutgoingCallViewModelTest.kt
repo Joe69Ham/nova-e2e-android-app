@@ -77,7 +77,7 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
-    fun `given the camera was turned on while ringing, when the screen is created again, then the same choice is handed off once`() =
+    fun `given the camera was turned on while ringing, when the screen is created again, then the choice stays until the write succeeds`() =
         runTest {
             val (_, viewModel) = Arrangement()
                 .withObserveOutgoingCallReturning(emptyList())
@@ -85,12 +85,45 @@ class OutgoingCallViewModelTest {
                 .arrange()
 
             viewModel.onCameraRequested(true)
-            assertEquals(true, viewModel.state.cameraRequested)
+            assertEquals(true, viewModel.pendingCameraChoice())
 
-            assertEquals(true, viewModel.handOffCameraChoice())
+            // Der erste Bildschirm ist weg, bevor das Schreiben fertig war. Die Wahl bleibt.
             viewModel.onCameraRequested(false)
-            assertEquals(true, viewModel.state.cameraRequested)
-            assertEquals(null, viewModel.handOffCameraChoice())
+            assertEquals(false, viewModel.pendingCameraChoice())
+            assertEquals(true, viewModel.completeCameraHandoff())
+            viewModel.onCameraRequested(true)
+            assertEquals(false, viewModel.state.cameraRequested)
+            assertEquals(null, viewModel.pendingCameraChoice())
+            assertEquals(false, viewModel.completeCameraHandoff())
+        }
+
+    @Test
+    fun `given the view model was recreated, when the original start is restored, then the established call is kept`() =
+        runTest {
+            val established = MutableSharedFlow<List<Call>>(extraBufferCapacity = 1)
+            val (arrangement, viewModel) = Arrangement()
+                .withEstablishedCalls(established)
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .arrange()
+            val connectedAt = 6_000L
+
+            established.emit(
+                listOf(
+                    call.copy(
+                        conversationId = arrangement.dummyConversationId,
+                        status = CallStatus.ESTABLISHED,
+                        establishedTime = kotlin.time.Instant.fromEpochMilliseconds(connectedAt),
+                    )
+                )
+            )
+            advanceUntilIdle()
+            assertEquals(OutgoingCallState.FlowState.Default, viewModel.state.flowState)
+
+            viewModel.bindAttempt(5_000L)
+            advanceUntilIdle()
+
+            assertEquals(OutgoingCallState.FlowState.CallEstablished, viewModel.state.flowState)
         }
 
     @Test

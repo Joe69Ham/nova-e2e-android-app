@@ -31,6 +31,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.wire.android.R
@@ -69,6 +70,11 @@ fun OutgoingCallScreen(
     // Vorlage D-*-out: Halo bleibt, die Kamera ist nur ein Wunsch. Vollbild und STARTED erst nach dem Verbinden.
     // Die Wahl liegt im ViewModel, damit eine neue Activity nicht wieder mit „aus“ startet.
     val cameraRequested = outgoingCallViewModel.state.cameraRequested
+    // Überlebt die Activity. Der neue ViewModel-Stand darf den schon verbundenen Anruf nicht verwerfen.
+    val attemptStart = rememberSaveable { System.currentTimeMillis() }
+    LaunchedEffect(attemptStart) {
+        outgoingCallViewModel.bindAttempt(attemptStart)
+    }
 
     LaunchedEffect(outgoingCallViewModel.state.flowState) {
         when (outgoingCallViewModel.state.flowState) {
@@ -77,9 +83,13 @@ fun OutgoingCallScreen(
             }
 
             OutgoingCallState.FlowState.CallEstablished -> {
-                val choice = outgoingCallViewModel.handOffCameraChoice()
-                if (choice != null) {
-                    sharedCallingViewModel.setCameraThen(choice) { onCallAccepted() }
+                val choice = outgoingCallViewModel.pendingCameraChoice()
+                if (choice == null) {
+                    // Schreiben ist schon bestätigt. Diese Activity navigiert trotzdem, die alte nicht noch einmal.
+                    onCallAccepted()
+                } else {
+                    sharedCallingViewModel.writeCameraChoice(choice)
+                    if (outgoingCallViewModel.completeCameraHandoff()) onCallAccepted()
                 }
             }
 

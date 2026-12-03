@@ -354,13 +354,18 @@ class SharedCallingViewModel @AssistedInject constructor(
      */
     fun setCameraThen(on: Boolean, then: () -> Unit) {
         viewModelScope.launch {
-            pinnedCameraOn = on
-            callState = callState.copy(isCameraOn = on)
-            appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
-            updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
-            cameraWritePending = false
+            writeCameraChoice(on)
             then()
         }
+    }
+
+    /** Wartet auf das Schreiben. Der Aufrufer verbraucht die Übergabe erst danach. */
+    suspend fun writeCameraChoice(on: Boolean) {
+        pinnedCameraOn = on
+        callState = callState.copy(isCameraOn = on)
+        appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
+        updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
+        cameraWritePending = false
     }
 
     private fun cameraFromSnapshot(snapshot: Boolean): Boolean {

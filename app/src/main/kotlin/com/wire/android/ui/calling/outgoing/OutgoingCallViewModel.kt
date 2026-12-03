@@ -35,7 +35,11 @@ import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,7 +64,8 @@ class OutgoingCallViewModel @AssistedInject constructor(
         fun create(conversationId: ConversationId): OutgoingCallViewModel
     }
 
-    private val callStartTime: Long = Calendar.getInstance().timeInMillis
+    /** Start dieser Ansicht. Ein wiederhergestellter, früherer Wert darf einen laufenden Anruf nicht verwerfen. */
+    private val attemptStart = MutableStateFlow(Calendar.getInstance().timeInMillis)
     private val callGate = Mutex()
     private var hangUpRequested: Boolean = false
     private var startRequested: Boolean = false
@@ -79,31 +84,42 @@ class OutgoingCallViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * Die Activity merkt sich den Start über Neuerstellung hinweg.
+     * Nur ein früherer Wert ersetzt den lokalen, damit ein neuer ViewModel-Stand den Anruf nicht verwirft.
+     */
+    fun bindAttempt(startMillis: Long) {
+        attemptStart.update { current -> if (startMillis < current) startMillis else current }
+    }
+
     private suspend fun observeStartedCall() {
-        observeEstablishedCalls().collect { calls ->
-            // Die Sperre nur für die Entscheidung, nicht über das Warten auf das nächste Ereignis.
-            callGate.withLock {
-                if (handedToEstablished || hangUpRequested || wasCallHangUp) return@withLock
-                val ours = calls.find { it.conversationId == conversationId } ?: return@withLock
-                // Ein noch nicht beendeter vorheriger Anruf derselben Unterhaltung ist kein neuer Verbindungsaufbau.
-                val startedAt = ours.establishedTime?.toEpochMilliseconds()
-                if (startedAt != null && startedAt < callStartTime) return@withLock
-                handedToEstablished = true
-                onCallEstablished()
+        combine(observeEstablishedCalls(), attemptStart) { calls, start -> calls to start }
+            .collect { (calls, start) ->
+                // Die Sperre nur für die Entscheidung, nicht über das Warten auf das nächste Ereignis.
+                callGate.withLock {
+                    if (handedToEstablished || hangUpRequested || wasCallHangUp) return@withLock
+                    val ours = calls.find { it.conversationId == conversationId } ?: return@withLock
+                    // Ein noch nicht beendeter vorheriger Anruf derselben Unterhaltung ist kein neuer Verbindungsaufbau.
+                    val startedAt = ours.establishedTime?.toEpochMilliseconds()
+                    if (startedAt != null && startedAt < start) return@withLock
+                    handedToEstablished = true
+                    onCallEstablished()
+                }
             }
-        }
     }
 
     private suspend fun observeClosedCall() {
-        isLastCallClosed(
-            conversationId = conversationId,
-            startedTime = callStartTime
-        ).collect { isCurrentCallClosed ->
-            if (!isCurrentCallClosed) return@collect
-            callGate.withLock {
-                if (wasCallHangUp) return@withLock
-                stopRingerAndMarkCallAsHungUp()
-                state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
+        attemptStart.collectLatest { start ->
+            isLastCallClosed(
+                conversationId = conversationId,
+                startedTime = start
+            ).collect { isCurrentCallClosed ->
+                if (!isCurrentCallClosed) return@collect
+                callGate.withLock {
+                    if (wasCallHangUp) return@withLock
+                    stopRingerAndMarkCallAsHungUp()
+                    state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
+                }
             }
         }
     }
@@ -164,13 +180,19 @@ class OutgoingCallViewModel @AssistedInject constructor(
     }
 
     /**
-     * Einmal pro Anrufinstanz. Eine neu erstellte Activity liest dieselbe Wahl und übergibt sie nicht noch einmal.
-     * Null heißt: dieser Übergang ist schon gelaufen.
+     * Kamera-Wahl, ohne sie zu verbrauchen. Null heißt: der Schreibvorgang ist schon bestätigt.
+     * Eine neue Activity kann dieselbe Wahl noch einmal schreiben, solange das nicht der Fall ist.
      */
-    fun handOffCameraChoice(): Boolean? {
+    fun pendingCameraChoice(): Boolean? {
         if (cameraHandedOff) return null
-        cameraHandedOff = true
         return state.cameraRequested
+    }
+
+    /** Erst nach erfolgreichem Schreiben. True, wenn diese Activity die Navigation auslösen soll. */
+    fun completeCameraHandoff(): Boolean {
+        if (cameraHandedOff) return false
+        cameraHandedOff = true
+        return true
     }
 
     fun hangUpCall() {
