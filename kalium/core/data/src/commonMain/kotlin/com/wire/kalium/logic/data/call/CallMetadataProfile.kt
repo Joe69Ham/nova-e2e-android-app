@@ -51,7 +51,9 @@ data class CallMetadata(
     val activeSpeakers: Map<UserId, List<String>> = mapOf(),
     val users: List<OtherUserMinimized> = listOf(),
     val screenShareMetadata: CallScreenSharingMetadata = CallScreenSharingMetadata(),
-    val handState: CallHandState? = null
+    val handState: CallHandState? = null,
+    /** Stabil für diese Sitzung. Bleibt null, bis createCall eine Instanz vergibt. */
+    val callId: String? = null,
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }

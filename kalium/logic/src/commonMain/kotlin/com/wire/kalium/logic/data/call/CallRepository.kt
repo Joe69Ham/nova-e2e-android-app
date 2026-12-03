@@ -234,8 +234,10 @@ internal class CallDataSource(
     private val scope = CoroutineScope(job + kaliumDispatchers.io)
     private val callJobs = ConcurrentMutableMap<ConversationId, Job>()
     private val staleParticipantJobs = ConcurrentMutableMap<QualifiedClientID, Job>()
+    // replay = 1: ein Beobachter, der erst nach dem Abschluss sammelt, sieht das letzte Ereignis noch.
     private val _recentlyEndedCallFlow = MutableSharedFlow<RecentlyEndedCallMetadata>(
-        extraBufferCapacity = 1
+        replay = 1,
+        extraBufferCapacity = 1,
     )
     private val staleOpenCallsCleanupFinishedFlow = MutableStateFlow(false)
 
@@ -340,6 +342,8 @@ internal class CallDataSource(
         val caller = userRepository.getKnownUser(callerId).first()
         val team = caller?.teamId?.let { teamId -> teamRepository.getTeam(teamId).first() }
 
+        // Die Datenbankzeile behält eine eigene Id. callId bleibt für diese Sitzung stabil und steht am Endereignis.
+        val callId = _callMetadataProfile.value[conversationId]?.callId ?: Uuid.random().toString()
         val callEntity = callMapper.toCallEntity(
             conversationId = conversationId,
             id = Uuid.random().toString(),
@@ -362,7 +366,8 @@ internal class CallDataSource(
             callStatus = status,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
-            activeSpeakers = mapOf()
+            activeSpeakers = mapOf(),
+            callId = callId,
         )
 
         val isCallInCurrentSession = _callMetadataProfile.value.containsKey(conversationId)
@@ -1007,7 +1012,8 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     participants = getFullParticipants(),
     maxParticipants = maxParticipants,
     raisedHands = handState?.raised.orEmpty(),
-    handRaiseGeneration = handState?.generation
+    handRaiseGeneration = handState?.generation,
+    callId = callId,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

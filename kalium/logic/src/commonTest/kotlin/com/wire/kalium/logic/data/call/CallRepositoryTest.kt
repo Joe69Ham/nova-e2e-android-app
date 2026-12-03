@@ -2597,6 +2597,87 @@ class CallRepositoryTest {
         }
     }
 
+    @Test
+    fun givenAnEndedCall_whenObservedLater_thenTheEventIsReplayedWithConversationAndCallId() = runTest {
+        val (_, repository) = Arrangement(testDispatcher.testKaliumDispatcher()).arrange()
+        val ended = RecentlyEndedCallMetadata(
+            callEndReason = 4,
+            callDetails = RecentlyEndedCallMetadata.CallDetails(
+                isCallScreenShare = false,
+                screenShareDurationInSeconds = 0L,
+                callScreenShareUniques = 0,
+                isOutgoingCall = false,
+                callDurationInSeconds = 0L,
+                callParticipantsCount = 3,
+                conversationServices = 0,
+                callAVSwitchToggle = false,
+                callVideoEnabled = false,
+            ),
+            conversationDetails = RecentlyEndedCallMetadata.ConversationDetails(
+                conversationType = Conversation.Type.Group.Regular,
+                conversationSize = 3,
+                conversationGuests = 0,
+                conversationGuestsPro = 0,
+            ),
+            isTeamMember = false,
+            conversationId = Arrangement.conversationId,
+            callId = "call-1",
+        )
+
+        repository.updateRecentlyEndedCallMetadata(ended)
+
+        val replayed = kotlinx.coroutines.withTimeoutOrNull(1.seconds) {
+            repository.observeRecentlyEndedCallMetadata().first()
+        }
+        assertEquals(ended, replayed)
+    }
+
+    @Test
+    fun whenStartingACallTwice_thenTheSessionCallIdStaysTheSame() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenObserveConversationDetailsByIdReturns(
+                flowOf(
+                    Either.Right(
+                        ConversationDetails.Group.Regular(
+                            Arrangement.groupConversation,
+                            isSelfUserMember = true,
+                            selfRole = Conversation.Member.Role.Member
+                        )
+                    )
+                )
+            )
+            .givenGetKnownUserSucceeds()
+            .givenGetTeamSucceeds()
+            .givenGetCallStatusByConversationIdReturns(null)
+            .givenInsertCallSucceeds()
+            .arrange()
+
+        callRepository.createCall(
+            conversationId = Arrangement.conversationId,
+            status = CallStatus.STARTED,
+            callerId = callerId,
+            isMuted = true,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            type = ConversationTypeForCall.Conference
+        )
+        val first = callRepository.getCallMetadata(Arrangement.conversationId)?.callId
+        assertNotNull(first)
+
+        callRepository.createCall(
+            conversationId = Arrangement.conversationId,
+            status = CallStatus.STARTED,
+            callerId = callerId,
+            isMuted = true,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            type = ConversationTypeForCall.Conference
+        )
+
+        assertEquals(first, callRepository.getCallMetadata(Arrangement.conversationId)?.callId)
+        assertEquals(first, callRepository.callsFlow().first().single().callId)
+    }
+
     private fun provideCall(id: ConversationId, status: CallStatus) = Call(
         conversationId = id,
         status = status,

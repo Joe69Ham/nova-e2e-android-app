@@ -78,7 +78,9 @@ internal class CreateAndPersistRecentlyEndedCallMetadataUseCaseImpl internal con
                 conversationGuests = memberCounts.guestsCount,
                 conversationGuestsPro = memberCounts.guestsProCount
             ),
-            isTeamMember = selfTeamIdProvider().getOrNull() != null
+            isTeamMember = selfTeamIdProvider().getOrNull() != null,
+            conversationId = conversationId,
+            callId = callId,
         )
     }
 

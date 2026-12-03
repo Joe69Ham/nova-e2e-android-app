@@ -91,6 +91,9 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var authorizedVideo: Boolean? = null
     // Zuletzt beendeter Anruf (Kalium, mit AVS-Grund) und wann er ankam – für „Verpasster Anruf“
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
+    // Anruf-Instanz, solange der eingehende Anruf noch da ist. Ein fremdes Endereignis trägt eine andere.
+    private var ringingCallId: String? = null
+    private var missedWait: Job? = null
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -105,7 +108,10 @@ class IncomingCallViewModel @AssistedInject constructor(
                 observeEstablishedCall()
             }
             launch {
-                observeRecentlyEndedCallMetadata().collect { lastEndedCall.value = System.currentTimeMillis() to it }
+                observeRecentlyEndedCallMetadata().collect { ended ->
+                    lastEndedCall.value = System.currentTimeMillis() to ended
+                    publishMissedIfReady()
+                }
             }
         }
     }
@@ -124,32 +130,62 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private suspend fun observeIncomingCall() {
         incomingCalls().distinctUntilChanged().collect { calls ->
-            calls.find { call -> call.conversationId == conversationId }.also {
-                if (it == null) {
-                    // Weder angenommen noch abgelehnt (beides beendet diese Beobachtung): der Anruf endete woanders.
-                    incomingCallState =
-                        incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
-                    val missed = wasMissed(goneAt = System.currentTimeMillis())
-                    incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = missed)
-                }
+            val call = calls.find { it.conversationId == conversationId }
+            if (call != null) {
+                call.callId?.let { ringingCallId = it }
+            } else if (incomingCallState.flowState is IncomingCallState.FlowState.Default) {
+                // Weder angenommen noch abgelehnt (beides beendet diese Beobachtung): der Anruf endete woanders.
+                incomingCallState = incomingCallState.copy(
+                    flowState = IncomingCallState.FlowState.CallClosed,
+                    actionsLocked = true,
+                )
+                publishMissedIfReady()
+                scheduleMissedFallback()
             }
         }
     }
 
     /**
-     * „Verpasster Anruf“ braucht den Abschluss dieses Anrufs. Kaliums Ereignis gilt fürs ganze Konto und trägt
-     * weder Konversations- noch Anruf-ID. Ein anderes Gespräch im Zeitfenster würde diese Ansicht falsch beschriften,
-     * Gruppenanrufe würde der alte Filter still verschlucken. Bis die ID im Ereignis steht: nicht als verpasst zeigen.
-     * Nächste Runde: Gründe 0, 2, 4 und 8, nur 1:1, Dauer 0, nicht ausgehend, und nur bei gleicher Anruf-ID.
+     * „Verpasster Anruf“ nur für dieses Gespräch. Das Endereignis trägt die Konversations-ID und, falls vorhanden,
+     * die Anruf-ID. Gründe 0, 2, 4 und 8, Dauer 0, nicht ausgehend. Grund 5 (woanders angenommen), 7 (läuft noch)
+     * und 10 (abgelehnt) sind kein verpasster Anruf, auch in der Gruppe. Ein lokales Ablehnen bleibt falsch.
+     * Fehlt das Ereignis noch, wird nicht voreilig entschieden.
      */
-    private fun wasMissed(goneAt: Long): Boolean {
-        val unscoped = lastEndedCall.value
-        if (unscoped != null) {
-            appLogger.i(
-                "IncomingCallViewModel: ignoring end event without a call id at $goneAt reason=${unscoped.second.callEndReason}"
-            )
+    private fun publishMissedIfReady() {
+        if (isDeclining || incomingCallState.missedCheckDone) return
+        if (incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed) return
+        val decision = missedDecision(lastEndedCall.value?.second) ?: return
+        missedWait?.cancel()
+        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = decision)
+    }
+
+    private fun scheduleMissedFallback() {
+        if (incomingCallState.missedCheckDone || isDeclining) return
+        missedWait?.cancel()
+        missedWait = viewModelScope.launch {
+            delay(END_EVENT_WAIT_MS)
+            if (!incomingCallState.missedCheckDone && !isDeclining &&
+                incomingCallState.flowState is IncomingCallState.FlowState.CallClosed
+            ) {
+                appLogger.i("IncomingCallViewModel: no attributable end event, closing without missed")
+                incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false)
+            }
         }
-        return false
+    }
+
+    /**
+     * Null heißt: dieses Ereignis ist ein anderes Gespräch oder eine andere Anruf-Instanz. Weiter warten.
+     * Ohne Konversations-ID lässt sich nichts zuordnen: kein verpasster Anruf.
+     */
+    private fun missedDecision(ended: RecentlyEndedCallMetadata?): Boolean? {
+        if (ended == null) return null
+        val endedConversation = ended.conversationId ?: return false
+        if (endedConversation != conversationId) return null
+        val eventCallId = ended.callId
+        val ours = ringingCallId
+        if (eventCallId != null && ours != null && eventCallId != ours) return null
+        if (ended.callDetails.isOutgoingCall || ended.callDetails.callDurationInSeconds != 0L) return false
+        return ended.callEndReason in MISSED_REASONS
     }
 
     /**
@@ -204,6 +240,7 @@ class IncomingCallViewModel @AssistedInject constructor(
         acceptAttempt = null
         authorizedVideo = null
         if (!tryClaimAction()) return
+        missedWait?.cancel()
         isDeclining = true
         incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
         viewModelScope.launch {
@@ -251,6 +288,7 @@ class IncomingCallViewModel @AssistedInject constructor(
                 }
                 return@launch
             }
+            missedWait?.cancel()
             isDeclining = true
             incomingCallState = incomingCallState.copy(actionsLocked = true)
             val rejected = try {
@@ -267,6 +305,9 @@ class IncomingCallViewModel @AssistedInject constructor(
                 releaseClaim()
                 incomingCallState = incomingCallState.copy(quickReplyFailed = true)
                 sendAction(IncomingCallViewActions.QuickReplyFailed(conversationId))
+                if (incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) {
+                    scheduleMissedFallback()
+                }
                 return@launch
             }
             observeIncomingCallJob.cancel()
@@ -399,6 +440,10 @@ class IncomingCallViewModel @AssistedInject constructor(
     companion object {
         const val DELAY_END_CALL = 200L
         const val QUICK_REPLY_TIMEOUT_MS = 3_000L
+        const val END_EVENT_WAIT_MS = 2_000L
+
+        /** NORMAL, TIMEOUT, CANCELLED, TIMEOUT_ECONN. Nicht 5, 7 oder 10. Gilt auch für Gruppen. */
+        private val MISSED_REASONS = setOf(0, 2, 4, 8)
     }
 }
 

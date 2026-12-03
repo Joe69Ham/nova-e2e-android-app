@@ -18,12 +18,17 @@
 package com.wire.kalium.logic.data.call
 
 import com.wire.kalium.logic.data.conversation.Conversation
+import com.wire.kalium.logic.data.id.ConversationId
 
 data class RecentlyEndedCallMetadata(
     val callEndReason: Int,
     val callDetails: CallDetails,
     val conversationDetails: ConversationDetails,
-    val isTeamMember: Boolean
+    val isTeamMember: Boolean,
+    /** Konversation dieses Abschlusses. Null lässt sich keinem Anruf zuordnen. */
+    val conversationId: ConversationId? = null,
+    /** Anruf-Instanz, sofern beim Start eine vergeben wurde. */
+    val callId: String? = null,
 ) {
     data class CallDetails(
         val isCallScreenShare: Boolean,

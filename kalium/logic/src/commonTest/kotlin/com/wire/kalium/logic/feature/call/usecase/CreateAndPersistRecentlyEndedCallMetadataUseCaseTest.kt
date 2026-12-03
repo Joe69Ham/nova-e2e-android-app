@@ -123,6 +123,32 @@ class CreateAndPersistRecentlyEndedCallMetadataUseCaseTest {
     }
 
     @Test
+    fun givenAGroupCallWithCallId_whenUseCaseInvoked_thenEndedMetadataKeepsConversationCallIdAndGroupType() = runTest {
+        val (arrangement, useCase) = Arrangement()
+            .withGroupCall("group-call-1")
+            .withSelfTeamIdPresent()
+            .withConversationMemberCounts(conversationSize = 4)
+            .arrange()
+
+        useCase(conversationId = CONVERSATION_ID, callEndedReason = 4)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.updateRecentlyEndedCallMetadata(
+                DEFAULT_ENDED_CALL_METADATA.copy(
+                    callEndReason = 4,
+                    callDetails = DEFAULT_ENDED_CALL_METADATA.callDetails.copy(isOutgoingCall = false),
+                    conversationDetails = DEFAULT_ENDED_CALL_METADATA.conversationDetails.copy(
+                        conversationType = Conversation.Type.Group.Regular,
+                        conversationSize = 4,
+                    ),
+                    conversationId = CONVERSATION_ID,
+                    callId = "group-call-1",
+                )
+            )
+        }
+    }
+
+    @Test
     fun givenIncomingCallDetails_whenUseCaseInvoked_thenReturnCorrectMetadataIncomingCall() = runTest {
         // given
         val (arrangement, useCase) = Arrangement()
@@ -164,6 +190,16 @@ class CreateAndPersistRecentlyEndedCallMetadataUseCaseTest {
         fun withIncomingCall() = apply {
             every { callRepository.getCallMetadata(CONVERSATION_ID) } returns (
                 callMetadata().copy(callerId = CALLER_ID.copy(value = "external"), callStatus = CallStatus.INCOMING)
+            )
+        }
+
+        fun withGroupCall(callId: String) = apply {
+            every { callRepository.getCallMetadata(CONVERSATION_ID) } returns (
+                callMetadata().copy(
+                    callStatus = CallStatus.INCOMING,
+                    conversationType = Conversation.Type.Group.Regular,
+                    callId = callId,
+                )
             )
         }
 
@@ -258,7 +294,9 @@ class CreateAndPersistRecentlyEndedCallMetadataUseCaseTest {
                 conversationSize = 2,
                 conversationGuests = 0,
                 conversationGuestsPro = 0
-            )
+            ),
+            conversationId = CONVERSATION_ID,
+            callId = null,
         )
     }
 }

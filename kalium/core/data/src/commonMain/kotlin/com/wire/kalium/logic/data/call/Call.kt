@@ -51,5 +51,7 @@ data class Call(
     val maxParticipants: Int = 0, // Was used for tracking
     val raisedHands: List<CallHandIdentity> = emptyList(),
     /** Local participation identity for discarding obsolete command presentation. */
-    val handRaiseGeneration: String? = null
+    val handRaiseGeneration: String? = null,
+    /** Dieselbe Instanz wie in [CallMetadata.callId], falls vorhanden. */
+    val callId: String? = null,
 )

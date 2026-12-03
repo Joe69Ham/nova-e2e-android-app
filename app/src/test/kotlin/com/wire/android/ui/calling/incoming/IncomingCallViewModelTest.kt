@@ -484,11 +484,179 @@ class IncomingCallViewModelTest {
         advanceUntilIdle()
 
         calls.value = emptyList()
-        ended.emit(provideEndedMetadata(reason = 5))
+        ended.emit(provideEndedMetadata(reason = 5, conversationId = dummyConversationId))
         advanceUntilIdle()
 
         assertTrue { viewModel.incomingCallState.missedCheckDone }
         assertTrue { !viewModel.incomingCallState.missedCall }
+    }
+
+    @Test
+    fun `given this call was cancelled, when the end event arrives after the call is gone, then it is missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+
+        calls.value = emptyList()
+        assertFalse(viewModel.incomingCallState.missedCheckDone)
+
+        ended.emit(
+            provideEndedMetadata(reason = 4, conversationId = dummyConversationId, callId = "call-a")
+        )
+
+        assertTrue(viewModel.incomingCallState.missedCheckDone)
+        assertTrue(viewModel.incomingCallState.missedCall)
+    }
+
+    @Test
+    fun `given another conversation ended, when this call is cancelled, then only this end event is missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        val other = ConversationId("other", "domain")
+
+        ended.emit(provideEndedMetadata(reason = 4, conversationId = other, callId = "other-call"))
+        calls.value = emptyList()
+        assertFalse(viewModel.incomingCallState.missedCheckDone)
+
+        ended.emit(provideEndedMetadata(reason = 0, conversationId = dummyConversationId, callId = "call-a"))
+
+        assertTrue(viewModel.incomingCallState.missedCall)
+    }
+
+    @Test
+    fun `given a different call id ended, when this call is cancelled, then the other event is ignored`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+
+        calls.value = emptyList()
+        ended.emit(provideEndedMetadata(reason = 4, conversationId = dummyConversationId, callId = "call-b"))
+        assertFalse(viewModel.incomingCallState.missedCheckDone)
+
+        ended.emit(provideEndedMetadata(reason = 8, conversationId = dummyConversationId, callId = "call-a"))
+        assertTrue(viewModel.incomingCallState.missedCall)
+    }
+
+    @Test
+    fun `given a group call was cancelled, when it disappears, then it is missed and answered elsewhere is not`() =
+        runTest {
+            val calls = MutableStateFlow(listOf(provideCall(callId = "group-call")))
+            val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+            val arrangement = Arrangement().withRecentlyEnded(ended)
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+
+            calls.value = emptyList()
+            ended.emit(
+                provideEndedMetadata(
+                    reason = 5,
+                    conversationId = dummyConversationId,
+                    callId = "group-call",
+                    conversationType = Conversation.Type.Group.Regular,
+                )
+            )
+            assertTrue(viewModel.incomingCallState.missedCheckDone)
+            assertFalse(viewModel.incomingCallState.missedCall)
+
+            // Eine neue Instanz: Grund 7 (läuft noch) ist ebenfalls kein verpasster Gruppenanruf.
+            val stillCalls = MutableStateFlow(listOf(provideCall(callId = "group-call")))
+            val stillEnded = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(
+                extraBufferCapacity = 1
+            )
+            val stillArrangement = Arrangement().withRecentlyEnded(stillEnded)
+            coEvery { stillArrangement.incomingCalls() } returns stillCalls
+            val (_, stillViewModel) = stillArrangement.arrange()
+            stillCalls.value = emptyList()
+            stillEnded.emit(
+                provideEndedMetadata(
+                    reason = 7,
+                    conversationId = dummyConversationId,
+                    callId = "group-call",
+                    conversationType = Conversation.Type.Group.Regular,
+                )
+            )
+            assertFalse(stillViewModel.incomingCallState.missedCall)
+
+            val missedCalls = MutableStateFlow(listOf(provideCall(callId = "group-call")))
+            val missedEnded = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(
+                extraBufferCapacity = 1
+            )
+            val missedArrangement = Arrangement().withRecentlyEnded(missedEnded)
+            coEvery { missedArrangement.incomingCalls() } returns missedCalls
+            val (_, missedViewModel) = missedArrangement.arrange()
+            missedCalls.value = emptyList()
+            missedEnded.emit(
+                provideEndedMetadata(
+                    reason = 4,
+                    conversationId = dummyConversationId,
+                    callId = "group-call",
+                    conversationType = Conversation.Type.Group.Regular,
+                )
+            )
+            assertTrue(missedViewModel.incomingCallState.missedCall)
+        }
+
+    @Test
+    fun `given the call was declined here, when a missed end event arrives, then it stays not missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+
+        viewModel.declineCall()
+        calls.value = emptyList()
+        ended.emit(provideEndedMetadata(reason = 4, conversationId = dummyConversationId, callId = "call-a"))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.incomingCallState.missedCheckDone)
+        assertFalse(viewModel.incomingCallState.missedCall)
+    }
+
+    @Test
+    fun `given an outgoing or connected end, when the incoming call disappears, then it is not missed`() = runTest {
+        val calls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+        val arrangement = Arrangement().withRecentlyEnded(ended)
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+
+        calls.value = emptyList()
+        ended.emit(
+            provideEndedMetadata(
+                reason = 4,
+                conversationId = dummyConversationId,
+                callId = "call-a",
+                outgoing = true,
+            )
+        )
+        assertFalse(viewModel.incomingCallState.missedCall)
+
+        val connectedCalls = MutableStateFlow(listOf(provideCall(callId = "call-a")))
+        val connectedEnded = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(
+            extraBufferCapacity = 1
+        )
+        val connectedArrangement = Arrangement().withRecentlyEnded(connectedEnded)
+        coEvery { connectedArrangement.incomingCalls() } returns connectedCalls
+        val (_, connectedViewModel) = connectedArrangement.arrange()
+        connectedCalls.value = emptyList()
+        connectedEnded.emit(
+            provideEndedMetadata(
+                reason = 0,
+                conversationId = dummyConversationId,
+                callId = "call-a",
+                durationSeconds = 12L,
+            )
+        )
+        assertTrue(connectedViewModel.incomingCallState.missedCheckDone)
+        assertFalse(connectedViewModel.incomingCallState.missedCall)
     }
 
     @Test
@@ -584,7 +752,11 @@ class IncomingCallViewModelTest {
     companion object {
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
 
-        private fun provideCall(id: ConversationId = dummyConversationId, status: CallStatus = CallStatus.INCOMING) = Call(
+        private fun provideCall(
+            id: ConversationId = dummyConversationId,
+            status: CallStatus = CallStatus.INCOMING,
+            callId: String? = null,
+        ) = Call(
             conversationId = id,
             status = status,
             callerId = UserId("caller", "domain"),
@@ -596,29 +768,39 @@ class IncomingCallViewModelTest {
             conversationType = Conversation.Type.OneOnOne,
             callerName = "otherUsername",
             callerTeamName = "team_1",
-            isCbrEnabled = false
+            isCbrEnabled = false,
+            callId = callId,
         )
 
-        private fun provideEndedMetadata(reason: Int) = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata(
+        private fun provideEndedMetadata(
+            reason: Int,
+            conversationId: ConversationId? = null,
+            callId: String? = null,
+            outgoing: Boolean = false,
+            durationSeconds: Long = 0L,
+            conversationType: Conversation.Type = Conversation.Type.OneOnOne,
+        ) = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata(
             callEndReason = reason,
             callDetails = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata.CallDetails(
                 isCallScreenShare = false,
                 screenShareDurationInSeconds = 0L,
                 callScreenShareUniques = 0,
-                isOutgoingCall = false,
-                callDurationInSeconds = 0L,
+                isOutgoingCall = outgoing,
+                callDurationInSeconds = durationSeconds,
                 callParticipantsCount = 0,
                 conversationServices = 0,
                 callAVSwitchToggle = false,
                 callVideoEnabled = false,
             ),
             conversationDetails = com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata.ConversationDetails(
-                conversationType = Conversation.Type.OneOnOne,
+                conversationType = conversationType,
                 conversationSize = 2,
                 conversationGuests = 0,
                 conversationGuestsPro = 0,
             ),
             isTeamMember = false,
+            conversationId = conversationId,
+            callId = callId,
         )
     }
 }
