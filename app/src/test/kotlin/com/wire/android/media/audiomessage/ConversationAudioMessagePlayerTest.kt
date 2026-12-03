@@ -891,26 +891,27 @@ class ConversationAudioMessagePlayerTest {
     }
 
     @Test
-    fun givenNextSearchSuspended_whenLeaveStopsBeforeItReturns_thenTheNextMessageDoesNotStart() = runTest(dispatcher) {
-        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
-        val messageId = "message-a"
-        val searchGate = CompletableDeferred<GetNextAudioMessageInConversationUseCase.Result>()
-        val (arrangement, player) = playingArrangement()
-        val (nextAudio, completion) = arrangement.captureSuspendedNextAudio(searchGate)
+    fun givenNextSearchSuspended_whenLeaveStopsSynchronouslyBeforeItReturns_thenTheNextMessageDoesNotStart() =
+        runTest(dispatcher) {
+            val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+            val messageId = "message-a"
+            val searchGate = CompletableDeferred<GetNextAudioMessageInConversationUseCase.Result>()
+            val (arrangement, player) = playingArrangement()
+            val (nextAudio, completion) = arrangement.captureSuspendedNextAudio(searchGate)
 
-        player.playAudio(conversationId, messageId)
-        completion.captured.onCompletion(arrangement.mediaPlayer)
-        val captured = player.leavePlayback(conversationId)
-        assertNotNull(captured)
-        player.stopIfStill(captured!!)
-        searchGate.complete(GetNextAudioMessageInConversationUseCase.Result.Success("next-message", ""))
+            player.playAudio(conversationId, messageId)
+            completion.captured.onCompletion(arrangement.mediaPlayer)
+            val captured = player.leavePlayback(conversationId)
+            assertNotNull(captured)
+            assertEquals(true, player.stopLeaving(captured!!))
+            searchGate.complete(GetNextAudioMessageInConversationUseCase.Result.Success("next-message", ""))
 
-        assertNull(player.currentPlayingOrPausedMessage())
-        coVerify(exactly = 1) { nextAudio(any(), any()) }
-        coVerify(exactly = 1) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
-        verify(exactly = 1) { arrangement.mediaPlayer.start() }
-        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
-    }
+            assertNull(player.currentPlayingOrPausedMessage())
+            coVerify(exactly = 1) { nextAudio(any(), any()) }
+            coVerify(exactly = 1) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
+            verify(exactly = 1) { arrangement.mediaPlayer.start() }
+            verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        }
 
     @Test
     fun givenNextSearchSuspended_whenAnotherChatPlaysBeforeItFindsNothing_thenThatChatKeepsPlaying() = runTest(dispatcher) {

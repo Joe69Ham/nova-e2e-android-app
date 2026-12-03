@@ -177,6 +177,7 @@ class ServicesManager @Inject constructor(
     }
 
     fun stopPlayingAudioMessageService() {
+        PlayingAudioMessageService.isServiceStarted = false
         stopService(PlayingAudioMessageService.newIntent(context))
     }
 

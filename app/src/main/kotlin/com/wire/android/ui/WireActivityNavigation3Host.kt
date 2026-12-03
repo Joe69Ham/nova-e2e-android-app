@@ -184,7 +184,7 @@ private fun WireActivityNavigation3ThemedHost(
         },
         onNavigationChanged = WireNavigationDiagnostics::navigation,
     )
-    // During composition, before entry disposal, so onCleared sees this navigation's chat ids.
+    // Same composition as NavDisplay, before its entry disposal, so onCleared sees this stack.
     val conversationHost = remember { Any() }
     dependencies.appGraph.openConversationRoutes.attach(conversationHost, runtime.backStack)
     DisposableEffect(conversationHost) {

@@ -592,22 +592,19 @@ class ConversationAudioMessagePlayer
     }
 
     /**
-     * Stops [playback] only while it is still current, on
-     * [com.wire.android.util.dispatchers.DispatcherProvider.main]. The check, id clear, reset,
-     * service stop, focus release and observer cancel do not suspend. Stopped, Completed and
-     * position 0 are then emitted like [stop], so [playingAudioMessageFlow] drops the chat-list
-     * row. A later [playAudio] bumps [playGeneration]; clearing the id fails the queued-to-play check.
+     * Stops [playback] only while it is still current. [androidx.lifecycle.ViewModel.onCleared]
+     * calls this directly on the main thread. The check, id clear, reset, service stop, focus
+     * release and observer cancel do not suspend. Returns whether Stopped, Completed and
+     * position 0 still have to be emitted. Clearing the id fails a queued autoplay check.
      */
-    internal suspend fun stopIfStill(playback: LeavePlayback) = withContext(dispatchers.main()) {
+    internal fun stopLeaving(playback: LeavePlayback): Boolean {
         val current = currentAudioMessageId
         if (current == null ||
             current != MessageIdWrapper(playback.conversationId, playback.messageId) ||
             playGeneration != playback.generation ||
             !directPlaybackState.activeForLeave()
-        ) return@withContext
+        ) return false
         val fetching = directPlaybackState == AudioMediaPlayingState.Fetching
-        val conversationId = playback.conversationId
-        val messageId = playback.messageId
         currentAudioMessageId = null
         directPlaybackState = AudioMediaPlayingState.Stopped
         if (!fetching) audioMediaPlayer.reset()
@@ -615,6 +612,12 @@ class ConversationAudioMessagePlayer
         audioFocusHelper.abandon()
         deletionObserverJob?.cancel()
         deletionObserverJob = null
+        return true
+    }
+
+    internal suspend fun emitLeaveStopped(playback: LeavePlayback) {
+        val conversationId = playback.conversationId
+        val messageId = playback.messageId
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Stopped)
         )
@@ -622,6 +625,10 @@ class ConversationAudioMessagePlayer
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Completed)
         )
         seekToAudioPosition.emit(MessageIdWrapper(conversationId, messageId) to 0)
+    }
+
+    internal suspend fun stopIfStill(playback: LeavePlayback) = withContext(dispatchers.main()) {
+        if (stopLeaving(playback)) emitLeaveStopped(playback)
     }
 
     private fun markPlayback(conversationId: ConversationId, messageId: String, state: AudioMediaPlayingState) {

@@ -20,36 +20,39 @@ package com.wire.android.navigation
 import androidx.navigation3.runtime.NavKey
 import com.wire.android.ui.home.conversations.ConversationRoute
 import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 /**
- * Open conversation ids of the activity host that currently owns this register.
+ * Open chats of the activity host that currently owns this register.
  *
- * Only ids are kept, not routes or their arguments. A second host cannot replace the owner's
- * ids; [detach] clears them only for the owner. Updated on the main thread during composition.
+ * Each entry is the account id plus the conversation id, not the route or its arguments.
+ * A second host cannot replace the owner's ids; [detach] clears them only for the owner.
+ * Updated on the main thread during composition, before entry disposal.
  */
 @SingleIn(AppScope::class)
 class OpenConversationRoutes @Inject constructor() {
     private var owner: Any? = null
-    private var openIds: Set<Pair<String, String>> = emptySet()
+    private var openChats: Set<Pair<Pair<String, String>, Pair<String, String>>> = emptySet()
 
     fun attach(host: Any, keys: Iterable<NavKey>) {
         if (owner != null && owner !== host) return
         owner = host
-        openIds = keys.mapNotNull { key ->
+        openChats = keys.mapNotNull { key ->
             val route = key as? ConversationRoute ?: return@mapNotNull null
-            route.conversationId.value to route.conversationId.domain
+            (route.sessionId.value to route.sessionId.domain) to
+                (route.conversationId.value to route.conversationId.domain)
         }.toSet()
     }
 
     fun detach(host: Any) {
         if (owner !== host) return
         owner = null
-        openIds = emptySet()
+        openChats = emptySet()
     }
 
-    fun contains(conversationId: ConversationId): Boolean =
-        (conversationId.value to conversationId.domain) in openIds
+    fun contains(accountId: UserId, conversationId: ConversationId): Boolean =
+        (accountId.value to accountId.domain) to (conversationId.value to conversationId.domain) in openChats
 }

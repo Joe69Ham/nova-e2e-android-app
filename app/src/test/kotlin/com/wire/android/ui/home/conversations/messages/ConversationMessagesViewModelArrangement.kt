@@ -38,6 +38,7 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.conversation.ConversationDetails
 import com.wire.kalium.logic.data.conversation.MutedConversationStatus
 import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.data.id.TeamId
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.feature.asset.GetMessageAssetUseCase
@@ -135,6 +136,7 @@ class ConversationMessagesViewModelArrangement {
     private var stopsAudioOnLeave: Boolean = true
     private var openConversationRoutes: OpenConversationRoutes = OpenConversationRoutes()
     private var applicationScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+    private var currentAccount: UserId = UserId("user", "wire.test")
 
     private val viewModel: ConversationMessagesViewModel by lazy {
         ConversationMessagesViewModel(
@@ -159,6 +161,7 @@ class ConversationMessagesViewModelArrangement {
             networkStateObserver,
             openConversationRoutes,
             applicationScope,
+            currentAccount,
         )
     }
 
@@ -182,6 +185,8 @@ class ConversationMessagesViewModelArrangement {
         coEvery { conversationAudioMessagePlayer.audioSpeed } returns flowOf(AudioSpeed.NORMAL)
         coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns flowOf(PlayingAudioMessage.None)
         every { conversationAudioMessagePlayer.leavePlayback(any()) } returns null
+        every { conversationAudioMessagePlayer.stopLeaving(any()) } returns true
+        coEvery { conversationAudioMessagePlayer.emitLeaveStopped(any()) } returns Unit
         coEvery { conversationAudioMessagePlayer.stopIfStill(any()) } returns Unit
         coEvery { isWireCellFeatureEnabled() } returns false
     }
