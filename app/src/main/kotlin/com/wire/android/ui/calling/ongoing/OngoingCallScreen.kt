@@ -42,10 +42,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetScaffoldState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -66,7 +64,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -80,7 +77,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
@@ -92,14 +88,12 @@ import com.wire.android.BuildConfig
 import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
-import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloControlCard
-import com.wire.android.ui.calling.common.NovaHaloTitle
-import com.wire.android.ui.calling.common.NovaHaloVideoHeader
+import com.wire.android.ui.calling.common.NovaHaloReachableColumn
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
@@ -126,7 +120,6 @@ import com.wire.android.ui.calling.ongoing.incallreactions.PreviewInCallReaction
 import com.wire.android.ui.calling.ongoing.incallreactions.drawInCallReactions
 import com.wire.android.ui.calling.ongoing.incallreactions.rememberInCallReactionsState
 import com.wire.android.ui.calling.ongoing.participantslist.ParticipantList
-import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.calling.ongoing.participantsview.VerticalCallingPager
 import com.wire.android.ui.calling.ongoing.toast.InCallToast
 import com.wire.android.ui.calling.ongoing.toast.InCallToastPanel
@@ -135,6 +128,7 @@ import com.wire.android.ui.common.HandleActions
 import com.wire.android.ui.common.banner.PreviewSecurityClassificationBannerState
 import com.wire.android.ui.common.banner.SecurityClassificationBannerForConversation
 import com.wire.android.ui.common.bottomsheet.SheetScrimState
+import com.wire.android.ui.common.bottomsheet.WireBottomSheetDefaults
 import com.wire.android.ui.common.bottomsheet.WireBottomSheetScaffold
 import com.wire.android.ui.common.bottomsheet.WireDragHandle
 import com.wire.android.ui.common.bottomsheet.WireSheetValue
@@ -397,24 +391,14 @@ private fun OngoingCallContent(
     val isConnecting = participants.isEmpty()
     val audioOnly = !callState.isCameraOn && participants.none { it.isCameraOn || it.isSharingScreen }
     val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
-    val showHalo = audioOnly && !isGroupCall
-    val showTiles = !showHalo
-    val selfParticipant = participants.firstOrNull { it.isSelfUser }
-    val otherParticipant = participants.firstOrNull { !it.isSelfUser }
-    val oneOnOnePair = participants.size == 2 && selfParticipant != null && otherParticipant != null
-    val showOneOnOneVideo = showTiles && !isGroupCall && oneOnOnePair
-    // Flip moves into the card only on the 1:1 video layout. Full-screen and group tiles keep their own flip button.
-    val showFlipInCard = showOneOnOneVideo && callState.isCameraOn && selectedParticipantForFullScreen == null
     Box(modifier = Modifier.fillMaxSize()) {
-        NovaHaloBackdrop()
+        if (audioOnly) {
+            NovaHaloBackdrop()
+        }
     WireBottomSheetScaffold(
         topBar = {
             OngoingCallTopBar(
-                conversationName = if (showHalo || isGroupCall || showOneOnOneVideo) {
-                    ""
-                } else {
-                    callDisplayName(callState.conversationName)
-                },
+                conversationName = callDisplayName(callState.conversationName),
                 isCbrEnabled = callState.isCbrEnabled,
                 onCollapse = onCollapse,
                 protocolInfo = callState.protocolInfo,
@@ -446,8 +430,8 @@ private fun OngoingCallContent(
         },
         sheetPeekHeight = with(LocalDensity.current) { sheetPeekHeight.toDp() },
         scaffoldState = scaffoldState,
-        sheetContainerColor = Color.Transparent,
-        containerColor = Color.Transparent,
+        sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
+        containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
         sheetShadowElevation = dimensions().spacing0x,
         sheetMaxWidth = LocalConfiguration.current.screenWidthDp.dp,
         sheetScrim = SheetScrimState.Visible {
@@ -460,14 +444,12 @@ private fun OngoingCallContent(
                 conversationId = callState.conversationId,
                 isMuted = callState.isMuted ?: true,
                 isCameraOn = callState.isCameraOn,
-                isOnFrontCamera = callState.isOnFrontCamera,
                 isSpeakerOn = callState.isSpeakerOn,
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 isGroupCall = isGroupCall,
-                showFlipInCard = showFlipInCard,
-                flipCamera = flipCamera,
+                topBarHeightPx = topBarHeight,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
                 onHangUpCall = hangUpCall,
@@ -518,7 +500,7 @@ private fun OngoingCallContent(
                 .padding(internalPadding)
                 .fillMaxSize()
         ) {
-            if (showHalo) {
+            if (audioOnly) {
                 NovaHaloActiveIdentity(
                     name = callDisplayName(callState.conversationName),
                     status = if (isConnecting) {
@@ -538,26 +520,8 @@ private fun OngoingCallContent(
                         .padding(dimensions().spacing4x)
                 )
             }
-            if (showTiles) Column(modifier = Modifier.fillMaxSize()) {
-                if (isGroupCall) {
-                    NovaHaloTitle(
-                        name = callDisplayName(callState.conversationName),
-                        status = if (isConnecting) {
-                            stringResource(id = R.string.calling_screen_connecting_until_call_established)
-                        } else {
-                            stringResource(R.string.calling_halo_participants, participants.size)
-                        },
-                        statusColor = NovaHalo.TextSecondary,
-                        liveDot = false,
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .padding(top = dimensions().spacing4x, bottom = dimensions().spacing12x)
-                    )
-                }
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+            if (!audioOnly) BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
             ) {
                 LaunchedEffect(this.maxHeight.value) {
                     inCallReactionsState.updateHeight(this@BoxWithConstraints.maxHeight.value)
@@ -606,57 +570,37 @@ private fun OngoingCallContent(
                             }
                         }
 
-                        val fullscreenParticipant = uiCallParticipantToShowOnFullScreen
-                        when {
-                            showOneOnOneVideo && fullscreenParticipant == null &&
-                                otherParticipant != null && selfParticipant != null -> {
-                                NovaHaloOneOnOneVideo(
-                                    callState = callState,
-                                    other = otherParticipant,
-                                    self = selfParticipant,
-                                    height = this@BoxWithConstraints.maxHeight,
-                                    name = callDisplayName(callState.conversationName),
-                                    requestVideoStreams = requestVideoStreams,
-                                    setVideoPreview = setVideoPreview,
-                                    clearVideoPreview = clearVideoPreview,
-                                    flipCamera = flipCamera,
-                                    othersVideosDisabled = othersVideosDisabled,
-                                    onSelectParticipant = onSelectedParticipant,
-                                )
-                            }
-                            fullscreenParticipant != null -> {
-                                FullScreenTile(
-                                    callState = callState,
-                                    selectedParticipant = fullscreenParticipant,
-                                    height = this@BoxWithConstraints.maxHeight,
-                                    onDoubleTap = {
-                                        onSelectedParticipant(null)
-                                    },
-                                    requestVideoStreams = requestVideoStreams,
-                                    setVideoPreview = setVideoPreview,
-                                    clearVideoPreview = clearVideoPreview,
-                                    isOnFrontCamera = callState.isOnFrontCamera,
-                                    flipCamera = flipCamera,
-                                    othersVideosDisabled = othersVideosDisabled,
-                                )
-                            }
-                            else -> {
-                                VerticalCallingPager(
-                                    participants = participants,
-                                    isSelfUserCameraOn = callState.isCameraOn,
-                                    isSelfUserMuted = callState.isMuted ?: true,
-                                    isOnFrontCamera = callState.isOnFrontCamera,
-                                    contentHeight = this@BoxWithConstraints.maxHeight,
-                                    contentWidth = this@BoxWithConstraints.maxWidth,
-                                    onSelfVideoPreviewCreated = setVideoPreview,
-                                    onSelfClearVideoPreview = clearVideoPreview,
-                                    requestVideoStreams = requestVideoStreams,
-                                    recentReactions = recentReactions,
-                                    onDoubleTap = onSelectedParticipant,
-                                    flipCamera = flipCamera,
-                                    othersVideosDisabled = othersVideosDisabled,
-                                )
-                            }
+                        uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
+                            FullScreenTile(
+                                callState = callState,
+                                selectedParticipant = uiCallParticipantToShowOnFullScreen,
+                                height = this@BoxWithConstraints.maxHeight,
+                                onDoubleTap = {
+                                    onSelectedParticipant(null)
+                                },
+                                requestVideoStreams = requestVideoStreams,
+                                setVideoPreview = setVideoPreview,
+                                clearVideoPreview = clearVideoPreview,
+                                isOnFrontCamera = callState.isOnFrontCamera,
+                                flipCamera = flipCamera,
+                                othersVideosDisabled = othersVideosDisabled,
+                            )
+                        } ?: run {
+                            VerticalCallingPager(
+                                participants = participants,
+                                isSelfUserCameraOn = callState.isCameraOn,
+                                isSelfUserMuted = callState.isMuted ?: true,
+                                isOnFrontCamera = callState.isOnFrontCamera,
+                                contentHeight = this@BoxWithConstraints.maxHeight,
+                                contentWidth = this@BoxWithConstraints.maxWidth,
+                                onSelfVideoPreviewCreated = setVideoPreview,
+                                onSelfClearVideoPreview = clearVideoPreview,
+                                requestVideoStreams = requestVideoStreams,
+                                recentReactions = recentReactions,
+                                onDoubleTap = onSelectedParticipant,
+                                flipCamera = flipCamera,
+                                othersVideosDisabled = othersVideosDisabled,
+                            )
                         }
                         InCallToastPanel(
                             items = toasts,
@@ -667,7 +611,6 @@ private fun OngoingCallContent(
                         )
                     }
                 }
-            }
             }
             AnimatedVisibility(
                 visible = showInCallReactionsPanel && inCallReactionsEnabled,
@@ -719,17 +662,22 @@ private fun OngoingCallTopBar(
             onNavigationPressed = onCollapse,
             titleContent = {
                 Row(
-                    modifier = Modifier.padding(
-                        start = dimensions().spacing6x,
-                        end = dimensions().spacing6x
-                    )
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = dimensions().spacing6x,
+                            end = dimensions().spacing6x
+                        )
                 ) {
                     Text(
                         text = conversationName,
                         style = MaterialTheme.wireTypography.title02,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() }
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .semantics { heading() }
                     )
                     ConversationVerificationIcons(
                         protocolInfo,
@@ -762,86 +710,23 @@ private fun OngoingCallTopBar(
     }
 }
 
-/** 1:1 video: the other person fills the screen, own picture is a small tile at the top end. */
-@Composable
-private fun NovaHaloOneOnOneVideo(
-    callState: CallState,
-    other: UICallParticipant,
-    self: UICallParticipant,
-    height: Dp,
-    name: String,
-    requestVideoStreams: (participants: List<UICallParticipant>) -> Unit,
-    setVideoPreview: (View) -> Unit,
-    clearVideoPreview: () -> Unit,
-    flipCamera: () -> Unit,
-    othersVideosDisabled: Boolean,
-    onSelectParticipant: (SelectedParticipant) -> Unit,
-) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        FullScreenTile(
-            callState = callState,
-            selectedParticipant = other,
-            height = height,
-            onDoubleTap = { _ ->
-                onSelectParticipant(SelectedParticipant(other.id, other.clientId, other.isSelfUser))
-            },
-            requestVideoStreams = requestVideoStreams,
-            setVideoPreview = setVideoPreview,
-            clearVideoPreview = clearVideoPreview,
-            isOnFrontCamera = callState.isOnFrontCamera,
-            flipCamera = flipCamera,
-            othersVideosDisabled = othersVideosDisabled,
-            contentPadding = 0.dp,
-        )
-        val selfTileWidth = NOVA_HALO_SELF_TILE_WIDTH_DP.dp
-        NovaHaloVideoHeader(
-            name = name,
-            status = null,
-            topPadding = 12.dp,
-            endPadding = selfTileWidth + 28.dp,
-            modifier = Modifier.align(Alignment.TopStart),
-        )
-        ParticipantTile(
-            participantTitleState = self,
-            isSelfUserMuted = callState.isMuted ?: true,
-            isSelfUserCameraOn = callState.isCameraOn,
-            onSelfUserVideoPreviewCreated = setVideoPreview,
-            onClearSelfUserVideoPreview = clearVideoPreview,
-            isOnFrontCamera = callState.isOnFrontCamera,
-            flipCamera = flipCamera,
-            othersVideosDisabled = othersVideosDisabled,
-            shouldFillSelfUserCameraPreview = true,
-            showFlipCameraButton = false,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 12.dp, end = 16.dp)
-                .size(width = selfTileWidth, height = selfTileWidth * 4 / 3)
-                .clip(RoundedCornerShape(16.dp)),
-        )
-    }
-}
-
-private const val NOVA_HALO_SELF_TILE_WIDTH_DP = 108
-
 @Composable
 private fun CallingControls(
     conversationId: ConversationId,
     isMuted: Boolean,
     isCameraOn: Boolean,
-    isOnFrontCamera: Boolean,
     isSpeakerOn: Boolean,
     isShowingCallReactions: Boolean,
     isConnecting: Boolean,
     inCallReactionsEnabled: Boolean,
     isGroupCall: Boolean,
-    showFlipInCard: Boolean,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
     onHangUpCall: () -> Unit,
     onToggleVideo: () -> Unit,
-    flipCamera: () -> Unit,
     onCallReactionsClick: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
+    topBarHeightPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val cameraClick = rememberCallingCameraClick(
@@ -855,7 +740,7 @@ private fun CallingControls(
     val reactions = if (inCallReactionsEnabled) {
         NovaHaloButton(
             icon = R.drawable.ic_incall_reactions,
-            label = "😊",
+            label = stringResource(R.string.calling_halo_reactions),
             contentDescription = stringResource(
                 if (isShowingCallReactions) {
                     R.string.content_description_calling_in_call_reactions_hide
@@ -870,30 +755,14 @@ private fun CallingControls(
     } else {
         null
     }
-    val flip = if (showFlipInCard) {
-        NovaHaloButton(
-            icon = R.drawable.ic_flip_camera,
-            label = stringResource(R.string.calling_halo_flip),
-            contentDescription = stringResource(R.string.calling_halo_flip),
-            stateDescription = stringResource(
-                if (isOnFrontCamera) {
-                    R.string.content_description_calling_flip_camera_off
-                } else {
-                    R.string.content_description_calling_flip_camera_on
-                }
-            ),
-            style = NovaHaloButtonStyle.Neutral,
-            onClick = flipCamera,
-        )
-    } else {
-        null
-    }
-    val buttons = if (showFlipInCard) {
-        listOfNotNull(mic, camera, flip, speaker, reactions, end)
-    } else {
-        listOfNotNull(mic, speaker, camera, reactions, end)
-    }
-    Column(modifier = modifier.padding(horizontal = dimensions().spacing16x)) {
+    val buttons = listOfNotNull(mic, speaker, camera, reactions, end)
+    val density = LocalDensity.current
+    val belowTopBar = LocalConfiguration.current.screenHeightDp.dp - with(density) { topBarHeightPx.toDp() }
+    NovaHaloReachableColumn(
+        fontScale = density.fontScale,
+        heightCap = belowTopBar.coerceAtLeast(1.dp),
+        modifier = modifier.padding(horizontal = dimensions().spacing16x),
+    ) {
         NovaHaloControlCard(buttons = buttons)
         SecurityClassificationBannerForConversation(conversationId)
     }

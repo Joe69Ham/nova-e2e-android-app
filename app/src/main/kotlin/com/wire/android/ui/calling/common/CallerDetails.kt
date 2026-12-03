@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,10 +78,9 @@ fun CallerDetails(
     proteusVerificationStatus: Conversation.VerificationStatus?,
     onMinimiseScreen: () -> Unit,
     modifier: Modifier = Modifier,
-    statusOverride: String? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -108,7 +107,17 @@ fun CallerDetails(
                 style = MaterialTheme.wireTypography.title03,
             )
         }
-        Row(modifier = Modifier.padding(top = dimensions().spacing24x)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    top = dimensions().spacing24x,
+                    start = dimensions().spacing16x,
+                    end = dimensions().spacing16x,
+                ),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = when (conversationName) {
                     is ConversationName.Known -> conversationName.name
@@ -117,7 +126,12 @@ fun CallerDetails(
                 },
                 color = colorsScheme().onBackground,
                 style = MaterialTheme.wireTypography.title01,
-                modifier = Modifier.semantics { heading() }
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .semantics { heading() }
             )
 
             ConversationVerificationIcons(
@@ -145,7 +159,7 @@ fun CallerDetails(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val callingLabel = statusOverride ?: if (groupCallerName != null) {
+            val callingLabel = if (groupCallerName != null) {
                     if (conversationTypeForCall == ConversationTypeForCall.Conference) {
                         stringResource(R.string.calling_label_incoming_call_someone_calling)
                     } else {

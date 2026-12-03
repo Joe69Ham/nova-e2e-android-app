@@ -17,69 +17,90 @@
  */
 package com.wire.android.ui.calling.common
 
-import com.wire.android.ui.calling.ongoing.participantsview.participantSpeakerState
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class NovaHaloFormatTest {
 
     @Test
-    fun givenSecondsOnly_thenMinutesAndSeconds() {
-        assertEquals("00:07", novaHaloFormatDuration(7))
+    fun givenANarrowPhone_thenFewerButtonsShareTheRowAndTheLastOneStaysInTheCard() {
+        val perRow = novaHaloButtonsPerRow(availableWidthDp = 280f, fontScale = 1f)
+        val buttons = 6
+        val rows = novaHaloButtonRowCount(buttons, perRow)
+        assertEquals(2, perRow)
+        assertEquals(3, rows)
+        assertTrue(novaHaloHangUpVisible(buttonCount = buttons, perRow = perRow, visibleRows = rows))
     }
 
     @Test
-    fun givenFourMinutes_thenLikeTheDesign() {
-        assertEquals("04:27", novaHaloFormatDuration(267))
+    fun givenLargeText_thenEachRowHoldsFewerButtonsSoTheLabelCanUseTheWidth() {
+        val normal = novaHaloButtonsPerRow(availableWidthDp = 360f, fontScale = 1f)
+        val large = novaHaloButtonsPerRow(availableWidthDp = 360f, fontScale = 2f)
+        assertTrue(large < normal)
+        assertEquals(1, large)
+        val rows = novaHaloButtonRowCount(buttonCount = 5, perRow = large)
+        assertTrue(novaHaloHangUpVisible(buttonCount = 5, perRow = large, visibleRows = rows))
     }
 
     @Test
-    fun givenMoreThanOneHour_thenHoursFirst() {
-        assertEquals("1:02:03", novaHaloFormatDuration(3723))
+    fun givenTheCardIsClippedToOneRow_thenHangUpOnALaterRowIsNotVisible() {
+        val perRow = novaHaloButtonsPerRow(availableWidthDp = 280f, fontScale = 1f)
+        assertFalse(novaHaloHangUpVisible(buttonCount = 6, perRow = perRow, visibleRows = 1))
     }
 
     @Test
-    fun givenANarrowPhone_thenButtonsWrapAndTheStageScrolls() {
-        assertEquals(5, novaHaloButtonsPerRow(272f))
-        assertEquals(2, novaHaloButtonRowCount(buttonCount = 6, perRow = novaHaloButtonsPerRow(272f)))
-        assertEquals(1, novaHaloButtonRowCount(buttonCount = 4, perRow = novaHaloButtonsPerRow(272f)))
-        assertTrue(
-            novaHaloStageScrolls(compactHeight = false, fontScale = 1f, buttonRows = 2, wideLayout = false)
-        )
-    }
-
-    @Test
-    fun givenAShortPhoneInLandscape_thenTheStageScrollsAndATallTabletDoesNot() {
-        assertTrue(
-            novaHaloStageScrolls(compactHeight = true, fontScale = 1f, buttonRows = 1, wideLayout = false)
+    fun givenMeasuredContentShorterThanTheSpace_thenTheIdentityDoesNotScroll() {
+        assertFalse(
+            novaHaloIdentityScrolls(availableHeightDp = 800f, measuredContentHeightDp = 400f, fontScale = 1f)
         )
         assertFalse(
-            novaHaloStageScrolls(compactHeight = false, fontScale = 1f, buttonRows = 1, wideLayout = true)
+            novaHaloIdentityScrolls(availableHeightDp = 300f, measuredContentHeightDp = 200f, fontScale = 1f)
         )
     }
 
     @Test
-    fun givenLargeTextOnAPhone_thenTheStageScrollsButATabletStaysPut() {
+    fun givenMeasuredContentTallerThanTheSpace_thenTheIdentityScrolls() {
         assertTrue(
-            novaHaloStageScrolls(compactHeight = false, fontScale = 1.16f, buttonRows = 1, wideLayout = false)
-        )
-        assertFalse(
-            novaHaloStageScrolls(compactHeight = false, fontScale = 1.15f, buttonRows = 1, wideLayout = false)
-        )
-        assertFalse(
-            novaHaloStageScrolls(compactHeight = false, fontScale = 1.4f, buttonRows = 2, wideLayout = true)
+            novaHaloIdentityScrolls(availableHeightDp = 400f, measuredContentHeightDp = 420f, fontScale = 1f)
         )
         assertTrue(
-            novaHaloStageScrolls(compactHeight = true, fontScale = 1f, buttonRows = 1, wideLayout = true)
+            novaHaloIdentityScrolls(availableHeightDp = 0f, measuredContentHeightDp = 10f, fontScale = 1f)
         )
     }
 
     @Test
-    fun givenASpeakingTile_thenTalkBackHearsTheSpeakerAndAQuietTileStaysUnlabelled() {
-        assertEquals("Active speaker", participantSpeakerState(isSpeaking = true, activeSpeakerLabel = "Active speaker"))
-        assertNull(participantSpeakerState(isSpeaking = false, activeSpeakerLabel = "Active speaker"))
+    fun givenLargeTextAndContentThatAlmostFillsTheSpace_thenTheIdentityScrolls() {
+        assertFalse(
+            novaHaloIdentityScrolls(availableHeightDp = 400f, measuredContentHeightDp = 390f, fontScale = 1f)
+        )
+        assertTrue(
+            novaHaloIdentityScrolls(availableHeightDp = 400f, measuredContentHeightDp = 390f, fontScale = 1.8f)
+        )
+        assertFalse(
+            novaHaloIdentityScrolls(availableHeightDp = 900f, measuredContentHeightDp = 500f, fontScale = 2f)
+        )
+    }
+
+    @Test
+    fun givenContentNotMeasuredYet_thenTheIdentityDoesNotScroll() {
+        assertFalse(
+            novaHaloIdentityScrolls(availableHeightDp = 200f, measuredContentHeightDp = 0f, fontScale = 2f)
+        )
+    }
+
+    @Test
+    fun givenAShortIdentitySlot_thenThePortraitShrinksButKeepsAMinimum() {
+        assertEquals(160f, novaHaloPortraitCapDp(availableHeightDp = 800f, naturalPortraitDp = 160f, fontScale = 1f))
+        assertEquals(72f, novaHaloPortraitCapDp(availableHeightDp = 200f, naturalPortraitDp = 160f, fontScale = 1f))
+        assertEquals(40f, novaHaloPortraitCapDp(availableHeightDp = 200f, naturalPortraitDp = 40f, fontScale = 1f))
+    }
+
+    @Test
+    fun givenALargeRing_thenGlyphsStayUnderTheCap() {
+        assertEquals(NOVA_HALO_MAX_GLYPHS_PER_RING, novaHaloGlyphCount(circumferencePx = 10_000f, spacingPx = 10f))
+        assertEquals(12, novaHaloGlyphCount(circumferencePx = 100f, spacingPx = 50f))
+        assertEquals(0, novaHaloGlyphCount(circumferencePx = 0f, spacingPx = 10f))
     }
 }

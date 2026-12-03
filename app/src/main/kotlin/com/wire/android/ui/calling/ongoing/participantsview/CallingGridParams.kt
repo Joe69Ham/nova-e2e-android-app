@@ -51,9 +51,8 @@ enum class CallingGridParams(
         orientation = Orientation.Vertical,
         { itemsCount ->
             when (itemsCount) {
-                // Tablet (square content): up to 4 tiles in one row.
-                in 0..4 -> itemsCount to 1
-                in 5..6 -> 2 to ceilDiv(itemsCount, 2) // 5 to 6 items show grid with 2 columns
+                in 0..2 -> 1 to itemsCount // up to 2 items show single column
+                in 3..6 -> 2 to ceilDiv(itemsCount, 2) // 4 to 6 items show grid with 2 columns
                 else -> 3 to ceilDiv(itemsCount, 3) // 9 or more items show grid with 3 columns
             }
         }

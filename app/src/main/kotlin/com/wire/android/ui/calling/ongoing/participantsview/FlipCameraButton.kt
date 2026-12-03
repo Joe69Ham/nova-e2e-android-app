@@ -52,7 +52,7 @@ internal fun FlipCameraButton(
         painter = painterResource(R.drawable.ic_flip_camera),
         tint = colorsScheme().onSurface,
         contentDescription = if (isOnFrontCamera) {
-            stringResource(R.string.content_description_calling_flip_camera_off)
+            stringResource(R.string.content_description_calling_flip_camera_on)
         } else {
             stringResource(R.string.content_description_calling_flip_camera_on)
         }

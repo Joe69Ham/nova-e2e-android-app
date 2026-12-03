@@ -24,9 +24,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.view.View
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,7 +33,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalContext
@@ -55,8 +51,8 @@ import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.CallerDetails
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
-import com.wire.android.ui.calling.common.NovaHaloControlCard
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
+import com.wire.android.ui.calling.common.NovaHaloOverVideo
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.NovaHalo
@@ -392,13 +388,7 @@ private fun IncomingCallContent(
     if (audioOnly) {
         NovaHaloStage(
             name = callDisplayName(callState.conversationName),
-            status = if (groupCallerName != null ||
-                callState.conversationTypeForCall == ConversationTypeForCall.Conference
-            ) {
-                ringingSubtitle(groupCallerName, callState.conversationTypeForCall)
-            } else {
-                stringResource(R.string.calling_halo_incoming_call)
-            },
+            status = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
             phase = NovaHaloPhase.Ringing,
@@ -415,40 +405,33 @@ private fun IncomingCallContent(
             belowTitle = belowTitle,
         )
     } else {
-        Box(modifier = Modifier.fillMaxSize()) {
-            CallVideoPreview(
-                isCameraOn = callState.isCameraOn,
-                onVideoPreviewCreated = onVideoPreviewCreated,
-                onSelfClearVideoPreview = onSelfClearVideoPreview
-            )
-            CallerDetails(
-                conversationId = callState.conversationId,
-                conversationName = callState.conversationName,
-                isCameraOn = callState.isCameraOn,
-                isCbrEnabled = callState.isCbrEnabled,
-                avatarAssetId = callState.avatarAssetId,
-                conversationTypeForCall = callState.conversationTypeForCall,
-                membership = callState.membership,
-                groupCallerName = groupCallerName,
-                protocolInfo = callState.protocolInfo,
-                mlsVerificationStatus = callState.mlsVerificationStatus,
-                proteusVerificationStatus = callState.proteusVerificationStatus,
-                onMinimiseScreen = onMinimiseScreen,
-                accentId = callState.accentId,
-                statusOverride = if (groupCallerName == null) {
-                    stringResource(R.string.calling_halo_incoming_video_call)
-                } else {
-                    null
-                },
-            )
-            NovaHaloControlCard(
-                buttons = buttons,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(start = dimensions().spacing16x, end = dimensions().spacing16x, bottom = dimensions().spacing16x)
-            )
-        }
+        NovaHaloOverVideo(
+            buttons = buttons,
+            preview = {
+                CallVideoPreview(
+                    isCameraOn = callState.isCameraOn,
+                    onVideoPreviewCreated = onVideoPreviewCreated,
+                    onSelfClearVideoPreview = onSelfClearVideoPreview
+                )
+            },
+            details = {
+                CallerDetails(
+                    conversationId = callState.conversationId,
+                    conversationName = callState.conversationName,
+                    isCameraOn = callState.isCameraOn,
+                    isCbrEnabled = callState.isCbrEnabled,
+                    avatarAssetId = callState.avatarAssetId,
+                    conversationTypeForCall = callState.conversationTypeForCall,
+                    membership = callState.membership,
+                    groupCallerName = groupCallerName,
+                    protocolInfo = callState.protocolInfo,
+                    mlsVerificationStatus = callState.mlsVerificationStatus,
+                    proteusVerificationStatus = callState.proteusVerificationStatus,
+                    onMinimiseScreen = onMinimiseScreen,
+                    accentId = callState.accentId,
+                )
+            },
+        )
     }
 }
 
