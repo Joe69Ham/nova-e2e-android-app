@@ -61,6 +61,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +114,7 @@ fun ParticipantTile(
     isZoomingEnabled: Boolean = false,
     recentReaction: String? = null,
     inCallReactionsEnabled: Boolean = BuildConfig.CALL_REACTIONS_ENABLED,
+    showFlipCameraButton: Boolean = true,
 ) {
     Surface(
         modifier = modifier
@@ -195,7 +198,7 @@ fun ParticipantTile(
             )
 
             // Layer 5: Flip camera button (top-right)
-            if (participantTitleState.isSelfUser && isSelfUserCameraOn) {
+            if (showFlipCameraButton && participantTitleState.isSelfUser && isSelfUserCameraOn) {
                 FlipCameraButton(
                     modifier = Modifier.align(Alignment.TopEnd),
                     isOnFrontCamera = isOnFrontCamera,
@@ -244,12 +247,12 @@ private val activeSpeakerBorderModifier
         .border(
             width = dimensions().spacing3x,
             shape = RoundedCornerShape(dimensions().corner8x),
-            color = colorsScheme().primary
+            color = com.wire.android.ui.calling.common.NovaHalo.Teal
         )
         .border(
             width = dimensions().spacing6x,
             shape = RoundedCornerShape(dimensions().corner9x),
-            color = colorsScheme().background
+            color = Color.Transparent
         )
 
 @Composable
@@ -431,10 +434,14 @@ private fun UsernameTile(
     modifier: Modifier = Modifier,
 ) {
     val color =
-        if (isSpeaking) colorsScheme().primary else darkColorsScheme().inverseOnSurface
+        if (isSpeaking) com.wire.android.ui.calling.common.NovaHalo.Teal else darkColorsScheme().inverseOnSurface
+    val speakerState = participantSpeakerState(
+        isSpeaking = isSpeaking,
+        activeSpeakerLabel = stringResource(R.string.content_description_calling_active_speaker),
+    )
     val nameLabelColor =
         when {
-            isSpeaking -> colorsScheme().onPrimary
+            isSpeaking -> Color(0xFF0B1A24)
             hasEstablishedAudio -> darkColorsScheme().onSurface
             else -> darkColorsScheme().secondaryText
         }
@@ -454,7 +461,15 @@ private fun UsernameTile(
                 text = name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (speakerState != null) {
+                            Modifier.semantics { stateDescription = speakerState }
+                        } else {
+                            Modifier
+                        }
+                    ),
             )
             if (!hasEstablishedAudio) {
                 Text(
@@ -485,12 +500,16 @@ private fun MicrophoneTile(
                     .padding(dimensions().spacing3x)
                     .size(dimensions().spacing16x),
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_participant_muted),
-                tint = darkColorsScheme().error,
+                tint = com.wire.android.ui.calling.common.NovaHalo.Red,
                 contentDescription = stringResource(R.string.content_description_calling_participant_muted)
             )
         }
     }
 }
+
+/** TalkBack state of a tile. The camera flip control stays its own button. */
+internal fun participantSpeakerState(isSpeaking: Boolean, activeSpeakerLabel: String): String? =
+    if (isSpeaking) activeSpeakerLabel else null
 
 enum class PreviewTileShape(val width: Dp, val height: Dp) {
     Regular(width = 175.dp, height = 140.dp),
