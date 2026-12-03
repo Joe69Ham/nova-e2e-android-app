@@ -154,28 +154,33 @@ fun IncomingCallScreen(
         }
     }
 
-    // Nur „Mit Video“ setzt das. Benachrichtigung und „Nur Audio“ bleiben false, auch wenn der Snapshot schon Video zeigt.
-    var answerWithVideo by remember { mutableStateOf(false) }
+    var acceptAttemptId by remember { mutableStateOf<Long?>(null) }
+    var acceptCameraGranted by remember { mutableStateOf(false) }
 
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            // STARTED/STOPPED erst jetzt, und immer: AnswerCall liest Kaliums isCameraOn, nicht den UI-Stand.
-            sharedCallingViewModel.setCameraThen(incomingAnswerEnablesCamera(answerWithVideo)) {
-                incomingCallViewModel.acceptCall()
-            }
+            val attemptId = acceptAttemptId ?: return@AudioPermissionCheckFlow
+            // Die Kamera schreibt das ViewModel, und nur für diesen Versuch. Ein verworfenes Ergebnis kommt hier nicht an.
+            incomingCallViewModel.onAcceptPermission(
+                attemptId = attemptId,
+                microphoneGranted = true,
+                cameraGranted = acceptCameraGranted,
+            )
         },
         onPermissionDenied = {
             persistMicResult(MicrophoneStoredResult.Denied)
+            acceptAttemptId?.let(incomingCallViewModel::abandonAccept)
             showMicSettingsHint()
         },
         onPermanentPermissionDecline = {
             persistMicResult(MicrophoneStoredResult.Denied, permanentlyDenied = true)
+            acceptAttemptId?.let(incomingCallViewModel::abandonAccept)
             showMicSettingsHint()
         }
     )
 
-    fun beginAccept() {
+    fun beginMicPermission() {
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
@@ -193,7 +198,10 @@ fun IncomingCallScreen(
                 micExplanationNeedsUnlock = true
                 showMicExplanation = true
             }
-            LockScreenAcceptDecision.ShowPermanentDenial -> showMicSettingsHint()
+            LockScreenAcceptDecision.ShowPermanentDenial -> {
+                acceptAttemptId?.let(incomingCallViewModel::abandonAccept)
+                showMicSettingsHint()
+            }
         }
     }
 
@@ -226,6 +234,20 @@ fun IncomingCallScreen(
         } else {
             audioPermissionCheck.launch()
         }
+    }
+
+    fun beginAudioAccept() {
+        val attemptId = incomingCallViewModel.reserveAccept(withVideo = false) ?: return
+        acceptAttemptId = attemptId
+        acceptCameraGranted = false
+        beginMicPermission()
+    }
+
+    fun onVideoPermission(attemptId: Long, cameraGranted: Boolean) {
+        if (!incomingCallViewModel.isAcceptAttemptCurrent(attemptId)) return
+        acceptAttemptId = attemptId
+        acceptCameraGranted = cameraGranted
+        beginMicPermission()
     }
 
     with(incomingCallViewModel) {
@@ -276,7 +298,7 @@ fun IncomingCallScreen(
     LaunchedEffect(shouldTryToAnswerCallAutomatically, microphonePromptLoaded) {
         if (shouldTryToAnswerCallAutomatically && microphonePromptLoaded) {
             appLogger.d("IncomingCall - Trying to automatically accept the call")
-            beginAccept()
+            beginAudioAccept()
         }
     }
     DisposableEffect(lifecycleOwner) {
@@ -386,8 +408,6 @@ fun IncomingCallScreen(
     with(sharedCallingViewModel) {
         IncomingCallContent(
             callState = callState,
-            setCameraThen = ::setCameraThen,
-            pinCamera = ::pinCamera,
             buttonsEnabled = !incomingCallViewModel.incomingCallState.actionsLocked,
             declineCall = incomingCallViewModel::declineCall,
             // Erst entsperren. Bricht der Nutzer ab, bleibt das Klingeln bedienbar und es wird nichts gesendet.
@@ -396,9 +416,10 @@ fun IncomingCallScreen(
                     incomingCallViewModel.declineWithMessage(text)
                 }
             },
-            acceptCall = ::beginAccept,
-            onExplicitVideo = { answerWithVideo = true },
-            onExplicitAudio = { answerWithVideo = false },
+            onReserveAccept = incomingCallViewModel::reserveAccept,
+            onAudioAccept = ::beginAudioAccept,
+            onVideoPermission = ::onVideoPermission,
+            onAbandonAccept = incomingCallViewModel::abandonAccept,
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(
                     PermissionPermanentlyDeniedDialogState.Visible(
@@ -421,6 +442,7 @@ fun IncomingCallScreen(
             onDismiss = {
                 showMicExplanation = false
                 persistMicResult(MicrophoneStoredResult.Denied)
+                acceptAttemptId?.let(incomingCallViewModel::abandonAccept)
             },
             optionButton1Properties = WireDialogButtonProperties(
                 text = stringResource(
@@ -438,6 +460,7 @@ fun IncomingCallScreen(
                 onClick = {
                     showMicExplanation = false
                     persistMicResult(MicrophoneStoredResult.Denied)
+                    acceptAttemptId?.let(incomingCallViewModel::abandonAccept)
                 },
             ),
         )
@@ -480,14 +503,13 @@ private fun QuickReplyProblemDialog(declined: Boolean, chatFailed: Boolean, onCl
 @Composable
 private fun IncomingCallContent(
     callState: CallState,
-    setCameraThen: (on: Boolean, then: () -> Unit) -> Unit,
-    pinCamera: (Boolean) -> Unit = {},
     buttonsEnabled: Boolean = true,
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
-    acceptCall: () -> Unit,
-    onExplicitVideo: () -> Unit = {},
-    onExplicitAudio: () -> Unit = {},
+    onReserveAccept: (Boolean) -> Long? = { null },
+    onAudioAccept: () -> Unit = {},
+    onVideoPermission: (attemptId: Long, cameraGranted: Boolean) -> Unit = { _, _ -> },
+    onAbandonAccept: (Long) -> Unit = {},
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
@@ -507,20 +529,19 @@ private fun IncomingCallContent(
         null
     }
     var showQuickReplies by remember { mutableStateOf(false) }
+    var cameraAttempt by remember { mutableStateOf(0L) }
 
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
-            // Noch kein STARTED: die Mikrofonabfrage kann abbrechen. Der Wunsch wird erst beim Annehmen geschrieben.
-            onExplicitVideo()
-            pinCamera(true)
-            acceptCall()
+            // Kein Schreiben hier. Nur der reservierte Versuch darf danach Mikrofon und Kamera zusammen annehmen.
+            onVideoPermission(cameraAttempt, true)
         },
         // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
         onPermissionDenied = {
-            onExplicitAudio()
-            setCameraThen(false, acceptCall)
+            onVideoPermission(cameraAttempt, false)
         },
         onPermissionPermanentlyDenied = {
+            onAbandonAccept(cameraAttempt)
             onCameraPermissionPermanentlyDenied()
         },
     )
@@ -542,11 +563,7 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
                 enabled = buttonsEnabled,
-                onClick = {
-                    // Audio verbindlich, bevor die Mikrofonabfrage den Annahme-Callback erreicht.
-                    onExplicitAudio()
-                    setCameraThen(false, acceptCall)
-                },
+                onClick = onAudioAccept,
             ),
             NovaHaloButton(
                 icon = com.wire.android.ui.common.R.drawable.ic_video_call,
@@ -554,7 +571,11 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_with_video),
                 style = NovaHaloButtonStyle.Accept,
                 enabled = buttonsEnabled,
-                onClick = cameraPermissionCheck::launch,
+                onClick = {
+                    val attemptId = onReserveAccept(true) ?: return@NovaHaloButton
+                    cameraAttempt = attemptId
+                    cameraPermissionCheck.launch()
+                },
             ),
         )
     } else {
@@ -574,7 +595,7 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_accept),
                 style = NovaHaloButtonStyle.Accept,
                 enabled = buttonsEnabled,
-                onClick = acceptCall,
+                onClick = onAudioAccept,
             ),
         )
     }
@@ -647,10 +668,8 @@ fun PreviewIncomingOneOnOneCallScreen() = WireTheme {
             conversationName = ConversationName.Known("Jon Doe"),
             conversationTypeForCall = ConversationTypeForCall.OneOnOne
         ),
-        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
-        acceptCall = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { }
     )
@@ -666,10 +685,8 @@ fun PreviewIncomingCallWithPicture() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
-        acceptCall = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { },
         previewShowsAvatarPicture = true,
@@ -686,10 +703,8 @@ fun PreviewIncomingCallTablet() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             avatarAssetId = ImageAsset.UserAvatarAsset(QualifiedID("preview", "domain")),
         ),
-        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
-        acceptCall = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { },
         previewShowsAvatarPicture = true,
@@ -706,10 +721,8 @@ fun PreviewIncomingGroupCallScreen() = WireTheme {
             callerName = "Jon Doe",
             conversationTypeForCall = ConversationTypeForCall.Conference
         ),
-        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
-        acceptCall = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { }
     )
@@ -725,10 +738,8 @@ fun PreviewNovaHaloIncomingVideo() = WireTheme {
             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
             isCameraOn = true,
         ),
-        setCameraThen = { _, then -> then() },
         declineCall = { },
         declineWithMessage = { },
-        acceptCall = { },
         onCameraPermissionPermanentlyDenied = { },
         onMinimiseScreen = { },
     )

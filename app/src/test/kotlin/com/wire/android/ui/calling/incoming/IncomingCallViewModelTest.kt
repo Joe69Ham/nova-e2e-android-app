@@ -28,8 +28,10 @@ import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.data.call.VideoState
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.video.UpdateVideoStateUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
@@ -74,6 +76,9 @@ class IncomingCallViewModelTest {
 
         @MockK
         lateinit var acceptCall: AnswerCallUseCase
+
+        @MockK
+        lateinit var updateVideoState: UpdateVideoStateUseCase
 
         @MockK
         lateinit var observeEstablishedCalls: ObserveEstablishedCallsUseCase
@@ -126,6 +131,7 @@ class IncomingCallViewModelTest {
             incomingCalls = incomingCalls,
             rejectCall = rejectCall,
             acceptCall = acceptCall,
+            updateVideoState = updateVideoState,
             observeEstablishedCalls = observeEstablishedCalls,
             endCall = endCall,
             muteCall = muteCall,
@@ -527,6 +533,38 @@ class IncomingCallViewModelTest {
 
             coVerify(exactly = 0) { arrangement.endCall(any()) }
             coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        }
+
+    @Test
+    fun `given audio replaced video, when the late video permission arrives, then the camera stays off and only audio answers`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement().arrange()
+
+            val video = viewModel.reserveAccept(withVideo = true)
+            val audio = viewModel.reserveAccept(withVideo = false)
+            viewModel.onAcceptPermission(attemptId = video!!, microphoneGranted = true, cameraGranted = true)
+            viewModel.onAcceptPermission(attemptId = audio!!, microphoneGranted = true, cameraGranted = false)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState(dummyConversationId, VideoState.STOPPED) }
+            coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+            assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted)
+        }
+
+    @Test
+    fun `given the accept attempt was declined, when its permission arrives later, then nothing is answered or written`() =
+        runTest {
+            val (arrangement, viewModel) = Arrangement().arrange()
+            val video = viewModel.reserveAccept(withVideo = true)
+
+            viewModel.declineCall()
+            viewModel.onAcceptPermission(attemptId = video!!, microphoneGranted = true, cameraGranted = true)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+            coVerify(exactly = 1) { arrangement.rejectCall(dummyConversationId) }
         }
 
     @Test

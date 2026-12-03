@@ -36,7 +36,9 @@ import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
+import com.wire.kalium.logic.data.call.VideoState
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.video.UpdateVideoStateUseCase
 import com.wire.kalium.logic.feature.message.MessageOperationResult
 import com.wire.kalium.logic.feature.message.SendTextMessageUseCase
 import dev.zacsweers.metro.Assisted
@@ -55,7 +57,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-@Suppress("LongParameterList")
+@Suppress("LongParameterList", "TooManyFunctions")
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
 class IncomingCallViewModel @AssistedInject constructor(
     @Assisted val conversationId: ConversationId,
@@ -64,6 +66,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val incomingCalls: GetIncomingCallsUseCase,
     private val rejectCall: RejectCallUseCase,
     private val acceptCall: AnswerCallUseCase,
+    private val updateVideoState: UpdateVideoStateUseCase,
     private val muteCall: MuteCallUseCase,
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
@@ -82,6 +85,10 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var isDeclining = false
     // Eine Aktion pro Anruf. Gesetzt, sobald Annehmen oder Ablehnen startet, nicht erst nach Kalium.
     private var actionClaimed = false
+    // Zustandsautomat: Berechtigung erst nach der Reservierung. Ein verworfener Versuch schreibt nichts mehr.
+    private var acceptAttempt: AcceptAttempt? = null
+    private var nextAttemptId = 0L
+    private var authorizedVideo: Boolean? = null
     // Zuletzt beendeter Anruf (Kalium, mit AVS-Grund) und wann er ankam – für „Verpasster Anruf“
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
@@ -145,7 +152,57 @@ class IncomingCallViewModel @AssistedInject constructor(
         return false
     }
 
+    /**
+     * Reserviert Annehmen für genau diesen Anruf, bevor eine Berechtigung gefragt wird.
+     * Eine neue Reservierung verwirft die vorherige. Deren späteres Ergebnis wird ignoriert.
+     * Null: Annehmen oder Ablehnen läuft schon, oder der Anruf ist nicht mehr offen.
+     */
+    fun reserveAccept(withVideo: Boolean): Long? {
+        if (actionClaimed || isAnswering || isDeclining) return null
+        if (incomingCallState.flowState !is IncomingCallState.FlowState.Default) return null
+        if (incomingCallState.shouldShowJoinCallAnywayDialog) return null
+        val id = ++nextAttemptId
+        acceptAttempt = AcceptAttempt(id = id, withVideo = withVideo)
+        return id
+    }
+
+    fun isAcceptAttemptCurrent(attemptId: Long): Boolean = acceptAttempt?.id == attemptId
+
+    /** Mikrofon verweigert oder Kamera endgültig abgelehnt: dieser Versuch darf nichts mehr schreiben. */
+    fun abandonAccept(attemptId: Long) {
+        if (acceptAttempt?.id == attemptId) acceptAttempt = null
+    }
+
+    /**
+     * Berechtigung eines reservierten Versuchs. Ein verworfener Versuch kehrt sofort zurück,
+     * ohne Kamera zu schreiben und ohne anzunehmen. Die Videowahl wird erst hier, zusammen mit dem Annehmen, festgehalten.
+     */
+    fun onAcceptPermission(attemptId: Long, microphoneGranted: Boolean, cameraGranted: Boolean) {
+        val attempt = acceptAttempt ?: return
+        if (attempt.id != attemptId) return
+        acceptAttempt = null
+        if (!microphoneGranted) return
+        if (!tryClaimAction()) return
+        authorizedVideo = attempt.withVideo && cameraGranted
+        viewModelScope.launch {
+            val establishedCall = observeEstablishedCallSharedFlow.first()
+            if (isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) {
+                authorizedVideo = null
+                releaseClaim()
+                return@launch
+            }
+            if (establishedCall != null) {
+                showJoinCallAnywayDialog()
+            } else {
+                writeAuthorizedVideo()
+                answerIncoming()
+            }
+        }
+    }
+
     fun declineCall() {
+        acceptAttempt = null
+        authorizedVideo = null
         if (!tryClaimAction()) return
         isDeclining = true
         incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
@@ -183,6 +240,8 @@ class IncomingCallViewModel @AssistedInject constructor(
      */
     fun declineWithMessage(text: String) {
         if (text.isBlank()) return declineCall()
+        acceptAttempt = null
+        authorizedVideo = null
         if (!tryClaimAction()) return
         viewModelScope.launch {
             val stillIncoming = incomingCalls().first().any { it.conversationId == conversationId }
@@ -249,6 +308,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     fun dismissJoinCallAnywayDialog() {
+        authorizedVideo = null
         incomingCallState = incomingCallState.copy(shouldShowJoinCallAnywayDialog = false)
         releaseClaim()
     }
@@ -280,8 +340,14 @@ class IncomingCallViewModel @AssistedInject constructor(
                 dismissJoinCallAnywayDialog()
                 return@launch
             }
+            writeAuthorizedVideo()
             answerIncoming()
         }
+    }
+
+    private suspend fun writeAuthorizedVideo() {
+        val video = authorizedVideo ?: return
+        updateVideoState(conversationId, if (video) VideoState.STARTED else VideoState.STOPPED)
     }
 
     fun acceptCall() {
@@ -327,6 +393,8 @@ class IncomingCallViewModel @AssistedInject constructor(
             callNotificationManager.bringBackIncomingCallNotification(currentAccount.toString(), conversationId.toString())
         }
     }
+
+    private data class AcceptAttempt(val id: Long, val withVideo: Boolean)
 
     companion object {
         const val DELAY_END_CALL = 200L
