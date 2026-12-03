@@ -80,6 +80,7 @@ class OutgoingCallViewModelTest {
         runTest {
             val (_, viewModel) = Arrangement()
                 .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallSucceeding()
                 .arrange()
 
             viewModel.onCameraRequested(true)
@@ -118,6 +119,7 @@ class OutgoingCallViewModelTest {
             val (arrangement, viewModel) = Arrangement()
                 .withEstablishedCalls(established)
                 .withObserveOutgoingCallReturning(emptyList())
+                .withStartCallSucceeding()
                 .arrange()
             val previous = call.copy(
                 conversationId = arrangement.dummyConversationId,
