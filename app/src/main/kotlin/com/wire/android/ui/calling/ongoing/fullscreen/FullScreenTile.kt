@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wire.android.ui.calling.common.novaHaloMayStartEstablishedSelfPreview
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.UICallParticipant
 import com.wire.android.ui.calling.ongoing.buildPreviewParticipantsList
@@ -38,6 +39,7 @@ import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.ui.PreviewMultipleThemes
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
 
 @Composable
@@ -68,7 +70,11 @@ fun FullScreenTile(
                     .padding(contentPadding),
                 participantTitleState = it,
                 isSelfUserCameraOn = if (selectedParticipant.isSelfUser) {
-                    callState.isCameraOn
+                    // Same gate as the grid: no self preview before the call is established.
+                    novaHaloMayStartEstablishedSelfPreview(
+                        established = callState.callStatus == CallStatus.ESTABLISHED,
+                        cameraOn = callState.isCameraOn,
+                    )
                 } else {
                     it.isCameraOn
                 },

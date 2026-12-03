@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -64,10 +65,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -89,17 +92,21 @@ import com.wire.android.BuildConfig
 import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
+import com.wire.android.ui.calling.common.LocalNovaHaloStageFrame
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloCompactControlBar
+import com.wire.android.ui.calling.common.NovaHaloEncryptionLine
 import com.wire.android.ui.calling.common.NovaHaloFittingControls
+import com.wire.android.ui.calling.common.NovaHaloStageFrame
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.NOVA_HALO_CLASSIFICATION_BANNER_DP
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloEndButton
+import com.wire.android.ui.calling.common.novaHaloMayStartEstablishedSelfPreview
 import com.wire.android.ui.calling.common.novaHaloMicButton
 import com.wire.android.ui.calling.common.novaHaloOngoingViewportDp
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
@@ -394,7 +401,16 @@ private fun OngoingCallContent(
     val isConnecting = participants.isEmpty()
     val audioOnly = !callState.isCameraOn && participants.none { it.isCameraOn || it.isSharingScreen }
     val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
-    Box(modifier = Modifier.fillMaxSize()) {
+    var stageInWindow by remember { mutableStateOf(Offset.Zero) }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { stageInWindow = it.positionInWindow() }
+    ) {
+        val callViewHeight = maxHeight
+        CompositionLocalProvider(
+            LocalNovaHaloStageFrame provides NovaHaloStageFrame(maxWidth, callViewHeight, stageInWindow)
+        ) {
         if (audioOnly) {
             NovaHaloBackdrop()
         }
@@ -403,6 +419,7 @@ private fun OngoingCallContent(
             OngoingCallTopBar(
                 conversationName = callDisplayName(callState.conversationName),
                 isCbrEnabled = callState.isCbrEnabled,
+                showEncryption = !audioOnly,
                 onCollapse = onCollapse,
                 protocolInfo = callState.protocolInfo,
                 mlsVerificationStatus = callState.mlsVerificationStatus,
@@ -454,6 +471,8 @@ private fun OngoingCallContent(
                 isGroupCall = isGroupCall,
                 compactBar = !audioOnly,
                 topBarHeightPx = topBarHeight,
+                isOnFrontCamera = callState.isOnFrontCamera,
+                flipCamera = flipCamera,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
                 onHangUpCall = hangUpCall,
@@ -515,6 +534,8 @@ private fun OngoingCallContent(
                     liveDot = false,
                     avatarAsset = callState.avatarAssetId,
                     accentId = callState.accentId,
+                    viewHeight = callViewHeight,
+                    topInset = internalPadding.calculateTopPadding(),
                 )
                 InCallToastPanel(
                     items = toasts,
@@ -592,7 +613,12 @@ private fun OngoingCallContent(
                         } ?: run {
                             VerticalCallingPager(
                                 participants = participants,
-                                isSelfUserCameraOn = callState.isCameraOn,
+                                // Incoming accept reaches this screen before the media is up.
+                                // The self tile must not build a camera preview until then.
+                                isSelfUserCameraOn = novaHaloMayStartEstablishedSelfPreview(
+                                    established = callState.callStatus == CallStatus.ESTABLISHED,
+                                    cameraOn = callState.isCameraOn,
+                                ),
                                 isSelfUserMuted = callState.isMuted ?: true,
                                 isOnFrontCamera = callState.isOnFrontCamera,
                                 contentHeight = this@BoxWithConstraints.maxHeight,
@@ -646,6 +672,7 @@ private fun OngoingCallContent(
             )
         }
     }
+        }
     }
 }
 
@@ -653,6 +680,7 @@ private fun OngoingCallContent(
 private fun OngoingCallTopBar(
     conversationName: String,
     isCbrEnabled: Boolean,
+    showEncryption: Boolean,
     protocolInfo: Conversation.ProtocolInfo?,
     mlsVerificationStatus: Conversation.VerificationStatus?,
     proteusVerificationStatus: Conversation.VerificationStatus?,
@@ -711,6 +739,10 @@ private fun OngoingCallTopBar(
                 style = MaterialTheme.wireTypography.title03,
             )
         }
+        // Video and group video keep the old top bar. The encryption line is said once, here.
+        if (showEncryption) {
+            NovaHaloEncryptionLine(modifier = Modifier.padding(bottom = dimensions().spacing4x))
+        }
     }
 }
 
@@ -731,6 +763,8 @@ private fun CallingControls(
     onToggleVideo: () -> Unit,
     onCallReactionsClick: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
+    flipCamera: () -> Unit,
+    isOnFrontCamera: Boolean,
     topBarHeightPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
@@ -760,7 +794,26 @@ private fun CallingControls(
     } else {
         null
     }
-    val buttons = listOfNotNull(mic, speaker, camera, reactions, end)
+    val switch = NovaHaloButton(
+        icon = R.drawable.ic_flip_camera,
+        label = stringResource(R.string.calling_halo_switch),
+        contentDescription = stringResource(
+            if (isOnFrontCamera) {
+                R.string.content_description_calling_flip_camera_off
+            } else {
+                R.string.content_description_calling_flip_camera_on
+            }
+        ),
+        style = NovaHaloButtonStyle.Neutral,
+        onClick = flipCamera,
+    )
+    // Group keeps microphone, speaker, camera, leave. One-to-one video adds switch.
+    // Audio keeps the 58761 order: microphone, camera, speaker, end.
+    val buttons = when {
+        isGroupCall -> listOfNotNull(mic, speaker, camera, reactions, end)
+        compactBar -> listOfNotNull(mic, camera, switch, speaker, reactions, end)
+        else -> listOfNotNull(mic, camera, speaker, reactions, end)
+    }
     val density = LocalDensity.current
     val topBarDp = with(density) { topBarHeightPx.toDp().value }
     val navigationDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
@@ -775,7 +828,11 @@ private fun CallingControls(
         if (compactBar) {
             NovaHaloCompactControlBar(buttons = buttons)
         } else {
-            NovaHaloFittingControls(buttons = buttons, availableHeightDp = available)
+            NovaHaloFittingControls(
+                buttons = buttons,
+                availableHeightDp = available,
+                requireEncryption = true,
+            )
         }
         // The banner emits nothing when classification is NONE. The box still measures,
         // so the card plan drops the reserve instead of keeping the first-frame guess.
