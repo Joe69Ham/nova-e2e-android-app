@@ -22,6 +22,10 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.MotionDurationScale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -40,5 +44,20 @@ class CallMotionTest {
         assertSame(CallMotion.Still, callMotion(false))
         assertFalse(showConnectingSpinner(false))
         assertTrue(showConnectingSpinner(true))
+    }
+
+    @Test
+    fun givenAnimationsOff_thenAParticipantSheetChangeRunsAtZeroMotionScale() = runTest {
+        var scale = 1f
+        runCallSheetChange(animationsEnabled = false) {
+            scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        }
+        assertEquals(0f, scale)
+
+        var untouched = -1f
+        runCallSheetChange(animationsEnabled = true) {
+            untouched = coroutineContext[MotionDurationScale]?.scaleFactor ?: -1f
+        }
+        assertEquals(-1f, untouched)
     }
 }

@@ -20,6 +20,8 @@
 package com.wire.android.ui.common.bottomsheet
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -83,10 +85,15 @@ fun WireBottomSheetScaffold(
     containerColor: Color = WireBottomSheetDefaults.WireContainerColor,
     contentColor: Color = WireBottomSheetDefaults.WireContentColor,
     sheetScrim: SheetScrimState = SheetScrimState.Hidden,
+    animationsEnabled: Boolean = true,
     content: @Composable (PaddingValues) -> Unit
 ) {
     var topInset by remember { mutableIntStateOf(0) }
-    val scrimAlpha by animateFloatAsState(if (scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded) 1f else 0f)
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded) 1f else 0f,
+        animationSpec = if (animationsEnabled) spring() else snap(),
+        label = "sheet-scrim",
+    )
 
     Box(
         modifier = Modifier

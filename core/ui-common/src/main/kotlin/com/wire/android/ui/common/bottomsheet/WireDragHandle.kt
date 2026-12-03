@@ -18,6 +18,8 @@
 package com.wire.android.ui.common.bottomsheet
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,9 +43,14 @@ import com.wire.android.util.PreviewMultipleThemes
 fun WireDragHandle(
     modifier: Modifier = defaultDragHandleModifier(),
     progress: Float = 0f, // 0f: line, 1f: arrow
-    color: Color = colorsScheme().secondaryText
+    color: Color = colorsScheme().secondaryText,
+    animationsEnabled: Boolean = true,
 ) {
-    val animatedProgress by animateFloatAsState(targetValue = progress)
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress,
+        animationSpec = if (animationsEnabled) spring() else snap(),
+        label = "drag-handle-progress",
+    )
     val thickness = dimensions().spacing3x
     val lineHalfWidth = dimensions().spacing48x / 2
     val arrowWingWidth = dimensions().spacing28x / 2

@@ -44,6 +44,7 @@ import com.wire.android.ui.calling.common.novaHaloMicButton
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
 import com.wire.android.ui.calling.common.rememberNovaHaloCallDuration
 import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
+import com.wire.android.ui.calling.common.runCallSheetChange
 import com.wire.android.ui.calling.common.showConnectingSpinner
 import com.wire.android.ui.calling.common.rememberNovaHaloCameraToggle
 import com.wire.kalium.logic.data.call.ConversationTypeForCall
@@ -209,6 +210,7 @@ fun OngoingCallScreen(
         }
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
+    val callAnimations = rememberSystemAnimationsEnabled()
     // „Anruf beendet“ übernimmt die einmal eingefrorene Dauer. Nie verbunden: kein Text. Unter einer Sekunde: 00:00.
     var showEndedScreen by remember { mutableStateOf(false) }
     var endedDetail by remember { mutableStateOf<String?>(null) }
@@ -292,7 +294,7 @@ fun OngoingCallScreen(
     BackHandler {
         when {
             scaffoldState.bottomSheetState.currentValue == SheetValue.Expanded -> scope.launch {
-                scaffoldState.bottomSheetState.partialExpand()
+                runCallSheetChange(callAnimations) { scaffoldState.bottomSheetState.partialExpand() }
             }
 
             ongoingCallViewModel.state.selectedParticipant != null -> ongoingCallViewModel.onSelectedParticipant(null)
@@ -365,6 +367,7 @@ fun OngoingCallScreen(
         onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
         onReactionClick = ongoingCallViewModel::onReactionClick,
         participants = ongoingCallViewModel.state.participants,
+        animationsEnabled = callAnimations,
         recentReactions = ongoingCallViewModel.recentReactions,
         callQuality = ongoingCallViewModel.state.callQuality.quality,
         onOpenCallDetails = {
@@ -484,6 +487,7 @@ private fun OngoingCallContent(
     onToastClick: (toastKey: InCallToast.Key) -> Unit,
     inCallReactionsEnabled: Boolean = BuildConfig.CALL_REACTIONS_ENABLED,
     initialShowInCallReactionsPanel: Boolean = false, // for preview purposes
+    animationsEnabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     var sheetPeekHeight by remember { mutableStateOf(0f) }
@@ -536,6 +540,7 @@ private fun OngoingCallContent(
             }
             WireDragHandle(
                 progress = if (scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded) 0f else 1f,
+                animationsEnabled = animationsEnabled,
                 modifier = Modifier.semantics {
                     this.contentDescription = dragHandleContentDescription
                     this.onClick(label = dragHandleClickContentDescription, action = null)
@@ -550,9 +555,10 @@ private fun OngoingCallContent(
         sheetMaxWidth = LocalConfiguration.current.screenWidthDp.dp,
         sheetScrim = SheetScrimState.Visible {
             scope.launch {
-                scaffoldState.bottomSheetState.partialExpand()
+                runCallSheetChange(animationsEnabled) { scaffoldState.bottomSheetState.partialExpand() }
             }
         },
+        animationsEnabled = animationsEnabled,
         sheetContent = {
             CallingControls(
                 conversationId = callState.conversationId,
@@ -572,7 +578,7 @@ private fun OngoingCallContent(
                 onToggleVideo = toggleVideo,
                 onCallReactionsClick = {
                     scope.launch {
-                        scaffoldState.bottomSheetState.partialExpand()
+                        runCallSheetChange(animationsEnabled) { scaffoldState.bottomSheetState.partialExpand() }
                     }.invokeOnCompletion {
                         showInCallReactionsPanel = !showInCallReactionsPanel
                     }
@@ -661,7 +667,6 @@ private fun OngoingCallContent(
                 }
 
                 if (isConnecting) {
-                    val animationsEnabled = rememberSystemAnimationsEnabled()
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.Center,
@@ -764,7 +769,7 @@ private fun OngoingCallContent(
                 }
             }
             }
-            val reactionMotionMs = if (rememberSystemAnimationsEnabled()) {
+            val reactionMotionMs = if (animationsEnabled) {
                 IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS
             } else {
                 0

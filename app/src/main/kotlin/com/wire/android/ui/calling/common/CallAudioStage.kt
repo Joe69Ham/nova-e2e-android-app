@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -95,6 +96,8 @@ import com.wire.android.ui.nova.NovaWebJellies
 import com.wire.android.ui.theme.wireTypography
 import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import androidx.compose.ui.platform.LocalLocale
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.withContext
 
 /** Phones stay compact. Tablets and unfolded foldables (width at least 600 dp) use the large stage. */
 const val CALL_WIDE_LAYOUT_MIN_WIDTH_DP = 600
@@ -419,6 +422,23 @@ enum class CallMotion { Animated, Still }
 
 fun callMotion(animationsEnabled: Boolean): CallMotion =
     if (animationsEnabled) CallMotion.Animated else CallMotion.Still
+
+/**
+ * Sheet-Wechsel (Ausklappen, Einklappen, Scrim) laufen über denselben Schalter wie der Rest des Anrufs.
+ * Aus: die Animation läuft mit Skala 0 und springt auf den Zielzustand.
+ */
+suspend fun runCallSheetChange(animationsEnabled: Boolean, change: suspend () -> Unit) {
+    if (callMotion(animationsEnabled) == CallMotion.Still) {
+        withContext(StillCallMotion) { change() }
+    } else {
+        change()
+    }
+}
+
+private object StillCallMotion : MotionDurationScale {
+    override val scaleFactor: Float = 0f
+    override val key: CoroutineContext.Key<*> = MotionDurationScale
+}
 
 fun callContentTransform(animationsEnabled: Boolean, animated: ContentTransform): ContentTransform =
     if (callMotion(animationsEnabled) == CallMotion.Animated) {
