@@ -41,7 +41,9 @@ import com.wire.kalium.logic.data.user.type.UserTypeInfo
 import com.wire.kalium.logic.feature.call.usecase.FlipToBackCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.FlipToFrontCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
+import com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata
 import com.wire.kalium.logic.feature.call.usecase.ObserveLastActiveCallWithSortedParticipantsUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveRecentlyEndedCallMetadataUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveSpeakerUseCase
 import com.wire.kalium.logic.feature.call.usecase.SetUIRotationUseCase
 import com.wire.kalium.logic.feature.call.usecase.SetVideoPreviewUseCase
@@ -55,8 +57,10 @@ import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
+import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -253,6 +257,84 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given an established call, when a later snapshot drops the time, then the talk time stays`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val connectedAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+
+            arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, establishedTime = connectedAt))
+            advanceUntilIdle()
+            arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, establishedTime = null))
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.establishedTime shouldBeEqualTo connectedAt
+        }
+
+    @Test
+    fun `given a finished call, when a new call starts ringing, then the previous talk time is cleared`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val connectedAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+
+            arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, establishedTime = connectedAt))
+            advanceUntilIdle()
+            arrangement.callFlow.emit(call.copy(status = CallStatus.STARTED, establishedTime = null))
+            advanceUntilIdle()
+
+            assertEquals(null, sharedCallingViewModel.callState.establishedTime)
+        }
+
+    @Test
+    fun `given the call was connected, when it ends, then the detail is the talk time not 00_00`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val connectedAt = 1_700_000_000_000L
+            arrangement.callFlow.emit(
+                call.copy(
+                    status = CallStatus.ESTABLISHED,
+                    establishedTime = Instant.fromEpochMilliseconds(connectedAt),
+                )
+            )
+            advanceUntilIdle()
+
+            val detail = sharedCallingViewModel.awaitEndedTalkDetail(connectedAt + 35_000L)
+
+            assertEquals("00:35", detail)
+        }
+
+    @Test
+    fun `given the call never connected, when it ends, then there is no 00_00 duration`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            advanceUntilIdle()
+            var detail: String? = "pending"
+            val waiting = launch {
+                detail = sharedCallingViewModel.awaitEndedTalkDetail()
+            }
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 0L))
+            advanceUntilIdle()
+            waiting.join()
+
+            assertEquals(null, detail)
+        }
+
+    @Test
+    fun `given the screen is restoring, when the call ends with a stored duration, then that duration is shown`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            advanceUntilIdle()
+            var detail: String? = null
+            val waiting = launch {
+                detail = sharedCallingViewModel.awaitEndedTalkDetail()
+            }
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 3723L))
+            advanceUntilIdle()
+            waiting.join()
+
+            assertEquals("1:02:03", detail)
+        }
+
+    @Test
     fun `given a call, when rotation changes, then set the new UI rotation`() = runTest(dispatchers.main()) {
         // given
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
@@ -305,6 +387,9 @@ class SharedCallingViewModelTest {
         lateinit var observeSpeaker: ObserveSpeakerUseCase
 
         @MockK
+        lateinit var observeRecentlyEndedCallMetadata: ObserveRecentlyEndedCallMetadataUseCase
+
+        @MockK
         lateinit var setUIRotationUseCase: SetUIRotationUseCase
 
         @MockK
@@ -314,12 +399,14 @@ class SharedCallingViewModelTest {
         lateinit var userTypeMapper: UserTypeMapper
 
         val callFlow = MutableSharedFlow<Call?>()
+        val endedFlow = MutableSharedFlow<RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
 
         init {
             MockKAnnotations.init(this, relaxed = true)
             coEvery { observeLastActiveCall.invoke(any()) } returns callFlow
             coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
             coEvery { observeSpeaker.invoke() } returns emptyFlow()
+            coEvery { observeRecentlyEndedCallMetadata.invoke() } returns endedFlow
         }
 
         fun arrange() = this to SharedCallingViewModel(
@@ -337,6 +424,7 @@ class SharedCallingViewModelTest {
             turnLoudSpeakerOff = turnLoudSpeakerOff,
             turnLoudSpeakerOn = turnLoudSpeakerOn,
             observeSpeaker = observeSpeaker,
+            observeRecentlyEndedCallMetadata = observeRecentlyEndedCallMetadata,
             userTypeMapper = userTypeMapper,
             dispatchers = dispatchers,
         )
@@ -369,6 +457,28 @@ class SharedCallingViewModelTest {
             userType = UserTypeInfo.Regular(UserType.ADMIN),
             isSpeaking = false,
             accentId = 0,
+        )
+
+        private fun endedMetadata(durationSeconds: Long) = RecentlyEndedCallMetadata(
+            callEndReason = 0,
+            callDetails = RecentlyEndedCallMetadata.CallDetails(
+                isCallScreenShare = false,
+                screenShareDurationInSeconds = 0L,
+                callScreenShareUniques = 0,
+                isOutgoingCall = true,
+                callDurationInSeconds = durationSeconds,
+                callParticipantsCount = 2,
+                conversationServices = 0,
+                callAVSwitchToggle = false,
+                callVideoEnabled = false,
+            ),
+            conversationDetails = RecentlyEndedCallMetadata.ConversationDetails(
+                conversationType = Conversation.Type.OneOnOne,
+                conversationSize = 2,
+                conversationGuests = 0,
+                conversationGuestsPro = 0,
+            ),
+            isTeamMember = false,
         )
     }
 }

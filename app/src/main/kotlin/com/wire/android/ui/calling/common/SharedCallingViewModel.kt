@@ -33,7 +33,9 @@ import com.wire.android.ui.calling.usecase.HangUpCallUseCase
 import com.wire.android.ui.common.ActionsViewModel
 import com.wire.android.util.dispatchers.DispatcherProvider
 import com.wire.kalium.logic.data.call.Call
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.call.ConversationTypeForCall
+import com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata
 import com.wire.kalium.logic.data.call.VideoState
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.conversation.ConversationDetails
@@ -42,6 +44,7 @@ import com.wire.kalium.logic.feature.call.usecase.FlipToBackCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.FlipToFrontCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveLastActiveCallWithSortedParticipantsUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveRecentlyEndedCallMetadataUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveSpeakerUseCase
 import com.wire.kalium.logic.feature.call.usecase.SetUIRotationUseCase
 import com.wire.kalium.logic.feature.call.usecase.SetVideoPreviewUseCase
@@ -56,15 +59,18 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 
@@ -85,6 +91,7 @@ class SharedCallingViewModel @AssistedInject constructor(
     private val flipToFrontCamera: FlipToFrontCameraUseCase,
     private val flipToBackCamera: FlipToBackCameraUseCase,
     private val observeSpeaker: ObserveSpeakerUseCase,
+    private val observeRecentlyEndedCallMetadata: ObserveRecentlyEndedCallMetadataUseCase,
     private val userTypeMapper: UserTypeMapper,
     private val dispatchers: DispatcherProvider
 ) : ActionsViewModel<SharedCallingViewActions>() {
@@ -94,6 +101,9 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     var callState by mutableStateOf(CallState(conversationId))
+
+    /** Kaliums Abschluss (Dauer ab Verbunden). Kommt, wenn der Bildschirm die Zeit selbst nicht mehr hat. */
+    private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
 
     init {
         viewModelScope.launch {
@@ -108,6 +118,11 @@ class SharedCallingViewModel @AssistedInject constructor(
             }
             launch {
                 observeOnSpeaker(this)
+            }
+            launch {
+                observeRecentlyEndedCallMetadata().collect { ended ->
+                    lastEndedCall.value = System.currentTimeMillis() to ended
+                }
             }
         }
     }
@@ -169,9 +184,37 @@ class SharedCallingViewModel @AssistedInject constructor(
                     isMuted = call.isMuted,
                     isCameraOn = call.isCameraOn,
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
-                    establishedTime = call.establishedTime,
+                    // Einmal verbunden, nicht wieder auf null setzen: sonst zeigt „Anruf beendet“ 00:00.
+                    // Ein neuer Anruf (Klingeln/Annehmen) fängt wieder bei null an.
+                    establishedTime = call.establishedTime ?: when (call.status) {
+                        CallStatus.ESTABLISHED,
+                        CallStatus.STILL_ONGOING,
+                        CallStatus.CLOSED,
+                        CallStatus.CLOSED_INTERNALLY -> callState.establishedTime
+                        else -> null
+                    },
                 )
             }
+    }
+
+    /**
+     * Gesprächsdauer zum Zeitpunkt des Auflegens. Liegt [CallState.establishedTime] vor, sofort.
+     * Sonst kurz auf Kaliums gespeicherte Dauer warten (Anruf endet während der Wiederherstellung).
+     * Null heißt: nie verbunden — nicht als 00:00 anzeigen.
+     */
+    suspend fun awaitEndedTalkDetail(nowMillis: Long = System.currentTimeMillis()): String? {
+        novaHaloEndedTalkDuration(
+            establishedTimeMillis = callState.establishedTime?.toEpochMilliseconds(),
+            endedAtMillis = nowMillis,
+        )?.let { return it }
+        val ended = withTimeoutOrNull(RESTORED_DURATION_TIMEOUT_MS) {
+            lastEndedCall.first { it != null && it.first >= nowMillis - RESTORED_DURATION_WINDOW_MS }
+        }?.second
+        return novaHaloEndedTalkDuration(
+            establishedTimeMillis = null,
+            endedAtMillis = nowMillis,
+            restoredDurationSeconds = ended?.callDetails?.callDurationInSeconds,
+        )
     }
 
     fun hangUpCall() {
@@ -279,3 +322,6 @@ class SharedCallingViewModel @AssistedInject constructor(
 sealed interface SharedCallingViewActions {
     data class HungUpCall(val conversationId: ConversationId) : SharedCallingViewActions
 }
+
+private const val RESTORED_DURATION_TIMEOUT_MS = 1_500L
+private const val RESTORED_DURATION_WINDOW_MS = 3_000L

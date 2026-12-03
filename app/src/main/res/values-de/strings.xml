@@ -1960,6 +1960,7 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="calling_halo_incoming_video_call">Eingehender Videoanruf</string>
     <string name="calling_halo_ringing">Klingelt …</string>
     <string name="calling_halo_call_ended">Anruf beendet · %1$s</string>
+    <string name="calling_halo_call_ended_plain">Anruf beendet</string>
     <string name="calling_halo_missed_call">Verpasster Anruf · %1$s</string>
     <string name="calling_halo_participants">%1$d Teilnehmer</string>
     <string name="calling_halo_end_to_end_encrypted">Ende-zu-Ende-verschlüsselt</string>

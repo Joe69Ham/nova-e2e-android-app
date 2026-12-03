@@ -37,4 +37,58 @@ class NovaHaloFormatTest {
     fun givenMoreThanOneHour_thenHoursFirst() {
         assertEquals("1:02:03", novaHaloFormatDuration(3723))
     }
+
+    @Test
+    fun givenTalkStartedAtConnect_thenDurationIgnoresRinging() {
+        val connectedAt = 10_000L
+        val endedAt = connectedAt + 35_000L
+        assertEquals("00:35", novaHaloEndedTalkDuration(connectedAt, endedAt))
+    }
+
+    @Test
+    fun givenNeverConnected_thenNoZeroDuration() {
+        assertEquals(null, novaHaloEndedTalkDuration(establishedTimeMillis = null, endedAtMillis = 50_000L))
+        assertEquals(
+            null,
+            novaHaloEndedTalkDuration(
+                establishedTimeMillis = null,
+                endedAtMillis = 50_000L,
+                restoredDurationSeconds = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun givenConnectedForLessThanASecond_thenNoZeroPlaceholder() {
+        assertEquals(null, novaHaloEndedTalkDuration(establishedTimeMillis = 1_000L, endedAtMillis = 1_400L))
+    }
+
+    @Test
+    fun givenMoreThanOneHourOfTalk_thenHoursFirst() {
+        assertEquals("1:02:03", novaHaloEndedTalkDuration(establishedTimeMillis = 0L, endedAtMillis = 3_723_000L))
+    }
+
+    @Test
+    fun givenCallEndedDuringRestore_thenStoredTalkDurationIsUsed() {
+        assertEquals(
+            "04:27",
+            novaHaloEndedTalkDuration(
+                establishedTimeMillis = null,
+                endedAtMillis = 9_000L,
+                restoredDurationSeconds = 267L,
+            ),
+        )
+    }
+
+    @Test
+    fun givenLiveConnectTime_thenItWinsOverAStoredDuration() {
+        assertEquals(
+            "00:35",
+            novaHaloEndedTalkDuration(
+                establishedTimeMillis = 0L,
+                endedAtMillis = 35_000L,
+                restoredDurationSeconds = 267L,
+            ),
+        )
+    }
 }

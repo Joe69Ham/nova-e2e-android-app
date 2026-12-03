@@ -775,7 +775,10 @@ fun NovaHaloVideoHeader(
     }
 }
 
-/** Gesprächszeit ab Verbindungsaufbau (Kalium establishedTime), „m:ss“ bzw. „h:mm:ss“; null solange nicht verbunden. */
+/**
+ * Gesprächszeit ab Verbindungsaufbau (Kalium establishedTime), „mm:ss“ bzw. „h:mm:ss“.
+ * Null, solange nicht verbunden. Ein Aufruf pro Bildschirm; der Schlüssel ist [establishedTime].
+ */
 @Composable
 fun rememberNovaHaloCallDuration(establishedTime: kotlin.time.Instant?): String? {
     if (establishedTime == null) return null
@@ -793,7 +796,32 @@ fun novaHaloFormatDuration(totalSeconds: Long): String {
     val h = totalSeconds / 3600
     val m = (totalSeconds % 3600) / 60
     val s = totalSeconds % 60
-    return if (h > 0) String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(java.util.Locale.ROOT, "%02d:%02d", m, s)
+    return if (h > 0) {
+        String.format(java.util.Locale.ROOT, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(java.util.Locale.ROOT, "%02d:%02d", m, s)
+    }
+}
+
+/**
+ * Dauer für „Anruf beendet“. Gezählt ab [establishedTimeMillis] (verbunden), nicht ab dem Klingeln.
+ * Null, wenn nie verbunden oder die Dauer 0 ist — dann nicht „00:00“ anzeigen.
+ * [restoredDurationSeconds] ist Kaliums gespeicherte Dauer, wenn der Bildschirm beim Beenden
+ * noch kein establishedTime gesehen hat (Wiederherstellung).
+ */
+fun novaHaloEndedTalkDuration(
+    establishedTimeMillis: Long?,
+    endedAtMillis: Long,
+    restoredDurationSeconds: Long? = null,
+): String? {
+    val seconds = when {
+        establishedTimeMillis != null ->
+            ((endedAtMillis - establishedTimeMillis) / 1_000L).coerceAtLeast(0L)
+        restoredDurationSeconds != null -> restoredDurationSeconds.coerceAtLeast(0L)
+        else -> return null
+    }
+    if (seconds <= 0L) return null
+    return novaHaloFormatDuration(seconds)
 }
 
 /** Laufender 1:1-Audioanruf: Logo oben, ruhiger Kreis, Name, Türkis-Punkt + Zeit. Knöpfe liegen in der Karte darunter. */
@@ -836,14 +864,19 @@ fun NovaHaloEndedStage(
     avatarAsset: ImageAsset.UserAvatarAsset?,
     accentId: Int,
     missed: Boolean,
-    detail: String,
+    detail: String?,
     onCallBack: () -> Unit,
     onMessage: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val status = when {
+        missed -> stringResource(R.string.calling_halo_missed_call, detail.orEmpty())
+        detail.isNullOrBlank() -> stringResource(R.string.calling_halo_call_ended_plain)
+        else -> stringResource(R.string.calling_halo_call_ended, detail)
+    }
     NovaHaloStage(
         name = name,
-        status = stringResource(if (missed) R.string.calling_halo_missed_call else R.string.calling_halo_call_ended, detail),
+        status = status,
         statusColor = if (missed) NovaHalo.Red else NovaHalo.TextSecondary,
         avatarAsset = avatarAsset,
         accentId = accentId,

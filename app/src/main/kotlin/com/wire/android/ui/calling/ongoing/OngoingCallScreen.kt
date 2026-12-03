@@ -27,7 +27,7 @@ import com.wire.android.ui.calling.common.NovaHaloVideoHeader
 import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.calling.common.NOVA_HALO_ENDED_VISIBLE_MS
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
-import com.wire.android.ui.calling.common.novaHaloFormatDuration
+import com.wire.android.ui.calling.common.novaHaloEndedTalkDuration
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
 import kotlinx.coroutines.delay
 import com.wire.android.ui.calling.common.NovaHalo
@@ -206,20 +206,28 @@ fun OngoingCallScreen(
         }
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
-    // Nova E2E Variante D: „Anruf beendet · Dauer“ bleibt 2,5 s stehen und schließt sich dann selbst (Joe, 01.12.).
-    // rememberUpdatedState: showEnded() wird aus früher gemerkten Lambdas (HandleActions/LaunchedEffect) gerufen;
-    // ohne das stand dort noch der Wert vor dem Verbinden → „Anruf beendet · 00:00“ (Gerätetest 02.12.).
-    val durationNow by rememberUpdatedState(rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime))
+    // „Anruf beendet“ friert die Gesprächsdauer ab Verbunden ein. Nie 00:00, wenn nie verbunden.
+    // Ein Sekunden-Timer läuft nur, solange der Anruf noch gezeigt wird (unten, einmal).
+    var showEndedScreen by remember { mutableStateOf(false) }
     var endedDetail by remember { mutableStateOf<String?>(null) }
     fun showEnded() {
-        if (endedDetail != null) return
-        endedDetail = durationNow ?: novaHaloFormatDuration(0)
+        if (showEndedScreen) return
+        showEndedScreen = true
+        endedDetail = novaHaloEndedTalkDuration(
+            establishedTimeMillis = sharedCallingViewModel.callState.establishedTime?.toEpochMilliseconds(),
+            endedAtMillis = System.currentTimeMillis(),
+        )
         // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)
         if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
         sharedCallingViewModel.clearVideoPreview()
     }
-    LaunchedEffect(endedDetail) {
-        if (endedDetail != null) {
+    LaunchedEffect(showEndedScreen) {
+        if (showEndedScreen && endedDetail == null) {
+            endedDetail = sharedCallingViewModel.awaitEndedTalkDetail()
+        }
+    }
+    LaunchedEffect(showEndedScreen) {
+        if (showEndedScreen) {
             delay(NOVA_HALO_ENDED_VISIBLE_MS)
             activity.finishAndRemoveTask()
         }
@@ -279,7 +287,7 @@ fun OngoingCallScreen(
         }
     }
 
-    endedDetail?.let { detail ->
+    if (showEndedScreen) {
         val callState = sharedCallingViewModel.callState
         val openChat = {
             novaHaloOpenConversationThenFinish(
@@ -293,7 +301,7 @@ fun OngoingCallScreen(
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
             missed = false,
-            detail = detail,
+            detail = endedDetail,
             onCallBack = openChat,
             onMessage = openChat,
             onClose = { activity.finishAndRemoveTask() },
@@ -301,8 +309,10 @@ fun OngoingCallScreen(
         return
     }
 
+    val callDuration = rememberNovaHaloCallDuration(sharedCallingViewModel.callState.establishedTime)
     OngoingCallContent(
         callState = sharedCallingViewModel.callState,
+        callDuration = callDuration,
         inCallReactionsState = inCallReactionsState,
         scaffoldState = scaffoldState,
         toggleSpeaker = sharedCallingViewModel::toggleSpeaker,
@@ -418,6 +428,7 @@ private fun HandleSendingVideoFeed(
 @Composable
 private fun OngoingCallContent(
     callState: CallState,
+    callDuration: String?,
     inCallReactionsState: InCallReactionsState,
     scaffoldState: BottomSheetScaffoldState,
     toggleSpeaker: () -> Unit,
@@ -460,7 +471,7 @@ private fun OngoingCallContent(
     val otherParticipant = participants.firstOrNull { !it.isSelfUser }
     val showOneOnOneVideo = showTiles && !isGroupCall && participants.size == 2 &&
         selfParticipant != null && otherParticipant != null
-    val duration = rememberNovaHaloCallDuration(callState.establishedTime)
+    val duration = callDuration
     Box(modifier = Modifier.fillMaxSize()) {
         NovaHaloBackdrop()
     WireBottomSheetScaffold(
@@ -965,6 +976,7 @@ fun PreviewOngoingCallContent(
             mlsVerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED,
             proteusVerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED,
         ),
+        callDuration = null,
         inCallReactionsState = PreviewInCallReactionState,
         scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = rememberStandardBottomSheetState(initialValue = sheetValue)),
         toggleSpeaker = {},

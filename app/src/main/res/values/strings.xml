@@ -2116,6 +2116,7 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="calling_halo_incoming_video_call">Incoming video call</string>
     <string name="calling_halo_ringing">Ringing …</string>
     <string name="calling_halo_call_ended">Call ended · %1$s</string>
+    <string name="calling_halo_call_ended_plain">Call ended</string>
     <string name="calling_halo_missed_call">Missed call · %1$s</string>
     <string name="calling_halo_participants">%1$d participants</string>
     <string name="calling_halo_end_to_end_encrypted">End-to-end encrypted</string>
