@@ -184,6 +184,50 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given a camera wish, when a stale snapshot arrives, then the wish stays until kalium agrees`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = true)
+
+            sharedCallingViewModel.setCameraThen(false) { }
+            advanceUntilIdle()
+
+            arrangement.callFlow.emit(call.copy(isCameraOn = true))
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+
+            arrangement.callFlow.emit(call.copy(isCameraOn = false))
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+
+            arrangement.callFlow.emit(call.copy(isCameraOn = true))
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+        }
+
+    @Test
+    fun `given with video before the microphone, when pinning, then video starts only on setCameraThen`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+
+            sharedCallingViewModel.pinCamera(true)
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+
+            arrangement.callFlow.emit(call.copy(isCameraOn = false))
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
+
+            var answered = false
+            sharedCallingViewModel.setCameraThen(sharedCallingViewModel.callState.isCameraOn) { answered = true }
+            advanceUntilIdle()
+
+            answered shouldBeEqualTo true
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        }
+
+    @Test
     fun `given camera already off, when answering audio only, then video state is not touched`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)

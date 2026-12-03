@@ -105,6 +105,15 @@ class SharedCallingViewModel @AssistedInject constructor(
     /** Kaliums Abschluss (Dauer ab Verbunden). Kommt, wenn der Bildschirm die Zeit selbst nicht mehr hat. */
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
 
+    /**
+     * Kamera-Wunsch (Nur Audio / Mit Video / Umschalten). Gilt, bis ein Snapshot denselben Wert hat.
+     * Ein älterer Call-Stand darf die Kamera nicht wieder einschalten (Grok 01.12.).
+     */
+    private var pinnedCameraOn: Boolean? = null
+
+    /** Mit Video: VideoState.STARTED erst schreiben, wenn das Mikrofon erlaubt ist. */
+    private var cameraWritePending: Boolean = false
+
     init {
         viewModelScope.launch {
             val callSharedFlow = observeLastActiveCallWithSortedParticipants(conversationId)
@@ -182,7 +191,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                     callStatus = call.status,
                     callerName = call.callerName,
                     isMuted = call.isMuted,
-                    isCameraOn = call.isCameraOn,
+                    isCameraOn = cameraFromSnapshot(call.isCameraOn),
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
                     // Einmal verbunden, nicht wieder auf null setzen: sonst zeigt „Anruf beendet“ 00:00.
                     // Ein neuer Anruf (Klingeln/Annehmen) fängt wieder bei null an.
@@ -268,32 +277,51 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     fun toggleVideo() {
         viewModelScope.launch {
-            appLogger.i("SharedCallingViewModel: toggling video to ${!callState.isCameraOn}..")
-            callState = callState.copy(
-                isCameraOn = !callState.isCameraOn
-            )
-            if (callState.isCameraOn) {
-                updateVideoState(conversationId, VideoState.STARTED)
-            } else {
-                updateVideoState(conversationId, VideoState.STOPPED)
-            }
+            val on = !callState.isCameraOn
+            appLogger.i("SharedCallingViewModel: toggling video to $on..")
+            pinnedCameraOn = on
+            cameraWritePending = false
+            callState = callState.copy(isCameraOn = on)
+            updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
         }
+    }
+
+    /**
+     * „Mit Video“, bevor das Mikrofon erlaubt ist: nur merken, nichts an Kalium schicken.
+     * Sonst bleibt [VideoState.STARTED] stehen, wenn die Mikrofonabfrage abbricht.
+     */
+    fun pinCamera(on: Boolean) {
+        pinnedCameraOn = on
+        cameraWritePending = true
+        callState = callState.copy(isCameraOn = on)
     }
 
     /**
      * Nova E2E Variante D: Kamera fest ein-/ausschalten, auf Kalium warten und erst danach [then] ausführen
      * (eingehend „Nur Audio“/„Mit Video“). Ein Umschalten parallel zum Annehmen konnte die Kamera nach dem
-     * Verbinden wieder einschalten (Grok 01.12.).
+     * Verbinden wieder einschalten (Grok 01.12.). Der Wunsch bleibt gepinnt, bis ein Snapshot ihn bestätigt.
      */
     fun setCameraThen(on: Boolean, then: () -> Unit) {
         viewModelScope.launch {
-            if (callState.isCameraOn != on) {
+            val write = cameraWritePending || callState.isCameraOn != on
+            pinnedCameraOn = on
+            callState = callState.copy(isCameraOn = on)
+            if (write) {
                 appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
-                callState = callState.copy(isCameraOn = on)
                 updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
             }
+            cameraWritePending = false
             then()
         }
+    }
+
+    private fun cameraFromSnapshot(snapshot: Boolean): Boolean {
+        val pinned = pinnedCameraOn ?: return snapshot
+        if (snapshot == pinned) {
+            pinnedCameraOn = null
+            return snapshot
+        }
+        return pinned
     }
 
     fun clearVideoPreview() {

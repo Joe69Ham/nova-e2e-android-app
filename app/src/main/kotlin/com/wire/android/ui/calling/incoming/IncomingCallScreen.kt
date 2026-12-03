@@ -154,7 +154,10 @@ fun IncomingCallScreen(
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            incomingCallViewModel.acceptCall()
+            // STARTED/STOPPED erst jetzt: AnswerCall liest isCameraOn, und ein Abbruch der Abfrage startet kein Video.
+            sharedCallingViewModel.setCameraThen(sharedCallingViewModel.callState.isCameraOn) {
+                incomingCallViewModel.acceptCall()
+            }
         },
         onPermissionDenied = {
             persistMicResult(MicrophoneStoredResult.Denied)
@@ -327,6 +330,7 @@ fun IncomingCallScreen(
         IncomingCallContent(
             callState = callState,
             setCameraThen = ::setCameraThen,
+            pinCamera = ::pinCamera,
             declineCall = incomingCallViewModel::declineCall,
             declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
@@ -382,6 +386,7 @@ private fun android.content.Context.keyguardLocked(): Boolean =
 private fun IncomingCallContent(
     callState: CallState,
     setCameraThen: (on: Boolean, then: () -> Unit) -> Unit,
+    pinCamera: (Boolean) -> Unit = {},
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
@@ -407,7 +412,9 @@ private fun IncomingCallContent(
 
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
-            setCameraThen(true, acceptCall)
+            // Noch kein STARTED: die Mikrofonabfrage kann abbrechen. Der Wunsch wird erst beim Annehmen geschrieben.
+            pinCamera(true)
+            acceptCall()
         },
         // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
         onPermissionDenied = {
