@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -119,7 +120,6 @@ object NovaHalo {
 
     const val PORTRAIT_FRACTION = 0.40f
     val ButtonMinSize = 48.dp
-    const val LABEL_MAX_FONT_SCALE = 1.3f
     val PortraitMaxWide = 420.dp
     const val RING_ROTATION_MS = 6000
     const val GLOW_BREATH_MS = 700 // hin und zurück = 1,4 s
@@ -424,13 +424,21 @@ fun NovaHaloControlCard(
             Spacer(modifier = Modifier.height(14.dp))
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // Schmale Telefone, 5–6 Knöpfe: Kreise schrumpfen statt sich zu überlappen (Grok 01.12.)
-            val fitting = (maxWidth / buttons.size.coerceAtLeast(1)) - 8.dp
-            val size = min(buttonSize, fitting).coerceAtLeast(NovaHalo.ButtonMinSize)
-            Row(
+            // Schmale Telefone: umbrechen statt den letzten Knopf (Auflegen) abzuschneiden. Mindestens 48 dp.
+            val perRow = novaHaloButtonsPerRow(maxWidth.value)
+            val rows = novaHaloButtonRowCount(buttons.size, perRow)
+            val size = if (rows <= 1) {
+                val fitting = (maxWidth / buttons.size.coerceAtLeast(1)) - 8.dp
+                min(buttonSize, fitting).coerceAtLeast(NovaHalo.ButtonMinSize)
+            } else {
+                val slot = maxWidth / perRow.coerceAtLeast(1)
+                min(buttonSize, slot - 4.dp).coerceAtLeast(NovaHalo.ButtonMinSize)
+            }
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Top,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                maxItemsInEachRow = perRow,
             ) {
                 buttons.forEach { NovaHaloRoundButton(it, size) }
             }
@@ -493,17 +501,16 @@ private fun NovaHaloRoundButton(button: NovaHaloButton, size: Dp) {
                 modifier = Modifier.size(size * 0.38f)
             )
         }
-        // Sehr große Schrift: Beschriftung weglassen, TalkBack liest weiter die contentDescription
-        if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= NovaHalo.LABEL_MAX_FONT_SCALE) Text(
+        // Beschriftung bleibt sichtbar (höchstens zwei Zeilen). TalkBack liest zusätzlich die contentDescription.
+        Text(
             text = button.label,
             color = NovaHalo.TextPrimary,
             fontSize = 13.sp,
-            maxLines = 1,
-            // Grok-Befund (übertragen): lange Beschriftungen/große Schrift dürfen die Nachbarknöpfe nicht überlappen
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
-                .widthIn(max = size + 12.dp)
+                .widthIn(max = size + 8.dp)
                 .padding(top = 8.dp)
                 .clearAndSetSemantics { }
         )
@@ -531,6 +538,7 @@ fun NovaHaloStage(
     belowTitle: @Composable () -> Unit = {},
 ) {
     val wide = isCallWideLayout()
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
     Box(modifier = modifier.fillMaxSize()) {
         NovaHaloBackdrop()
         BoxWithConstraints(
@@ -542,6 +550,15 @@ fun NovaHaloStage(
             val reserved = if (wide) 420.dp else 380.dp
             val portraitCap = ((maxHeight - reserved) / 1.7f).coerceAtLeast(96.dp)
             val compact = maxHeight < NOVA_HALO_COMPACT_HEIGHT
+            // Bühne 16+16, Karte 8+8: das ist die Breite, in der die Knöpfe wirklich stehen.
+            val buttonWidth = (maxWidth - 48.dp).coerceAtLeast(NovaHalo.ButtonMinSize)
+            val buttonRows = novaHaloButtonRowCount(buttons.size, novaHaloButtonsPerRow(buttonWidth.value))
+            val scroll = novaHaloStageScrolls(
+                compactHeight = compact,
+                fontScale = fontScale,
+                buttonRows = buttonRows,
+                wideLayout = wide,
+            )
             val portraitAndTitle: @Composable () -> Unit = {
                 NovaHaloPortrait(
                     name = name,
@@ -565,8 +582,8 @@ fun NovaHaloStage(
                 .padding(horizontal = 16.dp)
                 .padding(top = 24.dp, bottom = 16.dp)
             when {
-                // Telefon quer / große Schrift: alles scrollbar, Karte bleibt erreichbar (Grok 01.12.)
-                compact -> Column(
+                // Telefon quer, große Schrift oder umbrochene Knöpfe: Karte bleibt erreichbar. Tablet nur bei wenig Höhe.
+                scroll -> Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = columnModifier.verticalScroll(rememberScrollState())
                 ) {
@@ -916,6 +933,39 @@ fun novaHaloTimeOfDay(context: android.content.Context, millis: Long = System.cu
     android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(millis))
 
 private val NOVA_HALO_COMPACT_HEIGHT = 560.dp
+
+/** 48 dp Kreis plus das horizontale Polster des Knopfes. 272 dp ergeben fünf Knöpfe in einer Reihe. */
+internal const val NOVA_HALO_BUTTON_SLOT_DP = 52f
+
+/** Ab hier scrollt das Telefon, damit zweizeilige Beschriftungen die Karte nicht aus dem Bild schieben. */
+internal const val NOVA_HALO_SCROLL_FONT_SCALE = 1.15f
+
+fun novaHaloButtonsPerRow(availableWidthDp: Float): Int {
+    if (availableWidthDp < NOVA_HALO_BUTTON_SLOT_DP) return 1
+    return (availableWidthDp / NOVA_HALO_BUTTON_SLOT_DP).toInt().coerceAtLeast(1)
+}
+
+fun novaHaloButtonRowCount(buttonCount: Int, perRow: Int): Int {
+    if (buttonCount <= 0) return 0
+    val row = perRow.coerceAtLeast(1)
+    return (buttonCount + row - 1) / row
+}
+
+/**
+ * Telefon scrollt bei wenig Höhe, großer Schrift oder mehr als einer Knopfreihe.
+ * Tablet bleibt ein mittiger Block und scrollt nur, wenn die Höhe knapp ist.
+ */
+fun novaHaloStageScrolls(
+    compactHeight: Boolean,
+    fontScale: Float,
+    buttonRows: Int,
+    wideLayout: Boolean,
+): Boolean {
+    if (wideLayout) return compactHeight
+    if (compactHeight) return true
+    if (fontScale > NOVA_HALO_SCROLL_FONT_SCALE) return true
+    return buttonRows > 1
+}
 
 /**
  * Name, Bild und „Verpasst“ nur ohne Sperre. Über dem Keyguard würde das Endbild sonst stehen bleiben,

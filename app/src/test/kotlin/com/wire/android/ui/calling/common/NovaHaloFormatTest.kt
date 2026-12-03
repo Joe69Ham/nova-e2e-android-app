@@ -71,6 +71,32 @@ class NovaHaloFormatTest {
     }
 
     @Test
+    fun givenANarrowPhone_thenSixButtonsWrapAndTheStageScrolls() {
+        assertEquals(5, novaHaloButtonsPerRow(272f))
+        assertEquals(2, novaHaloButtonRowCount(buttonCount = 6, perRow = novaHaloButtonsPerRow(272f)))
+        assertEquals(1, novaHaloButtonRowCount(buttonCount = 3, perRow = novaHaloButtonsPerRow(272f)))
+        assertTrue(
+            novaHaloStageScrolls(compactHeight = false, fontScale = 1f, buttonRows = 2, wideLayout = false)
+        )
+    }
+
+    @Test
+    fun givenLargeTextOnAPhone_thenTheStageScrollsButATabletStaysPut() {
+        assertTrue(
+            novaHaloStageScrolls(compactHeight = false, fontScale = 1.16f, buttonRows = 1, wideLayout = false)
+        )
+        assertFalse(
+            novaHaloStageScrolls(compactHeight = false, fontScale = 1.15f, buttonRows = 1, wideLayout = false)
+        )
+        assertFalse(
+            novaHaloStageScrolls(compactHeight = false, fontScale = 1.4f, buttonRows = 2, wideLayout = true)
+        )
+        assertTrue(
+            novaHaloStageScrolls(compactHeight = true, fontScale = 1f, buttonRows = 1, wideLayout = true)
+        )
+    }
+
+    @Test
     fun givenTheKeyguardIsLocked_thenTheEndedStageStaysHidden() {
         assertFalse(novaHaloShowEndedOverKeyguard(keyguardLocked = true))
         assertTrue(novaHaloShowEndedOverKeyguard(keyguardLocked = false))
