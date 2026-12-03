@@ -1945,7 +1945,9 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="calling_halo_decline">Ablehnen</string>
     <string name="calling_halo_accept">Annehmen</string>
     <string name="calling_halo_microphone">Mikrofon</string>
-    <string name="calling_halo_mute">Stumm</string>
+    <string name="calling_halo_mute">Stummschalten</string>
+    <string name="calling_halo_unmute">Stummschaltung aufheben</string>
+    <string name="calling_halo_switch">Wechseln</string>
     <string name="calling_halo_speaker">Lautspr.</string>
     <string name="calling_halo_camera">Kamera</string>
     <string name="calling_halo_end">Auflegen</string>

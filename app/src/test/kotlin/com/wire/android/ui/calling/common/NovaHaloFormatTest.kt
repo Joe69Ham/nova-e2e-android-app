@@ -147,7 +147,6 @@ class NovaHaloFormatTest {
             viewportHeightDp = 800f,
             fontScale = 1f,
             buttonCount = 4,
-            wide = false,
         )
         assertTrue(plan.fits)
         assertTrue(plan.showLabels)
@@ -169,6 +168,8 @@ class NovaHaloFormatTest {
         val narrow = novaHaloCompactBarHeightDp(availableWidthDp = 240f, buttonCount = 5)
         assertTrue(narrow <= height)
         assertTrue(narrow > 0f)
+        assertTrue(novaHaloCompactButtonDp(availableWidthDp = 240f, buttonCount = 5) >= NOVA_HALO_BUTTON_MIN_DP)
+        assertEquals(0f, novaHaloCompactButtonDp(availableWidthDp = 0f, buttonCount = 0))
     }
 
     @Test
@@ -192,7 +193,7 @@ class NovaHaloFormatTest {
     @Test
     fun givenATabletAndDoubleText_thenThePlanUsesTheCappedInnerWidth() {
         val inner = novaHaloCardInnerWidthDp(columnWidthDp = 900f, wide = true)
-        assertEquals(624f, inner)
+        assertEquals(528f, inner)
         val uncapped = novaHaloButtonsPerRow(availableWidthDp = 900f - 16f, fontScale = 2f)
         assertEquals(4, uncapped)
         assertTrue(uncapped * novaHaloButtonSlotDp(2f) > inner)
@@ -201,10 +202,10 @@ class NovaHaloFormatTest {
             viewportHeightDp = 800f,
             fontScale = 2f,
             buttonCount = 4,
-            wide = true,
         )
-        assertEquals(3, plan.perRow)
-        assertTrue(plan.perRow * novaHaloButtonSlotDp(2f) <= inner)
+        assertEquals(4, plan.perRow)
+        assertTrue(plan.buttonSizeDp >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(plan.primarySizeDp >= NOVA_HALO_BUTTON_MIN_DP)
         assertTrue(plan.fits)
         assertTrue(plan.showLabels)
         assertTrue(plan.showEncryption)
@@ -215,7 +216,7 @@ class NovaHaloFormatTest {
     @Test
     fun givenVideoRinging_thenTheEncryptionHintStaysAndTheCardFitsTheBudget() {
         val inner = novaHaloCardInnerWidthDp(columnWidthDp = 320f - 32f, wide = false)
-        assertEquals(272f, inner)
+        assertEquals(256f, inner)
         assertEquals(2, novaHaloEncryptionLineCount(inner, fontScale = 2f))
         assertEquals(1, novaHaloEncryptionLineCount(innerWidthDp = 624f, fontScale = 2f))
         assertEquals(3, novaHaloEncryptionLineCount(innerWidthDp = 200f, fontScale = 2f))
@@ -226,7 +227,6 @@ class NovaHaloFormatTest {
             viewportHeightDp = short,
             fontScale = 2f,
             buttonCount = 4,
-            wide = false,
             requireEncryption = true,
         )
         assertTrue(shortPlan.showEncryption)
@@ -239,7 +239,6 @@ class NovaHaloFormatTest {
             viewportHeightDp = phone,
             fontScale = 2f,
             buttonCount = 4,
-            wide = false,
             requireEncryption = true,
         )
         assertTrue(phonePlan.showEncryption)
@@ -251,11 +250,11 @@ class NovaHaloFormatTest {
             viewportHeightDp = 0f,
             fontScale = 2f,
             buttonCount = 4,
-            wide = false,
             requireEncryption = true,
         )
         assertTrue(impossible.showEncryption)
         assertFalse(impossible.fits)
+        assertTrue(impossible.buttonSizeDp >= NOVA_HALO_BUTTON_MIN_DP)
     }
 
     @Test
@@ -279,7 +278,6 @@ class NovaHaloFormatTest {
             viewportHeightDp = viewport,
             fontScale = 2f,
             buttonCount = 5,
-            wide = false,
         )
         assertTrue(plan.fits)
         assertTrue(plan.heightDp <= viewport)
@@ -307,10 +305,120 @@ class NovaHaloFormatTest {
             viewportHeightDp = tight,
             fontScale = 2f,
             buttonCount = 4,
-            wide = false,
         )
         assertTrue(plan.fits)
         assertTrue(plan.heightDp <= tight)
         assertTrue(plan.buttonSizeDp >= 48f)
+    }
+
+    @Test
+    fun givenTheCodexShortCard_thenButtonsStayAtLeast48AndScrollInsteadOfVanishing() {
+        val plan = novaHaloResolveCard(
+            controlsWidthDp = 272f,
+            viewportHeightDp = 112f,
+            fontScale = 2f,
+            buttonCount = 4,
+            requireEncryption = true,
+        )
+        assertFalse(plan.fits)
+        assertEquals(4, plan.perRow)
+        assertTrue(plan.buttonSizeDp >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(plan.primarySizeDp >= NOVA_HALO_BUTTON_MIN_DP)
+        val crushed = novaHaloFitButtons(contentWidthDp = 0f, buttonCount = 4, primaryCount = 2)
+        assertTrue(crushed.scrolls)
+        assertTrue(crushed.regularDp >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(crushed.primaryDp >= NOVA_HALO_BUTTON_MIN_DP)
+        val five = novaHaloFitButtons(contentWidthDp = 600f, buttonCount = 5, primaryCount = 1)
+        assertEquals(NOVA_HALO_BUTTON_PHONE_FIVE_DP, five.regularDp)
+        assertEquals(NOVA_HALO_BUTTON_WIDE_FIVE_DP, five.primaryDp)
+        assertFalse(five.scrolls)
+    }
+
+    @Test
+    fun givenPortraitCallSizes_thenTheCircleSitsAt36PercentAndClearsTheCard() {
+        val textBelow = 36f + NOVA_HALO_NAME_TO_ACCENT_DP + NOVA_HALO_ACCENT_HEIGHT_DP +
+            NOVA_HALO_ACCENT_TO_STATUS_DP + 20f
+        val cardHeight = 180f
+        val cases = listOf(
+            floatArrayOf(360f, 640f, 0f),
+            floatArrayOf(393f, 852f, 0f),
+            floatArrayOf(440f, 956f, 0f),
+            floatArrayOf(820f, 1180f, 1f),
+        )
+        cases.forEach { size ->
+            val wide = size[2] == 1f
+            val placed = novaHaloPlaceCircle(
+                viewWidthDp = size[0],
+                viewHeightDp = size[1],
+                wide = wide,
+                textBelowCircleDp = textBelow,
+                cardTopDp = size[1] - cardHeight,
+                topLimitDp = 72f,
+            )
+            assertEquals(NOVA_HALO_CIRCLE_CENTER_FRACTION, placed.centerFraction, NOVA_HALO_CENTER_TOLERANCE)
+            assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP)
+        }
+    }
+
+    @Test
+    fun givenAShortLandscapeTablet_thenTheStatusGapWinsOverThe36PercentCenter() {
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 1180f,
+            viewHeightDp = 820f,
+            wide = true,
+            textBelowCircleDp = 80f,
+            cardTopDp = 540f,
+            topLimitDp = 60f,
+        )
+        assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP - 0.01f)
+        assertTrue(placed.diameterDp <= NOVA_HALO_CIRCLE_MAX_TABLET_DP)
+        assertTrue(placed.centerFraction < NOVA_HALO_CIRCLE_CENTER_FRACTION - NOVA_HALO_CENTER_TOLERANCE)
+    }
+
+    @Test
+    fun givenAnIncomingCall_thenTheSelfPreviewDoesNotStart() {
+        assertFalse(novaHaloMayStartSelfPreview(outgoing = false, cameraOn = true))
+        assertFalse(novaHaloMayStartSelfPreview(outgoing = false, cameraOn = false))
+        assertFalse(novaHaloMayStartSelfPreview(outgoing = true, cameraOn = false))
+        assertTrue(novaHaloMayStartSelfPreview(outgoing = true, cameraOn = true))
+        assertFalse(novaHaloMayStartEstablishedSelfPreview(established = false, cameraOn = true))
+        assertTrue(novaHaloMayStartEstablishedSelfPreview(established = true, cameraOn = true))
+    }
+
+    @Test
+    fun givenReducedEffectsOrNoWindowBlur_thenTheCardIsOpaqueInsteadOfBlurred() {
+        val reduced = novaHaloGlassFlags(
+            apiAtLeast31 = true,
+            animationsEnabled = false,
+            windowBlursEnabled = true,
+            highContrast = false,
+        )
+        assertTrue(reduced.opaque)
+        assertFalse(reduced.blur)
+        val legacy = novaHaloGlassFlags(
+            apiAtLeast31 = false,
+            animationsEnabled = true,
+            windowBlursEnabled = false,
+            highContrast = true,
+        )
+        assertFalse(legacy.opaque)
+        assertFalse(legacy.blur)
+        assertTrue(legacy.highContrast)
+        val frosted = novaHaloGlassFlags(
+            apiAtLeast31 = true,
+            animationsEnabled = true,
+            windowBlursEnabled = true,
+            highContrast = false,
+        )
+        assertFalse(frosted.opaque)
+        assertTrue(frosted.blur)
+        val blurOff = novaHaloGlassFlags(
+            apiAtLeast31 = true,
+            animationsEnabled = true,
+            windowBlursEnabled = false,
+            highContrast = false,
+        )
+        assertTrue(blurOff.opaque)
+        assertFalse(blurOff.blur)
     }
 }

@@ -2102,6 +2102,8 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="calling_halo_accept">Accept</string>
     <string name="calling_halo_microphone">Microphone</string>
     <string name="calling_halo_mute">Mute</string>
+    <string name="calling_halo_unmute">Unmute</string>
+    <string name="calling_halo_switch">Switch</string>
     <string name="calling_halo_speaker">Speaker</string>
     <string name="calling_halo_camera">Camera</string>
     <string name="calling_halo_end">End</string>
