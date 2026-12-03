@@ -188,4 +188,129 @@ class NovaHaloFormatTest {
         assertEquals(1f, first.cos[0], 0.001f)
         assertEquals(0f, first.sin[0], 0.001f)
     }
+
+    @Test
+    fun givenATabletAndDoubleText_thenThePlanUsesTheCappedInnerWidth() {
+        val inner = novaHaloCardInnerWidthDp(columnWidthDp = 900f, wide = true)
+        assertEquals(624f, inner)
+        val uncapped = novaHaloButtonsPerRow(availableWidthDp = 900f - 16f, fontScale = 2f)
+        assertEquals(4, uncapped)
+        assertTrue(uncapped * novaHaloButtonSlotDp(2f) > inner)
+        val plan = novaHaloResolveCard(
+            controlsWidthDp = inner,
+            viewportHeightDp = 800f,
+            fontScale = 2f,
+            buttonCount = 4,
+            wide = true,
+        )
+        assertEquals(3, plan.perRow)
+        assertTrue(plan.perRow * novaHaloButtonSlotDp(2f) <= inner)
+        assertTrue(plan.fits)
+        assertTrue(plan.showLabels)
+        assertTrue(plan.showEncryption)
+        assertTrue(plan.heightDp <= 800f)
+        assertTrue(novaHaloActionsVisible(screenWidthDp = 900f, screenHeightDp = 900f, fontScale = 2f, buttonCount = 4, wide = true))
+    }
+
+    @Test
+    fun givenVideoRinging_thenTheEncryptionHintStaysAndTheCardFitsTheBudget() {
+        val inner = novaHaloCardInnerWidthDp(columnWidthDp = 320f - 32f, wide = false)
+        assertEquals(272f, inner)
+        assertEquals(2, novaHaloEncryptionLineCount(inner, fontScale = 2f))
+        assertEquals(1, novaHaloEncryptionLineCount(innerWidthDp = 624f, fontScale = 2f))
+        assertEquals(3, novaHaloEncryptionLineCount(innerWidthDp = 200f, fontScale = 2f))
+        val short = novaHaloCardBudgetDp(viewportHeightDp = 220f, fontScale = 2f, innerWidthDp = inner, requireEncryption = true)
+        assertEquals(160f, short)
+        val shortPlan = novaHaloResolveCard(
+            controlsWidthDp = inner,
+            viewportHeightDp = short,
+            fontScale = 2f,
+            buttonCount = 4,
+            wide = false,
+            requireEncryption = true,
+        )
+        assertTrue(shortPlan.showEncryption)
+        assertTrue(shortPlan.fits)
+        assertTrue(shortPlan.heightDp <= short)
+        assertTrue(shortPlan.buttonSizeDp >= 48f)
+        val phone = novaHaloCardBudgetDp(viewportHeightDp = 480f, fontScale = 2f, innerWidthDp = inner, requireEncryption = true)
+        val phonePlan = novaHaloResolveCard(
+            controlsWidthDp = inner,
+            viewportHeightDp = phone,
+            fontScale = 2f,
+            buttonCount = 4,
+            wide = false,
+            requireEncryption = true,
+        )
+        assertTrue(phonePlan.showEncryption)
+        assertTrue(phonePlan.showLabels)
+        assertTrue(phonePlan.fits)
+        assertTrue(phonePlan.heightDp <= phone)
+        val impossible = novaHaloResolveCard(
+            controlsWidthDp = inner,
+            viewportHeightDp = 0f,
+            fontScale = 2f,
+            buttonCount = 4,
+            wide = false,
+            requireEncryption = true,
+        )
+        assertTrue(impossible.showEncryption)
+        assertFalse(impossible.fits)
+    }
+
+    @Test
+    fun givenACameraPreview_thenNoProfilePictureIsLoaded() {
+        assertFalse(novaHaloMayLoadProfilePicture(cameraPreview = true))
+        assertTrue(novaHaloMayLoadProfilePicture(cameraPreview = false))
+    }
+
+    @Test
+    fun givenOngoingAudio_thenThePlanSubtractsTheBannerAndStillFits() {
+        val viewport = novaHaloOngoingViewportDp(
+            screenHeightDp = 480f,
+            topBarDp = 64f,
+            navigationBarDp = 48f,
+            bannerDp = 26f,
+        )
+        assertEquals(310f, viewport)
+        val inner = novaHaloCardInnerWidthDp(columnWidthDp = minOf(320f, 480f) - 32f, wide = false)
+        val plan = novaHaloResolveCard(
+            controlsWidthDp = inner,
+            viewportHeightDp = viewport,
+            fontScale = 2f,
+            buttonCount = 5,
+            wide = false,
+        )
+        assertTrue(plan.fits)
+        assertTrue(plan.heightDp <= viewport)
+        assertTrue(
+            novaHaloOngoingActionsVisible(
+                screenWidthDp = 320f,
+                screenHeightDp = 480f,
+                topBarDp = 64f,
+                fontScale = 2f,
+                buttonCount = 5,
+                navigationBarDp = 48f,
+                bannerDp = 26f,
+            )
+        )
+    }
+
+    @Test
+    fun givenDoubleText_thenTheCardLeavesRoomForANameLine() {
+        assertEquals(96f, novaHaloIdentityReserveDp(2f))
+        assertEquals(304f, novaHaloCardBudgetDp(viewportHeightDp = 400f, fontScale = 2f))
+        val tight = novaHaloCardBudgetDp(viewportHeightDp = 100f, fontScale = 2f)
+        assertEquals(76f, tight)
+        val plan = novaHaloResolveCard(
+            controlsWidthDp = 272f,
+            viewportHeightDp = tight,
+            fontScale = 2f,
+            buttonCount = 4,
+            wide = false,
+        )
+        assertTrue(plan.fits)
+        assertTrue(plan.heightDp <= tight)
+        assertTrue(plan.buttonSizeDp >= 48f)
+    }
 }

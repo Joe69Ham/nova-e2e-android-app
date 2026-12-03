@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -94,12 +95,13 @@ import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloCompactControlBar
 import com.wire.android.ui.calling.common.NovaHaloFittingControls
-import com.wire.android.ui.calling.common.NOVA_HALO_SHEET_HANDLE_DP
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
+import com.wire.android.ui.calling.common.NOVA_HALO_CLASSIFICATION_BANNER_DP
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloEndButton
 import com.wire.android.ui.calling.common.novaHaloMicButton
+import com.wire.android.ui.calling.common.novaHaloOngoingViewportDp
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
 import com.wire.android.ui.calling.common.rememberCallingCameraClick
 import com.wire.android.ui.calling.common.SharedCallingViewActions
@@ -761,8 +763,13 @@ private fun CallingControls(
     val buttons = listOfNotNull(mic, speaker, camera, reactions, end)
     val density = LocalDensity.current
     val topBarDp = with(density) { topBarHeightPx.toDp().value }
-    val available = (
-        LocalConfiguration.current.screenHeightDp.toFloat() - topBarDp - NOVA_HALO_SHEET_HANDLE_DP
+    val navigationDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
+    var bannerHeightDp by remember { mutableStateOf(NOVA_HALO_CLASSIFICATION_BANNER_DP) }
+    val available = novaHaloOngoingViewportDp(
+        screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat(),
+        topBarDp = topBarDp,
+        navigationBarDp = navigationDp,
+        bannerDp = if (compactBar) 0f else bannerHeightDp,
     ).coerceAtLeast(1f)
     Column(modifier = if (compactBar) modifier else modifier.padding(horizontal = dimensions().spacing16x)) {
         if (compactBar) {
@@ -770,7 +777,15 @@ private fun CallingControls(
         } else {
             NovaHaloFittingControls(buttons = buttons, availableHeightDp = available)
         }
-        SecurityClassificationBannerForConversation(conversationId)
+        // The banner emits nothing when classification is NONE. The box still measures,
+        // so the card plan drops the reserve instead of keeping the first-frame guess.
+        Box(
+            modifier = Modifier.onSizeChanged { size ->
+                bannerHeightDp = with(density) { size.height.toDp().value }
+            }
+        ) {
+            SecurityClassificationBannerForConversation(conversationId = conversationId)
+        }
     }
 }
 

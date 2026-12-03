@@ -410,6 +410,7 @@ private fun IncomingCallContent(
             name = callDisplayName(callState.conversationName),
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
+            onMinimise = onMinimiseScreen,
             phase = NovaHaloPhase.Ringing,
             showPictureInPreview = previewShowsAvatarPicture,
             preview = {
@@ -433,6 +434,7 @@ private fun IncomingCallContent(
                     mlsVerificationStatus = callState.mlsVerificationStatus,
                     proteusVerificationStatus = callState.proteusVerificationStatus,
                     onMinimiseScreen = onMinimiseScreen,
+                    showMinimiseButton = false,
                     accentId = callState.accentId,
                 )
             },

@@ -205,6 +205,7 @@ fun NovaHaloPortrait(
     modifier: Modifier = Modifier,
     showPictureInPreview: Boolean = false,
     maxSize: Dp = Dp.Unspecified,
+    drawInitials: Boolean = true,
 ) {
     val config = LocalConfiguration.current
     val wide = isCallWideLayout()
@@ -248,7 +249,7 @@ fun NovaHaloPortrait(
                     .clip(CircleShape)
                     .alpha(dimAlpha)
             )
-        } else {
+        } else if (drawInitials) {
             Box(modifier = Modifier.alpha(dimAlpha)) {
                 UserProfileAvatar(
                     avatarData = UserAvatarData(asset = null, nameBasedAvatar = NameBasedAvatar(name, accentId)),
@@ -267,9 +268,11 @@ private fun NovaHaloStaticGlow(modifier: Modifier, portrait: Dp, dimmed: Boolean
     Spacer(
         modifier = modifier.drawWithCache {
             val radius = with(density) { portrait.toPx() } / 2f * 1.6f
+            // CacheDrawScope is not a DrawScope, so DrawScope.center is not in scope here.
+            val glowCenter = Offset(size.width / 2f, size.height / 2f)
             val brush = Brush.radialGradient(
                 colors = listOf(NovaHalo.Teal.copy(alpha = if (dimmed) 0.06f else 0.16f), Color.Transparent),
-                center = center,
+                center = glowCenter,
                 radius = radius,
             )
             onDrawBehind {
@@ -346,9 +349,10 @@ private fun NovaHaloAnimatedLayers(modifier: Modifier, portrait: Dp) {
         modifier = modifier.drawWithCache {
             val portraitRadius = with(density) { portrait.toPx() } / 2f
             val glowRadius = portraitRadius * 1.6f
+            val glowCenter = Offset(size.width / 2f, size.height / 2f)
             val glowBrush = Brush.radialGradient(
                 colors = listOf(NovaHalo.Teal.copy(alpha = 0.20f), Color.Transparent),
-                center = center,
+                center = glowCenter,
                 radius = glowRadius,
             )
             val spacing = NOVA_HALO_GLYPH_SPACING_DP.dp.toPx()
@@ -461,7 +465,7 @@ fun NovaHaloTitle(
 /** Glass card. [plan] decides size, rows and whether the encryption line stays, so the card fits. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun NovaHaloControlCard(
+private fun NovaHaloControlCard(
     buttons: List<NovaHaloButton>,
     plan: NovaHaloCardPlan,
     modifier: Modifier = Modifier,
@@ -508,6 +512,7 @@ fun NovaHaloControlCard(
 /**
  * Ongoing video: one row of round halo buttons, the same height as the 58761 control row.
  * Labels stay off this row so large text cannot push the video stage down.
+ * TalkBack still hears each button: [NovaHaloRoundButton] keeps the full content description.
  */
 @Composable
 fun NovaHaloCompactControlBar(
@@ -518,8 +523,8 @@ fun NovaHaloCompactControlBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp)
-    ) {
-        val size = novaHaloCompactButtonDp(maxWidth.value, buttons.size).dp
+    ) { boxScope ->
+        val size = novaHaloCompactButtonDp(boxScope.maxWidth.value, buttons.size).dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -543,7 +548,12 @@ fun NovaHaloEncryptionLine(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.calling_halo_end_to_end_encrypted)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.semantics(mergeDescendants = true) {}
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = label
+            }
     ) {
         Icon(
             painter = painterResource(id = com.wire.android.ui.common.R.drawable.ic_lock),
@@ -555,10 +565,13 @@ fun NovaHaloEncryptionLine(modifier: Modifier = Modifier) {
             text = label,
             color = NovaHalo.TextSecondary,
             fontSize = NOVA_HALO_ENCRYPTION_TEXT_SP.sp,
-            lineHeight = NOVA_HALO_ENCRYPTION_TEXT_SP.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 6.dp)
+            lineHeight = (NOVA_HALO_ENCRYPTION_TEXT_SP * NOVA_HALO_ENCRYPTION_LINE_FACTOR).sp,
+            textAlign = TextAlign.Center,
+            softWrap = true,
+            modifier = Modifier
+                .padding(start = NOVA_HALO_ENCRYPTION_TEXT_GAP_DP.dp)
+                .weight(1f, fill = false)
+                .clearAndSetSemantics { }
         )
     }
 }
@@ -663,14 +676,15 @@ fun NovaHaloStage(
                     naturalPortraitDp = natural.value,
                     fontScale = fontScale,
                 )
+                val loadPicture = novaHaloMayLoadProfilePicture(cameraPreview = false)
                 NovaHaloWordmark()
                 if (portraitCap > 0f) {
                     NovaHaloPortrait(
                         name = name,
-                        avatarAsset = avatarAsset,
+                        avatarAsset = avatarAsset.takeIf { loadPicture },
                         accentId = accentId,
                         phase = phase,
-                        showPictureInPreview = showPictureInPreview,
+                        showPictureInPreview = showPictureInPreview && loadPicture,
                         maxSize = portraitCap.dp,
                     )
                 }
@@ -707,6 +721,7 @@ fun NovaHaloOverVideo(
     name: String,
     avatarAsset: ImageAsset.UserAvatarAsset?,
     accentId: Int,
+    onMinimise: () -> Unit,
     modifier: Modifier = Modifier,
     phase: NovaHaloPhase = NovaHaloPhase.Ringing,
     showPictureInPreview: Boolean = false,
@@ -716,11 +731,14 @@ fun NovaHaloOverVideo(
     val config = LocalConfiguration.current
     var natural = config.screenWidthDp.dp * NovaHalo.PORTRAIT_FRACTION
     if (wide) natural = min(natural, NovaHalo.PortraitMaxWide)
+    // 58761 showed the self preview and the caller text here, and did not load a profile photo.
+    val loadPicture = novaHaloMayLoadProfilePicture(cameraPreview = true)
     Box(modifier = modifier.fillMaxSize()) {
         preview()
         NovaHaloCardColumn(
             buttons = buttons,
             fontScale = fontScale,
+            requireEncryption = true,
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
@@ -735,16 +753,25 @@ fun NovaHaloOverVideo(
                 if (portraitCap > 0f) {
                     NovaHaloPortrait(
                         name = name,
-                        avatarAsset = avatarAsset,
+                        avatarAsset = avatarAsset.takeIf { loadPicture },
                         accentId = accentId,
                         phase = phase,
-                        showPictureInPreview = showPictureInPreview,
+                        showPictureInPreview = showPictureInPreview && loadPicture,
                         maxSize = portraitCap.dp,
+                        // 58761 drew no portrait here. Do not paint initials from the caller's name either.
+                        drawInitials = loadPicture,
                     )
                 }
                 details()
             },
         )
+        Box(
+            modifier = Modifier
+                .systemBarsPadding()
+                .align(Alignment.TopStart)
+        ) {
+            NovaHaloMinimiseButton(onMinimise)
+        }
     }
 }
 
@@ -757,19 +784,27 @@ private fun NovaHaloCardColumn(
     buttons: List<NovaHaloButton>,
     fontScale: Float,
     modifier: Modifier = Modifier,
+    requireEncryption: Boolean = false,
     identity: @Composable (availableHeight: Dp) -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
+    BoxWithConstraints(modifier) { boxScope ->
         val wide = isCallWideLayout()
-        val bounded = constraints.hasBoundedHeight && maxHeight.value.isFinite()
-        val viewportHeight = if (bounded) maxHeight.value else NOVA_HALO_UNBOUNDED_HEIGHT_DP
-        val controlsWidth = (maxWidth.value - NOVA_HALO_BOTH_EDGES * NOVA_HALO_CARD_PAD_H_DP).coerceAtLeast(0f)
+        val boxMaxHeight = boxScope.maxHeight
+        val bounded = boxScope.constraints.hasBoundedHeight && boxMaxHeight.value.isFinite()
+        val viewportHeight = if (bounded) boxMaxHeight.value else NOVA_HALO_UNBOUNDED_HEIGHT_DP
+        val controlsWidth = novaHaloCardInnerWidthDp(boxScope.maxWidth.value, wide)
+        val cardBudget = if (bounded) {
+            novaHaloCardBudgetDp(viewportHeight, fontScale, controlsWidth, requireEncryption)
+        } else {
+            viewportHeight
+        }
         val plan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
-            viewportHeightDp = viewportHeight,
+            viewportHeightDp = cardBudget,
             fontScale = fontScale,
             buttonCount = buttons.size,
             wide = wide,
+            requireEncryption = requireEncryption,
         )
         if (!bounded) {
             Column(
@@ -830,8 +865,8 @@ internal fun NovaHaloFittingControls(
 ) {
     val fontScale = LocalDensity.current.fontScale
     val wide = isCallWideLayout()
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val controlsWidth = (maxWidth.value - NOVA_HALO_BOTH_EDGES * NOVA_HALO_CARD_PAD_H_DP).coerceAtLeast(0f)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) { boxScope ->
+        val controlsWidth = novaHaloCardInnerWidthDp(boxScope.maxWidth.value, wide)
         val plan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
             viewportHeightDp = availableHeightDp,
@@ -854,8 +889,9 @@ private fun NovaHaloFittingColumn(
     centerWhenShort: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier) {
-        if (!maxHeight.value.isFinite()) {
+    BoxWithConstraints(modifier) { boxScope ->
+        val boxMaxHeight = boxScope.maxHeight
+        if (!boxMaxHeight.value.isFinite()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
             return@BoxWithConstraints
         }
@@ -863,21 +899,21 @@ private fun NovaHaloFittingColumn(
         var measuredHeightPx by remember { mutableIntStateOf(0) }
         val measuredDp = with(density) { measuredHeightPx.toDp().value }
         val scroll = novaHaloIdentityScrolls(
-            availableHeightDp = maxHeight.value,
+            availableHeightDp = boxMaxHeight.value,
             measuredContentHeightDp = measuredDp,
             fontScale = fontScale,
         )
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(maxHeight)
+                .height(boxMaxHeight)
                 .verticalScroll(rememberScrollState(), enabled = scroll),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (centerWhenShort && !scroll) Modifier.heightIn(min = maxHeight) else Modifier),
+                    .then(if (centerWhenShort && !scroll) Modifier.heightIn(min = boxMaxHeight) else Modifier),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = if (centerWhenShort && !scroll) Arrangement.Center else Arrangement.Top,
             ) {
@@ -996,9 +1032,9 @@ fun NovaHaloActiveIdentity(
     val config = LocalConfiguration.current
     var natural = config.screenWidthDp.dp * NovaHalo.PORTRAIT_FRACTION
     if (wide) natural = min(natural, NovaHalo.PortraitMaxWide)
-    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) { boxScope ->
         val portraitCap = novaHaloPortraitCapDp(
-            availableHeightDp = maxHeight.value,
+            availableHeightDp = boxScope.maxHeight.value,
             naturalPortraitDp = natural.value,
             fontScale = fontScale,
         ).dp
@@ -1126,6 +1162,23 @@ internal const val NOVA_HALO_ENCRYPTION_ICON_DP = 14f
 
 internal const val NOVA_HALO_ENCRYPTION_TEXT_SP = 14f
 
+internal const val NOVA_HALO_ENCRYPTION_TEXT_GAP_DP = 6f
+
+internal const val NOVA_HALO_ENCRYPTION_LINE_FACTOR = 1.25f
+
+/** "Ende-zu-Ende-verschlüsselt" is the longest translation this line has to wrap. */
+internal const val NOVA_HALO_ENCRYPTION_CHARS = 26
+
+internal const val NOVA_HALO_ENCRYPTION_CHAR_EM = 0.56f
+
+internal const val NOVA_HALO_MAX_ENCRYPTION_LINES = 4
+
+/** 24 dp banner row plus the divider above and below it. */
+internal const val NOVA_HALO_CLASSIFICATION_BANNER_DP = 26f
+
+/** One name line kept above the pinned card, before font scale. */
+internal const val NOVA_HALO_IDENTITY_RESERVE_DP = 48f
+
 internal const val NOVA_HALO_LABEL_SP = 13f
 
 internal const val NOVA_HALO_LABEL_TOP_DP = 8f
@@ -1189,9 +1242,67 @@ internal const val NOVA_HALO_FULL_TURN = 2.0
 internal const val NOVA_HALO_BOTH_EDGES = 2f
 
 /**
+ * Camera preview (the self view on an incoming or outgoing call) must not load a profile photo.
+ * 58761 showed that photo only on the audio ringing screen.
+ */
+internal fun novaHaloMayLoadProfilePicture(cameraPreview: Boolean): Boolean = !cameraPreview
+
+/** Inner width of the glass card. On a tablet the card stops at 640 dp, then the horizontal padding comes off. */
+internal fun novaHaloCardInnerWidthDp(columnWidthDp: Float, wide: Boolean): Float {
+    val outer = if (wide) minOf(columnWidthDp, NOVA_HALO_CARD_MAX_WIDTH_DP) else columnWidthDp
+    return (outer - NOVA_HALO_BOTH_EDGES * NOVA_HALO_CARD_PAD_H_DP).coerceAtLeast(0f)
+}
+
+internal fun novaHaloIdentityReserveDp(fontScale: Float): Float =
+    NOVA_HALO_IDENTITY_RESERVE_DP * novaHaloSaneFontScale(fontScale)
+
+/**
+ * Height the card may use. A name line stays above it when the remaining height still holds
+ * an icon row (and the encryption hint, when the card is not allowed to drop it).
+ * [viewportHeightDp] is the measured column, after system bars.
+ */
+internal fun novaHaloCardBudgetDp(
+    viewportHeightDp: Float,
+    fontScale: Float,
+    innerWidthDp: Float = 0f,
+    requireEncryption: Boolean = false,
+): Float {
+    if (viewportHeightDp <= 0f) return 0f
+    val reserve = novaHaloIdentityReserveDp(fontScale)
+    val encryption = if (requireEncryption) novaHaloEncryptionBlockDp(innerWidthDp, fontScale) else 0f
+    val minCard = NOVA_HALO_COMPACT_PAD_V_DP * NOVA_HALO_BOTH_EDGES +
+        NOVA_HALO_COMPACT_BUTTON_DP + NOVA_HALO_CARD_HEIGHT_SAFETY_DP + encryption
+    val withReserve = viewportHeightDp - reserve
+    return when {
+        withReserve >= minCard -> withReserve
+        viewportHeightDp > minCard -> minCard
+        else -> viewportHeightDp
+    }
+}
+
+/** Ongoing audio: screen, minus the measured top bar, navigation inset, drag handle and classification banner. */
+internal fun novaHaloOngoingViewportDp(
+    screenHeightDp: Float,
+    topBarDp: Float,
+    navigationBarDp: Float = 0f,
+    bannerDp: Float = NOVA_HALO_CLASSIFICATION_BANNER_DP,
+): Float = (
+    screenHeightDp - topBarDp - navigationBarDp - NOVA_HALO_SHEET_HANDLE_DP - bannerDp
+).coerceAtLeast(0f)
+
+/** How many lines the encryption hint needs once it is allowed to wrap. */
+internal fun novaHaloEncryptionLineCount(innerWidthDp: Float, fontScale: Float): Int {
+    val scale = novaHaloSaneFontScale(fontScale)
+    val textWidth = (innerWidthDp - NOVA_HALO_ENCRYPTION_ICON_DP - NOVA_HALO_ENCRYPTION_TEXT_GAP_DP).coerceAtLeast(1f)
+    val charWidth = NOVA_HALO_ENCRYPTION_CHAR_EM * NOVA_HALO_ENCRYPTION_TEXT_SP * scale
+    val raw = ceil(NOVA_HALO_ENCRYPTION_CHARS * charWidth / textWidth).toInt()
+    return raw.coerceIn(1, NOVA_HALO_MAX_ENCRYPTION_LINES)
+}
+
+/**
  * Accept, decline and hang-up sit in the pinned card, so they stay on screen
  * when that card is shorter than the viewport. Only the block above the card scrolls.
- * Width and height are the full screen, in dp. Insets match the ringing stage.
+ * Width and height are the full screen, in dp. The card is planned from its inner width.
  */
 fun novaHaloActionsVisible(
     screenWidthDp: Float,
@@ -1202,34 +1313,35 @@ fun novaHaloActionsVisible(
 ): Boolean {
     val columnWidth = (screenWidthDp - NOVA_HALO_BOTH_EDGES * NOVA_HALO_STAGE_HORIZONTAL_INSET_DP).coerceAtLeast(0f)
     val columnHeight = (screenHeightDp - NOVA_HALO_STAGE_BOTTOM_INSET_DP).coerceAtLeast(0f)
-    val controlsWidth = (columnWidth - NOVA_HALO_BOTH_EDGES * NOVA_HALO_CARD_PAD_H_DP).coerceAtLeast(0f)
+    val controlsWidth = novaHaloCardInnerWidthDp(columnWidth, wide)
     return novaHaloResolveCard(
         controlsWidthDp = controlsWidth,
-        viewportHeightDp = columnHeight,
+        viewportHeightDp = novaHaloCardBudgetDp(columnHeight, fontScale, controlsWidth),
         fontScale = fontScale,
         buttonCount = buttonCount,
         wide = wide,
     ).fits
 }
 
-/** Ongoing audio sheet: same rule, after the top bar and the drag handle. */
+/** Ongoing audio sheet: same rule, after the top bar, navigation inset, drag handle and classification banner. */
 fun novaHaloOngoingActionsVisible(
     screenWidthDp: Float,
     screenHeightDp: Float,
     topBarDp: Float,
     fontScale: Float,
     buttonCount: Int,
+    wide: Boolean = false,
+    navigationBarDp: Float = 0f,
+    bannerDp: Float = NOVA_HALO_CLASSIFICATION_BANNER_DP,
 ): Boolean {
     val panel = minOf(screenWidthDp, NOVA_HALO_ONGOING_PANEL_MAX_DP)
     val columnWidth = (panel - NOVA_HALO_BOTH_EDGES * NOVA_HALO_STAGE_HORIZONTAL_INSET_DP).coerceAtLeast(0f)
-    val controlsWidth = (columnWidth - NOVA_HALO_BOTH_EDGES * NOVA_HALO_CARD_PAD_H_DP).coerceAtLeast(0f)
-    val viewport = (screenHeightDp - topBarDp - NOVA_HALO_SHEET_HANDLE_DP).coerceAtLeast(0f)
     return novaHaloResolveCard(
-        controlsWidthDp = controlsWidth,
-        viewportHeightDp = viewport,
+        controlsWidthDp = novaHaloCardInnerWidthDp(columnWidth, wide = false),
+        viewportHeightDp = novaHaloOngoingViewportDp(screenHeightDp, topBarDp, navigationBarDp, bannerDp),
         fontScale = fontScale,
         buttonCount = buttonCount,
-        wide = false,
+        wide = wide,
     ).fits
 }
 
@@ -1283,16 +1395,30 @@ internal data class NovaHaloCardPlan(
     val fits: Boolean,
 )
 
-fun novaHaloResolveCard(
+internal fun novaHaloResolveCard(
     controlsWidthDp: Float,
     viewportHeightDp: Float,
     fontScale: Float,
     buttonCount: Int,
     wide: Boolean,
+    requireEncryption: Boolean = false,
 ): NovaHaloCardPlan = when {
     buttonCount <= 0 -> novaHaloEmptyCardPlan(fits = true)
-    viewportHeightDp <= 0f -> novaHaloIconCardPlan(controlsWidthDp, viewportHeightDp, buttonCount)
-    else -> novaHaloFittingCard(controlsWidthDp, viewportHeightDp, fontScale, buttonCount, wide)
+    viewportHeightDp <= 0f -> novaHaloIconCardPlan(
+        controlsWidthDp,
+        viewportHeightDp,
+        buttonCount,
+        fontScale,
+        showEncryption = requireEncryption,
+    )
+    else -> novaHaloFittingCard(
+        controlsWidthDp,
+        viewportHeightDp,
+        fontScale,
+        buttonCount,
+        wide,
+        requireEncryption,
+    )
 }
 
 internal class NovaHaloGlyphVectors internal constructor(
@@ -1307,7 +1433,7 @@ private val glyphVectorCache = HashMap<Int, NovaHaloGlyphVectors>()
 private val glyphVectorLock = Any()
 
 /** Unit vectors for one ring. The same count returns the same instance. */
-fun novaHaloGlyphVectors(count: Int): NovaHaloGlyphVectors {
+internal fun novaHaloGlyphVectors(count: Int): NovaHaloGlyphVectors {
     val safe = count.coerceIn(0, NOVA_HALO_MAX_GLYPHS_PER_RING)
     return if (safe == 0) {
         novaHaloEmptyGlyphs
@@ -1340,16 +1466,29 @@ private fun novaHaloFittingCard(
     fontScale: Float,
     buttonCount: Int,
     wide: Boolean,
+    requireEncryption: Boolean,
 ): NovaHaloCardPlan {
     val design = novaHaloDesignCardPlan(controlsWidthDp, fontScale, buttonCount, wide, showEncryption = true)
-    val plain = novaHaloDesignCardPlan(controlsWidthDp, fontScale, buttonCount, wide, showEncryption = false)
-    val packed = novaHaloShortestLabeledPlan(controlsWidthDp, viewportHeightDp, fontScale, buttonCount)
-    return when {
-        design.heightDp <= viewportHeightDp -> design.copy(fits = true)
-        plain.heightDp <= viewportHeightDp -> plain.copy(fits = true)
-        packed != null -> packed
-        else -> novaHaloIconCardPlan(controlsWidthDp, viewportHeightDp, buttonCount)
+    if (design.heightDp <= viewportHeightDp) return design.copy(fits = true)
+    if (!requireEncryption) {
+        val plain = novaHaloDesignCardPlan(controlsWidthDp, fontScale, buttonCount, wide, showEncryption = false)
+        if (plain.heightDp <= viewportHeightDp) return plain.copy(fits = true)
     }
+    val packed = novaHaloShortestLabeledPlan(
+        controlsWidthDp,
+        viewportHeightDp,
+        fontScale,
+        buttonCount,
+        showEncryption = requireEncryption,
+    )
+    if (packed != null) return packed
+    return novaHaloIconCardPlan(
+        controlsWidthDp,
+        viewportHeightDp,
+        buttonCount,
+        fontScale,
+        showEncryption = requireEncryption,
+    )
 }
 
 private fun novaHaloShortestLabeledPlan(
@@ -1357,10 +1496,11 @@ private fun novaHaloShortestLabeledPlan(
     viewportHeightDp: Float,
     fontScale: Float,
     buttonCount: Int,
+    showEncryption: Boolean,
 ): NovaHaloCardPlan? {
     var best: NovaHaloCardPlan? = null
     for (perRow in 1..buttonCount) {
-        val candidate = novaHaloPackedPlan(controlsWidthDp, fontScale, buttonCount, perRow)
+        val candidate = novaHaloPackedPlan(controlsWidthDp, fontScale, buttonCount, perRow, showEncryption)
         val current = best
         val shorter = current == null || candidate.heightDp < current.heightDp
         if (candidate.heightDp <= viewportHeightDp && shorter) {
@@ -1391,6 +1531,7 @@ private fun novaHaloDesignCardPlan(
             labelLines = lines,
             fontScale = fontScale,
             encryption = showEncryption,
+            innerWidthDp = controlsWidthDp,
             padTopDp = NOVA_HALO_CARD_PAD_TOP_DP,
             padBottomDp = NOVA_HALO_CARD_PAD_BOTTOM_DP,
             rowGapDp = NOVA_HALO_ROW_GAP_DP,
@@ -1416,6 +1557,7 @@ private fun novaHaloPackedPlan(
     fontScale: Float,
     buttonCount: Int,
     perRow: Int,
+    showEncryption: Boolean,
 ): NovaHaloCardPlan {
     val rowCount = novaHaloButtonRowCount(buttonCount, perRow)
     val column = controlsWidthDp / perRow.coerceAtLeast(1).toFloat()
@@ -1431,7 +1573,8 @@ private fun novaHaloPackedPlan(
                 rows = rowCount,
                 labelLines = lines,
                 fontScale = fontScale,
-                encryption = false,
+                encryption = showEncryption,
+                innerWidthDp = controlsWidthDp,
                 padTopDp = NOVA_HALO_COMPACT_PAD_V_DP,
                 padBottomDp = NOVA_HALO_COMPACT_PAD_V_DP,
                 rowGapDp = NOVA_HALO_COMPACT_ROW_GAP_DP,
@@ -1443,7 +1586,7 @@ private fun novaHaloPackedPlan(
         buttonSizeDp = buttonSize,
         perRow = perRow,
         showLabels = true,
-        showEncryption = false,
+        showEncryption = showEncryption,
         padTopDp = NOVA_HALO_COMPACT_PAD_V_DP,
         padBottomDp = NOVA_HALO_COMPACT_PAD_V_DP,
         rowGapDp = NOVA_HALO_COMPACT_ROW_GAP_DP,
@@ -1457,18 +1600,23 @@ private fun novaHaloIconCardPlan(
     controlsWidthDp: Float,
     viewportHeightDp: Float,
     buttonCount: Int,
+    fontScale: Float,
+    showEncryption: Boolean,
 ): NovaHaloCardPlan {
     val count = buttonCount.coerceAtLeast(1)
     val widthSize = novaHaloCompactButtonDp(controlsWidthDp, count)
-    val budget = viewportHeightDp - NOVA_HALO_COMPACT_PAD_V_DP * NOVA_HALO_BOTH_EDGES - NOVA_HALO_CARD_HEIGHT_SAFETY_DP
+    val encryption = if (showEncryption) novaHaloEncryptionBlockDp(controlsWidthDp, fontScale) else 0f
+    val budget = viewportHeightDp - NOVA_HALO_COMPACT_PAD_V_DP * NOVA_HALO_BOTH_EDGES -
+        NOVA_HALO_CARD_HEIGHT_SAFETY_DP - encryption
     val size = minOf(NOVA_HALO_COMPACT_BUTTON_DP, widthSize, budget).coerceAtLeast(0f)
     val height = novaHaloMeasuredCardHeight(
         NovaHaloCardMetrics(
             buttonSizeDp = size,
             rows = 1,
             labelLines = 0,
-            fontScale = 1f,
-            encryption = false,
+            fontScale = fontScale,
+            encryption = showEncryption,
+            innerWidthDp = controlsWidthDp,
             padTopDp = NOVA_HALO_COMPACT_PAD_V_DP,
             padBottomDp = NOVA_HALO_COMPACT_PAD_V_DP,
             rowGapDp = 0f,
@@ -1479,7 +1627,7 @@ private fun novaHaloIconCardPlan(
         buttonSizeDp = size,
         perRow = count,
         showLabels = false,
-        showEncryption = false,
+        showEncryption = showEncryption,
         padTopDp = NOVA_HALO_COMPACT_PAD_V_DP,
         padBottomDp = NOVA_HALO_COMPACT_PAD_V_DP,
         rowGapDp = 0f,
@@ -1509,15 +1657,23 @@ private data class NovaHaloCardMetrics(
     val labelLines: Int,
     val fontScale: Float,
     val encryption: Boolean,
+    val innerWidthDp: Float,
     val padTopDp: Float,
     val padBottomDp: Float,
     val rowGapDp: Float,
 )
 
+private fun novaHaloEncryptionBlockDp(innerWidthDp: Float, fontScale: Float): Float {
+    val scale = novaHaloSaneFontScale(fontScale)
+    val lines = novaHaloEncryptionLineCount(innerWidthDp, fontScale)
+    val textHeight = lines * NOVA_HALO_ENCRYPTION_TEXT_SP * scale * NOVA_HALO_ENCRYPTION_LINE_FACTOR
+    return maxOf(NOVA_HALO_ENCRYPTION_ICON_DP, textHeight) + NOVA_HALO_ENCRYPTION_GAP_DP
+}
+
 private fun novaHaloMeasuredCardHeight(metrics: NovaHaloCardMetrics): Float {
     val scale = novaHaloSaneFontScale(metrics.fontScale)
     val encryption = if (metrics.encryption) {
-        maxOf(NOVA_HALO_ENCRYPTION_ICON_DP, NOVA_HALO_ENCRYPTION_TEXT_SP * scale) + NOVA_HALO_ENCRYPTION_GAP_DP
+        novaHaloEncryptionBlockDp(metrics.innerWidthDp, metrics.fontScale)
     } else {
         0f
     }

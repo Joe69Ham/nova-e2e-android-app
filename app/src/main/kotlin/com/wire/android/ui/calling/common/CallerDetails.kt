@@ -77,6 +77,7 @@ fun CallerDetails(
     mlsVerificationStatus: Conversation.VerificationStatus?,
     proteusVerificationStatus: Conversation.VerificationStatus?,
     onMinimiseScreen: () -> Unit,
+    showMinimiseButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -84,19 +85,21 @@ fun CallerDetails(
         verticalArrangement = Arrangement.Top,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IconButton(
-            modifier = Modifier
-                .padding(top = dimensions().spacing16x, start = dimensions().spacing6x)
-                .align(Alignment.Start)
-                .rotate(180f),
-            onClick = {
-                onMinimiseScreen()
+        if (showMinimiseButton) {
+            IconButton(
+                modifier = Modifier
+                    .padding(top = dimensions().spacing16x, start = dimensions().spacing6x)
+                    .align(Alignment.Start)
+                    .rotate(180f),
+                onClick = {
+                    onMinimiseScreen()
+                }
+            ) {
+                Image(
+                    painter = painterResource(id = com.wire.android.ui.common.R.drawable.ic_collapse),
+                    contentDescription = stringResource(id = R.string.calling_minimize_view),
+                )
             }
-        ) {
-            Image(
-                painter = painterResource(id = com.wire.android.ui.common.R.drawable.ic_collapse),
-                contentDescription = stringResource(id = R.string.calling_minimize_view),
-            )
         }
         if (isCbrEnabled) {
             Text(

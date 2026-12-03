@@ -191,6 +191,7 @@ private fun OutgoingCallContent(
             name = callDisplayName(callState.conversationName),
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
+            onMinimise = onMinimiseScreen,
             phase = NovaHaloPhase.Ringing,
             preview = {
                 CallVideoPreview(
@@ -213,6 +214,7 @@ private fun OutgoingCallContent(
                     mlsVerificationStatus = callState.mlsVerificationStatus,
                     proteusVerificationStatus = callState.proteusVerificationStatus,
                     onMinimiseScreen = onMinimiseScreen,
+                    showMinimiseButton = false,
                     accentId = callState.accentId,
                 )
             },
