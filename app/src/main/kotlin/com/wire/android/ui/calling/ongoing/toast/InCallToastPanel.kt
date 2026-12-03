@@ -21,11 +21,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandIn
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -37,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.common.dimensions
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.ui.PreviewMultipleThemes
@@ -48,6 +51,7 @@ fun InCallToastPanel(
     modifier: Modifier = Modifier
 ) {
     val isPreview = LocalInspectionMode.current
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val itemStates = remember { // Internal buffer to keep removed toasts in the UI during their exit animation
         mutableStateMapOf<InCallToast.Key, InCallToast>().apply {
             putAll(items.associateBy { it.key })
@@ -76,16 +80,37 @@ fun InCallToastPanel(
 
                 AnimatedVisibility(
                     visibleState = visibilityState,
-                    enter = fadeIn() + scaleIn() + expandIn(expandFrom = Alignment.Center),
-                    exit = fadeOut() + scaleOut() + shrinkOut(shrinkTowards = Alignment.Center),
+                    enter = if (animationsEnabled) {
+                        fadeIn() + scaleIn() + expandIn(expandFrom = Alignment.Center)
+                    } else {
+                        fadeIn(tween(0))
+                    },
+                    exit = if (animationsEnabled) {
+                        fadeOut() + scaleOut() + shrinkOut(shrinkTowards = Alignment.Center)
+                    } else {
+                        fadeOut(tween(0))
+                    },
                 ) {
                     val currentItem = itemStates[key] ?: return@AnimatedVisibility
-                    AnimatedContent(targetState = currentItem) { target ->
-                        InCallToast(
-                            toast = target,
-                            onClick = onToastClick,
-                            modifier = Modifier.padding(dimensions().spacing4x)
-                        )
+                    if (animationsEnabled) {
+                        AnimatedContent(targetState = currentItem) { target ->
+                            InCallToast(
+                                toast = target,
+                                onClick = onToastClick,
+                                modifier = Modifier.padding(dimensions().spacing4x)
+                            )
+                        }
+                    } else {
+                        AnimatedContent(
+                            targetState = currentItem,
+                            transitionSpec = { fadeIn(tween(0)) togetherWith fadeOut(tween(0)) },
+                        ) { target ->
+                            InCallToast(
+                                toast = target,
+                                onClick = onToastClick,
+                                modifier = Modifier.padding(dimensions().spacing4x)
+                            )
+                        }
                     }
                 }
                 // Cleanup: remove from buffer map once AnimatedVisibility is done

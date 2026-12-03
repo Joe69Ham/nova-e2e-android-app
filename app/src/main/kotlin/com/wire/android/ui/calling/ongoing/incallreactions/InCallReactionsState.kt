@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.calling.model.InCallReaction
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -37,12 +38,14 @@ import kotlin.random.Random
  * Keeps state for currently animated reactions
  */
 interface InCallReactionsState {
+    var animationsEnabled: Boolean
     fun runAnimation(inCallReaction: InCallReaction)
     fun getReactions(): List<AnimatableReaction>
     fun updateHeight(height: Float)
 }
 
 object PreviewInCallReactionState : InCallReactionsState {
+    override var animationsEnabled: Boolean = true
     override fun runAnimation(inCallReaction: InCallReaction) = Unit
     override fun getReactions(): List<AnimatableReaction> = emptyList()
     override fun updateHeight(height: Float) = Unit
@@ -50,21 +53,24 @@ object PreviewInCallReactionState : InCallReactionsState {
 
 @Composable
 internal fun rememberInCallReactionsState(): InCallReactionsState {
-
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     val scope = rememberCoroutineScope()
-
-    return remember {
+    val state = remember {
         InCallReactionsStateImpl(
             scope = scope,
             mutableReactions = mutableStateListOf(),
         )
     }
+    state.animationsEnabled = animationsEnabled
+    return state
 }
 
 private class InCallReactionsStateImpl(
     private val scope: CoroutineScope,
     private val mutableReactions: MutableList<AnimatableReaction>,
 ) : InCallReactionsState {
+
+    override var animationsEnabled: Boolean = true
 
     private var currentHeight = 0f
 
@@ -101,8 +107,13 @@ private class InCallReactionsStateImpl(
      */
     private suspend fun CoroutineScope.runAnimations(reaction: AnimatableReaction) {
         if (currentHeight <= 0f) return // wait for height to be set before running animations, it will re-trigger after setting height
-        val remainingOffsetDurationMs = (InCallReactions.animationDurationMs(currentHeight) * (1f - reaction.verticalOffset.value)).toInt()
-        val remainingAlphaDurationMs = (InCallReactions.fadeOutAnimationDuarationMs * reaction.alpha.value).toInt()
+        val motion: (Int) -> Int = { durationMs -> if (animationsEnabled) durationMs else 0 }
+        val remainingOffsetDurationMs = motion(
+            (InCallReactions.animationDurationMs(currentHeight) * (1f - reaction.verticalOffset.value)).toInt()
+        )
+        val remainingAlphaDurationMs = motion(
+            (InCallReactions.fadeOutAnimationDuarationMs * reaction.alpha.value).toInt()
+        )
         val alphaDelayMs = (remainingOffsetDurationMs - remainingAlphaDurationMs).coerceAtLeast(0)
         listOf(
             launch {

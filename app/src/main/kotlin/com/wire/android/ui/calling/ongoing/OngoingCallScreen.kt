@@ -41,6 +41,7 @@ import com.wire.android.ui.calling.common.novaHaloEndButton
 import com.wire.android.ui.calling.common.novaHaloMicButton
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
 import com.wire.android.ui.calling.common.rememberNovaHaloCallDuration
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.calling.common.rememberNovaHaloCameraToggle
 import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import android.view.View
@@ -738,19 +739,24 @@ private fun OngoingCallContent(
                 }
             }
             }
+            val reactionMotionMs = if (rememberSystemAnimationsEnabled()) {
+                IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS
+            } else {
+                0
+            }
             AnimatedVisibility(
                 visible = showInCallReactionsPanel && inCallReactionsEnabled,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn(
-                    animationSpec = tween(IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS)
+                    animationSpec = tween(reactionMotionMs)
                 ) + slideInVertically(
-                    animationSpec = tween(IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS),
+                    animationSpec = tween(reactionMotionMs),
                     initialOffsetY = { panelHeight -> panelHeight / 4 }
                 ),
                 exit = fadeOut(
-                    animationSpec = tween(IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS)
+                    animationSpec = tween(reactionMotionMs)
                 ) + slideOutVertically(
-                    animationSpec = tween(IN_CALL_REACTIONS_PANEL_ANIMATION_DURATION_MILLIS),
+                    animationSpec = tween(reactionMotionMs),
                     targetOffsetY = { panelHeight -> panelHeight / 4 }
                 )
             ) {

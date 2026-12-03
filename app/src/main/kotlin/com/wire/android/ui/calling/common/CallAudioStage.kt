@@ -17,7 +17,12 @@
  */
 package com.wire.android.ui.calling.common
 
+import android.content.ContentResolver
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -43,7 +48,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -377,10 +386,37 @@ private fun PulseRings(modifier: Modifier = Modifier) {
 @Composable
 internal fun rememberSystemAnimationsEnabled(): Boolean {
     if (LocalInspectionMode.current) return true
-    val resolver = LocalContext.current.contentResolver
-    val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-    return scale > 0f
+    return rememberSystemAnimationsEnabledFromSettings()
 }
+
+@Composable
+private fun rememberSystemAnimationsEnabledFromSettings(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    var enabled by remember { mutableStateOf(areSystemAnimationsEnabled(resolver)) }
+    DisposableEffect(resolver) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                enabled = areSystemAnimationsEnabled(resolver)
+            }
+        }
+        animationScaleUris().forEach { uri ->
+            resolver.registerContentObserver(uri, false, observer)
+        }
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return enabled
+}
+
+private fun areSystemAnimationsEnabled(resolver: ContentResolver): Boolean =
+    animationScaleNames.all { name -> Settings.Global.getFloat(resolver, name, 1f) > 0f }
+
+private fun animationScaleUris(): List<Uri> = animationScaleNames.map { Settings.Global.getUriFor(it) }
+
+private val animationScaleNames = listOf(
+    Settings.Global.ANIMATOR_DURATION_SCALE,
+    Settings.Global.TRANSITION_ANIMATION_SCALE,
+    Settings.Global.WINDOW_ANIMATION_SCALE,
+)
 
 @Composable
 internal fun rememberCallAvatarPainter(
