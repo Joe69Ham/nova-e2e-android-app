@@ -100,6 +100,11 @@ class PlayingAudioMessageService : Service() {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (::audioMessagePlayer.isInitialized) audioMessagePlayer.stopBecauseTaskRemoved()
+        stopSelf()
+    }
+
     private fun generateForegroundNotification(audio: PlayingAudioMessage.Some?) {
         val notification = getNotification(audio)
 

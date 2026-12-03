@@ -55,6 +55,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toOkioPath
@@ -1016,6 +1017,52 @@ class ConversationAudioMessagePlayerTest {
         }
 
         verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenPausedPlayback_whenTheTaskIsRemoved_thenPlayerServiceAndFocusStop() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val (arrangement, player) = playingArrangement()
+        player.playAudio(conversationId, "message-a")
+        every { arrangement.mediaPlayer.isPlaying } returns true
+        player.playAudio(conversationId, "message-a")
+        assertNotNull(player.currentPlayingOrPausedMessage())
+
+        player.stopBecauseTaskRemoved()
+
+        assertNull(player.currentPlayingOrPausedMessage())
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 2) { arrangement.audioFocusHelper.abandon() }
+        verify(exactly = 2) { arrangement.mediaPlayer.reset() }
+    }
+
+    @Test
+    fun givenStaleStartAfterReset_whenDurationThrows_thenBIsNotResetAndFocusStays() = runTest(dispatcher) {
+        val chatA = ConversationId("chat-a", "wire.test")
+        val chatB = ConversationId("chat-b", "wire.test")
+        val (arrangement, player) = playingArrangement()
+        var durations = 0
+        every { arrangement.mediaPlayer.duration } answers {
+            durations += 1
+            if (durations > 1) throw IllegalStateException("idle after reset")
+            1000
+        }
+        var handoff = false
+        every { arrangement.mediaPlayer.start() } answers {
+            if (handoff) return@answers
+            handoff = true
+            // A is inside startPlayback. B takes the player before A reaches duration.
+            runBlocking { player.playAudio(chatB, "message-b") }
+        }
+
+        player.playAudio(chatA, "message-a")
+
+        assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+        assertEquals(1, durations)
+        verify(exactly = 0) { arrangement.audioFocusHelper.abandon() }
+        verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 3) { arrangement.mediaPlayer.reset() }
+        verify(exactly = 1) { arrangement.servicesManager.startPlayingAudioMessageService() }
     }
 
     @Test

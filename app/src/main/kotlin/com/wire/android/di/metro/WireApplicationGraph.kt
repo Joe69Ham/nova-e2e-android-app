@@ -28,6 +28,7 @@ import com.wire.android.di.KaliumConfigsModule
 import com.wire.android.di.LogWriterModule
 import com.wire.android.di.ManagedConfigurationsModule
 import com.wire.android.di.UseCaseModule
+import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
 import com.wire.android.navigation.OpenConversationRoutes
 import com.wire.android.notification.broadcastreceivers.DriveUploadActionReceiver
 import com.wire.android.notification.broadcastreceivers.EndOngoingCallReceiver
@@ -80,6 +81,7 @@ interface WireApplicationGraph : ViewModelGraph {
     val networkUtil: NetworkUtil
     val dispatcherProvider: DispatcherProvider
     val openConversationRoutes: OpenConversationRoutes
+    val conversationAudioMessagePlayer: ConversationAudioMessagePlayer
 
     fun inject(application: WireApplication)
     fun inject(activity: WireActivity)

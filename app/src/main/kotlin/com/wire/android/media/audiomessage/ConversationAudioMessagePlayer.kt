@@ -315,9 +315,9 @@ class ConversationAudioMessagePlayer
                     try {
                         startPlayback(conversationId, messageId, result.decodedAssetPath.toString(), position, generation, epoch)
                     } catch (e: IllegalStateException) {
-                        onPlaybackStartFailed(conversationId, messageId, e)
+                        onPlaybackStartFailed(conversationId, messageId, e, generation, epoch)
                     } catch (e: IOException) {
-                        onPlaybackStartFailed(conversationId, messageId, e)
+                        onPlaybackStartFailed(conversationId, messageId, e, generation, epoch)
                     }
                 }
             }
@@ -352,21 +352,23 @@ class ConversationAudioMessagePlayer
         audioMediaPlayer.start()
 
         setSpeed(_audioSpeed.value)
+        if (!stillOwnsPlayback(conversationId, messageId, generation, epoch)) return
 
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Playing)
         )
-
-        if (playGeneration == generation && orderEpoch == epoch && currentAudioMessageId == MessageIdWrapper(conversationId, messageId)) {
-            servicesManager.value.startPlayingAudioMessageService()
-        }
-
+        if (!stillOwnsPlayback(conversationId, messageId, generation, epoch)) return
+        servicesManager.value.startPlayingAudioMessageService()
+        val totalTimeInMs = audioMediaPlayer.duration
         audioMessageStateUpdate.emit(
-            AudioMediaPlayerStateUpdate.TotalTimeUpdate(conversationId, messageId, audioMediaPlayer.duration)
+            AudioMediaPlayerStateUpdate.TotalTimeUpdate(conversationId, messageId, totalTimeInMs)
         )
     }
 
-    private suspend fun onPlaybackStartFailed(conversationId: ConversationId, messageId: String, error: Exception) {
+    private suspend fun onPlaybackStartFailed(
+        conversationId: ConversationId, messageId: String, error: Exception, generation: Int, epoch: Int
+    ) {
+        if (!stillOwnsPlayback(conversationId, messageId, generation, epoch)) return
         appLogger.e("ConversationAudioMessagePlayer: failed to start playback: ${error.message}")
         audioMediaPlayer.reset()
         audioFocusHelper.abandon()
@@ -626,6 +628,20 @@ class ConversationAudioMessagePlayer
         playing(AudioMediaPlayingState.Completed)
         audioMessageStateUpdate.emit(AudioMediaPlayerStateUpdate.PositionChangeUpdate(conversationId, messageId, 0, generation))
     }
+
+    internal fun stopIfChatFinishes(conversationId: ConversationId) {
+        cancelOrderedPlayback(conversationId)
+        val playback = leavePlayback(conversationId) ?: return
+        if (stopLeaving(playback)) scope.launch { emitLeaveStopped(playback) }
+    }
+
+    internal fun stopBecauseTaskRemoved() {
+        currentAudioMessageId?.let { stopIfChatFinishes(it.conversationId) }
+    }
+
+    private fun stillOwnsPlayback(conversationId: ConversationId, messageId: String, generation: Int, epoch: Int) =
+        playGeneration == generation && orderEpoch == epoch &&
+            currentAudioMessageId == MessageIdWrapper(conversationId, messageId)
 
     private fun dropOrder(conversationId: ConversationId, messageId: String, generation: Int, epoch: Int): Boolean {
         if (playGeneration == generation && orderEpoch == epoch) return false

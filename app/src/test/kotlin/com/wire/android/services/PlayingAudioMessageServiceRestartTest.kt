@@ -20,14 +20,19 @@ package com.wire.android.services
 import android.app.Application
 import android.content.Context
 import com.wire.android.config.TestDispatcherProvider
+import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -56,5 +61,17 @@ class PlayingAudioMessageServiceRestartTest {
         manager.startPlayingAudioMessageService()
 
         assertEquals(1, starts)
+    }
+
+    @Test
+    fun givenPlayback_whenTheTaskIsRemoved_thenThePlayerStopsAndTheServiceStopsItself() {
+        val service = Robolectric.buildService(PlayingAudioMessageService::class.java).get()
+        val player = mockk<ConversationAudioMessagePlayer>(relaxed = true)
+        service.audioMessagePlayer = player
+
+        service.onTaskRemoved(null)
+
+        verify(exactly = 1) { player.stopBecauseTaskRemoved() }
+        assertTrue(shadowOf(service).isStoppedBySelf())
     }
 }

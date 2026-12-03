@@ -28,6 +28,7 @@ import com.wire.android.feature.cells.navigation.VideoPlayerRoute
 import com.wire.android.feature.meetings.ui.MeetingsHomeNavigationActions
 import com.wire.android.feature.meetings.ui.MeetingParticipantId
 import com.wire.android.feature.meetings.ui.NewMeetingDetailsRoute
+import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
 import com.wire.android.navigation.LoginTypeSelector
 import com.wire.android.navigation.navigation3.WireNavigation3Runtime
 import com.wire.android.navigation.routes.auth.AuthenticationLoginCompletion
@@ -132,6 +133,7 @@ internal class WireNavigation3ProductionActions(
     private val currentSessionId: () -> WireSessionId?,
     private val loginTypeSelector: LoginTypeSelector,
     private val authenticationRouter: AuthenticationNavigation3Router,
+    private val stopChatPlayback: (ConversationId) -> Unit = {},
 ) : WireNavigation3CompositeActions {
 
     override val cells: AllFilesNavigationActions = AllFilesNavigationActions(
@@ -528,7 +530,11 @@ internal class WireNavigation3ProductionActions(
     }
 
     private fun goBackOrFinish() {
-        if (!runtime.navigator.goBack()) activity.finish()
+        if (runtime.navigator.goBack()) return
+        (runtime.navigator.currentRoute as? ConversationRoute)?.let { route ->
+            stopChatPlayback(ConversationId(route.conversationId.value, route.conversationId.domain))
+        }
+        activity.finish()
     }
 
     private fun requireSession(): WireSessionId =
@@ -542,14 +548,16 @@ internal fun rememberWireNavigation3ProductionActions(
     currentSessionId: () -> WireSessionId?,
     loginTypeSelector: LoginTypeSelector,
     authenticationRouter: AuthenticationNavigation3Router,
+    audioMessagePlayer: ConversationAudioMessagePlayer,
 ): WireNavigation3ProductionActions {
-    val actions = remember(runtime, activity, currentSessionId, loginTypeSelector, authenticationRouter) {
+    val actions = remember(runtime, activity, currentSessionId, loginTypeSelector, authenticationRouter, audioMessagePlayer) {
         WireNavigation3ProductionActions(
             runtime,
             activity,
             currentSessionId,
             loginTypeSelector,
             authenticationRouter,
+            stopChatPlayback = audioMessagePlayer::stopIfChatFinishes,
         )
     }
     return actions

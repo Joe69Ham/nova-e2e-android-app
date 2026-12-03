@@ -321,6 +321,7 @@ private fun WireActivityNavigation3ThemedHost(
         currentSessionId = currentSessionProvider,
         loginTypeSelector = dependencies.loginTypeSelector,
         authenticationRouter = authenticationRouter,
+        audioMessagePlayer = dependencies.appGraph.conversationAudioMessagePlayer,
     )
     val entryEnvironment = remember(
         dependencies.appGraph,

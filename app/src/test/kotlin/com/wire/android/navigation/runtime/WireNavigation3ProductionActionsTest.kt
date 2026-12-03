@@ -30,7 +30,9 @@ import com.wire.android.ui.authentication.devices.register.RegisterDeviceRoute
 import com.wire.android.ui.e2eiEnrollment.E2EIEnrollmentRoute
 import com.wire.android.ui.home.HomeRequirement
 import com.wire.android.ui.home.conversations.ConversationRoute
+import com.wire.android.ui.home.conversations.ConversationRouteId
 import com.wire.android.ui.home.conversations.details.ConversationDetailsId
+import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.android.ui.home.newconversation.NewConversationSearchPeopleRoute
 import com.wire.android.ui.home.settings.SettingsNavigation3Destination
 import com.wire.android.ui.settings.devices.SelfDevicesRoute
@@ -208,6 +210,38 @@ internal class WireNavigation3ProductionActionsTest {
     }
 
     @Test
+    fun `given the chat is the only route, when back finishes, then playback stops before finish`() {
+        val chat = ConversationRoute(Session, ConversationRouteId("conversation", "wire.test"))
+        val events = mutableListOf<String>()
+        val stopped = mutableListOf<ConversationId>()
+        val actions = actionsForBack(
+            currentRoute = chat,
+            goBack = false,
+            finish = { events += "finish" },
+            stopChatPlayback = {
+                events += "stop"
+                stopped += it
+            },
+        )
+
+        actions.exitConversation()
+
+        assertEquals(listOf("stop", "finish"), events)
+        assertEquals(ConversationId("conversation", "wire.test"), stopped.single())
+    }
+
+    @Test
+    fun `given back pops the route, when the chat is not finished as the last route, then this path does not stop playback`() {
+        val chat = ConversationRoute(Session, ConversationRouteId("conversation", "wire.test"))
+        var stopped = false
+        val actions = actionsForBack(currentRoute = chat, goBack = true, stopChatPlayback = { stopped = true })
+
+        actions.exitConversation()
+
+        assertEquals(false, stopped)
+    }
+
+    @Test
     fun `given new login is already visible, when no other account remains, then navigation is not repeated`() {
         val (actions, navigator) = productionActions(
             currentRoute = NewLoginRoute.start(),
@@ -217,6 +251,39 @@ internal class WireNavigation3ProductionActionsTest {
         actions.noOtherAccountToSwitch()
 
         verify(exactly = 0) { navigator.navigate(any()) }
+    }
+
+    private fun actionsForBack(
+        currentRoute: WireRoute,
+        goBack: Boolean,
+        finish: () -> Unit = {},
+        stopChatPlayback: (ConversationId) -> Unit = {},
+    ): WireNavigation3ProductionActions {
+        val runtime = mockk<WireNavigation3Runtime>()
+        val navigator = mockk<WireNavigationController>()
+        val loginTypeSelector = mockk<LoginTypeSelector>()
+        every { runtime.navigator } returns navigator
+        every { navigator.currentRoute } returns currentRoute
+        every { navigator.goBack() } returns goBack
+        every { loginTypeSelector.canUseNewLogin() } returns false
+        return WireNavigation3ProductionActions(
+            runtime = runtime,
+            activity = WireNavigation3ActivityCallbacks(
+                finish = finish,
+                openUrl = {},
+                openIntent = {},
+                openTeamAccountWebFlow = {},
+                completeAppLock = {},
+                cancelAppLock = {},
+                hardLogout = {},
+                restartAfterLogout = {},
+                completeSessionBackedAuthenticationCancellation = {},
+            ),
+            currentSessionId = { Session },
+            loginTypeSelector = loginTypeSelector,
+            authenticationRouter = AuthenticationNavigation3Router(runtime),
+            stopChatPlayback = stopChatPlayback,
+        )
     }
 
     private fun productionActions(
