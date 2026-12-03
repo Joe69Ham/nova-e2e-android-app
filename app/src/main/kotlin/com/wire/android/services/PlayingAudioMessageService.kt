@@ -51,6 +51,28 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import dev.zacsweers.metro.Inject
 
+internal enum class PlayingAudioServiceCommand {
+    ShowCurrent,
+    KeepWaiting,
+    StopAndRemoveNotification,
+}
+
+/**
+ * Playback lives only in memory. A process restart therefore has nothing to show, and a stopped
+ * message must not be replaced by the generic notification with a stop button.
+ */
+internal fun playingAudioServiceCommand(
+    hasActivePlayback: Boolean,
+    shownMessageId: String?,
+    activeMessageId: String?,
+): PlayingAudioServiceCommand = when {
+    !hasActivePlayback -> PlayingAudioServiceCommand.StopAndRemoveNotification
+    shownMessageId != null && shownMessageId == activeMessageId -> PlayingAudioServiceCommand.ShowCurrent
+    else -> PlayingAudioServiceCommand.KeepWaiting
+}
+
+internal const val PLAYING_AUDIO_SERVICE_START_MODE = Service.START_NOT_STICKY
+
 class PlayingAudioMessageService : Service() {
 
     @Inject
@@ -63,16 +85,17 @@ class PlayingAudioMessageService : Service() {
     @Inject
     lateinit var audioMessagePlayer: ConversationAudioMessagePlayer
 
+    private var showedPlaybackNotification = false
+
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
 
     override fun onCreate() {
-        wireApplicationGraph.inject(this)
+        ensureInjected()
         super.onCreate()
         appLogger.i("$TAG: starting foreground")
         isServiceStarted = true
-        generateForegroundNotification(null)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -81,23 +104,77 @@ class PlayingAudioMessageService : Service() {
          * so we need to check if service is already started and if not generate notification and call startForeground()
          * https://issuetracker.google.com/issues/307329994#comment100
          */
+        ensureInjected()
         if (!isServiceStarted) {
             appLogger.i("$TAG: already started")
             isServiceStarted = true
-            generateForegroundNotification(null)
+        }
+        if (!audioMessagePlayer.hasActivePlayback()) {
+            stopWithoutLeavingNotification()
+            return PLAYING_AUDIO_SERVICE_START_MODE
         }
         scope.launch {
             audioMessagePlayer.playingAudioMessageFlow
                 .distinctUntilChanged { old, new -> old.isSameAs(new) }
                 .collectLatest { playingAudioMessage ->
-                    if (playingAudioMessage is PlayingAudioMessage.Some) {
-                        generateForegroundNotification(playingAudioMessage)
-                    } else {
-                        generateForegroundNotification(null)
+                    when (
+                        playingAudioServiceCommand(
+                            hasActivePlayback = audioMessagePlayer.hasActivePlayback(),
+                            shownMessageId = (playingAudioMessage as? PlayingAudioMessage.Some)?.messageId,
+                            activeMessageId = audioMessagePlayer.foregroundMessageId(),
+                        )
+                    ) {
+                        PlayingAudioServiceCommand.ShowCurrent ->
+                            generateForegroundNotification(playingAudioMessage as PlayingAudioMessage.Some)
+                        PlayingAudioServiceCommand.KeepWaiting -> Unit
+                        PlayingAudioServiceCommand.StopAndRemoveNotification -> stopWithoutLeavingNotification()
                     }
                 }
         }
-        return START_STICKY
+        return PLAYING_AUDIO_SERVICE_START_MODE
+    }
+
+    private fun ensureInjected() {
+        if (!this::audioMessagePlayer.isInitialized) {
+            wireApplicationGraph.inject(this)
+        }
+    }
+
+    /**
+     * Satisfies a foreground start that has no voice message, then removes the notification.
+     * The system can restart a sticky media service after process death; playback is gone by then.
+     */
+    private fun stopWithoutLeavingNotification() {
+        if (!showedPlaybackNotification) {
+            val notification = NotificationCompat.Builder(this, PLAYING_AUDIO_CHANNEL_ID)
+                .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    ServiceCompat.startForeground(
+                        this,
+                        NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                    )
+                } catch (error: ForegroundServiceStartNotAllowedException) {
+                    appLogger.e("$TAG: Failure while starting foreground: $error")
+                }
+            } else {
+                ServiceCompat.startForeground(
+                    this,
+                    NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            }
+        }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        showedPlaybackNotification = false
+        isServiceStarted = false
+        stopSelf()
     }
 
     private fun generateForegroundNotification(audio: PlayingAudioMessage.Some?) {
@@ -117,6 +194,7 @@ class PlayingAudioMessageService : Service() {
                 // https://issuetracker.google.com/issues/307329994#comment86
                 appLogger.e("$TAG: Failure while starting foreground: $e")
                 stopSelf()
+                return
             }
         } else {
             ServiceCompat.startForeground(
@@ -126,6 +204,7 @@ class PlayingAudioMessageService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
         }
+        showedPlaybackNotification = true
     }
 
     private fun getNotification(audio: PlayingAudioMessage.Some?): Notification {
