@@ -523,8 +523,10 @@ fun NovaHaloCompactControlBar(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp)
-    ) { boxScope ->
-        val size = novaHaloCompactButtonDp(boxScope.maxWidth.value, buttons.size).dp
+    ) {
+        // Receiver only. A lambda parameter is a second argument and does not match this overload.
+        val boxMaxWidth = maxWidth
+        val size = novaHaloCompactButtonDp(boxMaxWidth.value, buttons.size).dp
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -787,12 +789,14 @@ private fun NovaHaloCardColumn(
     requireEncryption: Boolean = false,
     identity: @Composable (availableHeight: Dp) -> Unit,
 ) {
-    BoxWithConstraints(modifier) { boxScope ->
+    BoxWithConstraints(modifier) {
         val wide = isCallWideLayout()
-        val boxMaxHeight = boxScope.maxHeight
-        val bounded = boxScope.constraints.hasBoundedHeight && boxMaxHeight.value.isFinite()
+        // Copy bounds here. Nested modifiers cannot see this implicit receiver.
+        val boxMaxHeight = maxHeight
+        val boxMaxWidth = maxWidth
+        val bounded = constraints.hasBoundedHeight && boxMaxHeight.value.isFinite()
         val viewportHeight = if (bounded) boxMaxHeight.value else NOVA_HALO_UNBOUNDED_HEIGHT_DP
-        val controlsWidth = novaHaloCardInnerWidthDp(boxScope.maxWidth.value, wide)
+        val controlsWidth = novaHaloCardInnerWidthDp(boxMaxWidth.value, wide)
         val cardBudget = if (bounded) {
             novaHaloCardBudgetDp(viewportHeight, fontScale, controlsWidth, requireEncryption)
         } else {
@@ -865,8 +869,9 @@ internal fun NovaHaloFittingControls(
 ) {
     val fontScale = LocalDensity.current.fontScale
     val wide = isCallWideLayout()
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) { boxScope ->
-        val controlsWidth = novaHaloCardInnerWidthDp(boxScope.maxWidth.value, wide)
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val boxMaxWidth = maxWidth
+        val controlsWidth = novaHaloCardInnerWidthDp(boxMaxWidth.value, wide)
         val plan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
             viewportHeightDp = availableHeightDp,
@@ -889,8 +894,9 @@ private fun NovaHaloFittingColumn(
     centerWhenShort: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier) { boxScope ->
-        val boxMaxHeight = boxScope.maxHeight
+    BoxWithConstraints(modifier) {
+        // heightIn(min = maxHeight) loses the implicit receiver. Keep the value in a local.
+        val boxMaxHeight = maxHeight
         if (!boxMaxHeight.value.isFinite()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) { content() }
             return@BoxWithConstraints
@@ -1032,9 +1038,10 @@ fun NovaHaloActiveIdentity(
     val config = LocalConfiguration.current
     var natural = config.screenWidthDp.dp * NovaHalo.PORTRAIT_FRACTION
     if (wide) natural = min(natural, NovaHalo.PortraitMaxWide)
-    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) { boxScope ->
+    BoxWithConstraints(modifier = modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        val boxMaxHeight = maxHeight
         val portraitCap = novaHaloPortraitCapDp(
-            availableHeightDp = boxScope.maxHeight.value,
+            availableHeightDp = boxMaxHeight.value,
             naturalPortraitDp = natural.value,
             fontScale = fontScale,
         ).dp
