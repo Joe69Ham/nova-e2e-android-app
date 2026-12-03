@@ -521,13 +521,9 @@ class ConversationMessagesViewModel @AssistedInject constructor(
         }
     }
 
-    /**
-     * Runs on the main thread. The leave stop's check, id clear, reset, service stop, focus
-     * release and observer cancel run here, before this returns. Stopped, Completed and position 0
-     * are emitted afterwards. A search hit keeps this conversation. The media screen opts out.
-     */
     override fun onCleared() {
-        if (stopsAudioOnLeave && !openConversationRoutes.contains(currentAccount, conversationId)) {
+        if (stopsAudioOnLeave && openConversationRoutes.closed(currentAccount, conversationId)) {
+            audioMessagePlayer.cancelOrderedPlayback(conversationId)
             val playback = audioMessagePlayer.leavePlayback(conversationId)
             if (playback != null && audioMessagePlayer.stopLeaving(playback)) {
                 applicationScope.launch { audioMessagePlayer.emitLeaveStopped(playback) }

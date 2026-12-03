@@ -116,19 +116,20 @@ sealed class AudioMediaPlayingState {
 
 sealed class AudioMediaPlayerStateUpdate(
     open val conversationId: ConversationId,
-    open val messageId: String
+    open val messageId: String,
+    open val playGeneration: Int = -1,
 ) {
     data class AudioMediaPlayingStateUpdate(
         override val conversationId: ConversationId,
         override val messageId: String,
-        val audioMediaPlayingState: AudioMediaPlayingState
-    ) : AudioMediaPlayerStateUpdate(conversationId, messageId)
+        val audioMediaPlayingState: AudioMediaPlayingState, override val playGeneration: Int = -1
+    ) : AudioMediaPlayerStateUpdate(conversationId, messageId, playGeneration)
 
     data class PositionChangeUpdate(
         override val conversationId: ConversationId,
         override val messageId: String,
-        val position: Int
-    ) : AudioMediaPlayerStateUpdate(conversationId, messageId)
+        val position: Int, override val playGeneration: Int = -1
+    ) : AudioMediaPlayerStateUpdate(conversationId, messageId, playGeneration)
 
     data class TotalTimeUpdate(
         override val conversationId: ConversationId,

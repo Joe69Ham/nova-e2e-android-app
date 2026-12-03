@@ -48,6 +48,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
 import io.mockk.CapturingSlot
+import io.mockk.capture
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -930,6 +931,119 @@ class ConversationAudioMessagePlayerTest {
         coVerify(exactly = 1) { nextAudio(any(), any()) }
         verify(exactly = 2) { arrangement.mediaPlayer.start() }
         verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenAutoplaySuspendedInStop_whenTheChatIsLeft_thenTheNextMessageDoesNotStart() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val messageId = "message-a"
+        val (arrangement, player) = playingArrangement()
+        val nextAudio = mockk<GetNextAudioMessageInConversationUseCase>()
+        val completion = slot<MediaPlayer.OnCompletionListener>()
+        every { arrangement.coreLogic.getSessionScope(any()).messages.getNextAudioMessageInConversation } returns nextAudio
+        coEvery { nextAudio(any(), any()) } returns GetNextAudioMessageInConversationUseCase.Result.Success("next-message", "")
+        verify { arrangement.mediaPlayer.setOnCompletionListener(capture(completion)) }
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            player.playAudio(conversationId, messageId)
+            cancelAndIgnoreRemainingEvents()
+        }
+        completion.captured.onCompletion(arrangement.mediaPlayer)
+        val captured = player.leavePlayback(conversationId)
+        assertNotNull(captured)
+        player.cancelOrderedPlayback(conversationId)
+        assertEquals(true, player.stopLeaving(captured!!))
+        player.observableAudioMessagesState.test { cancelAndIgnoreRemainingEvents() }
+
+        assertNull(player.currentPlayingOrPausedMessage())
+        coVerify(exactly = 1) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
+        verify(exactly = 1) { arrangement.servicesManager.startPlayingAudioMessageService() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenAutoplaySuspendedInCurrentSession_whenTheChatIsLeft_thenTheNextMessageDoesNotStart() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val messageId = "message-a"
+        val sessionGate = CompletableDeferred<CurrentSessionResult>()
+        val success = CurrentSessionResult.Success(AccountInfo.Valid(UserId("some-user-value", "some.user.domain")))
+        var sessionCalls = 0
+        val (arrangement, player) = playingArrangement()
+        val nextAudio = mockk<GetNextAudioMessageInConversationUseCase>()
+        val completion = slot<MediaPlayer.OnCompletionListener>()
+        every { arrangement.coreLogic.getSessionScope(any()).messages.getNextAudioMessageInConversation } returns nextAudio
+        coEvery { nextAudio(any(), any()) } returns GetNextAudioMessageInConversationUseCase.Result.Success("next-message", "")
+        coEvery { arrangement.coreLogic.getGlobalScope().session.currentSession.invoke() } coAnswers {
+            sessionCalls += 1
+            if (sessionCalls >= 3) sessionGate.await() else success
+        }
+        verify { arrangement.mediaPlayer.setOnCompletionListener(capture(completion)) }
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            player.playAudio(conversationId, messageId)
+            completion.captured.onCompletion(arrangement.mediaPlayer)
+            assertNull(player.leavePlayback(conversationId))
+            verify(exactly = 1) { arrangement.mediaPlayer.start() }
+            player.cancelOrderedPlayback(conversationId)
+            sessionGate.complete(success)
+            assertNull(player.currentPlayingOrPausedMessage())
+            player.playAudio(conversationId, "next-message")
+            assertEquals(MessageIdWrapper(conversationId, "next-message"), player.currentPlayingOrPausedMessage())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        coVerify(exactly = 2) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+        verify(exactly = 2) { arrangement.servicesManager.startPlayingAudioMessageService() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenPlaybackInAnotherChat_whenThisChatCancelsTheOrder_thenThatPlaybackContinues() = runTest(dispatcher) {
+        val chatA = ConversationId("chat-a", "wire.test")
+        val chatB = ConversationId("chat-b", "wire.test")
+        val (arrangement, player) = playingArrangement()
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            player.playAudio(chatB, "message-b")
+            player.cancelOrderedPlayback(chatA)
+            assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenLeaveCaptured_whenTheSameMessageStartsAgainBeforeEmit_thenTheListKeepsTheNewPlayback() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val messageId = "same-message"
+        val (arrangement, player) = playingArrangement()
+        val senderName = mockk<GetSenderNameByMessageIdUseCase>()
+        every { arrangement.coreLogic.getSessionScope(any()).messages.getSenderNameByMessageId } returns senderName
+        coEvery { senderName(any(), any()) } returns GetSenderNameByMessageIdUseCase.Result.Success("sender")
+
+        player.playingAudioMessageFlow.test {
+            awaitItem()
+            player.playAudio(conversationId, messageId)
+            player.setPosition(conversationId, messageId, 5_000)
+            expectMostRecentItem()
+            val captured = player.leavePlayback(conversationId)
+            assertNotNull(captured)
+            assertEquals(true, player.stopLeaving(captured!!))
+            player.playAudio(conversationId, messageId)
+            player.emitLeaveStopped(captured)
+            val after = expectMostRecentItem()
+            val row = checkNotNull(after.listRowOrNull())
+            assertEquals(messageId, row.messageId)
+            assertEquals(true, row.state.isPlaying())
+            assertEquals(5_000, row.state.currentPositionInMs)
+            cancelAndIgnoreRemainingEvents()
+        }
     }
 
     private suspend fun assertLeaveClearsListPlayback(pauseBeforeStop: Boolean) {

@@ -72,6 +72,7 @@ class ConversationMessagesAudioLeaveTest {
             .arrange()
         viewModel.onNavigationEntryCleared()
 
+        verify(exactly = 1) { arrangement.conversationAudioMessagePlayer.cancelOrderedPlayback(chatConversationId) }
         verify(exactly = 1) { arrangement.conversationAudioMessagePlayer.stopLeaving(any()) }
     }
 
@@ -277,6 +278,40 @@ class ConversationMessagesAudioLeaveTest {
         assertTrue(routes.contains(account, conversationId))
         routes.detach(first)
         assertFalse(routes.contains(account, conversationId))
+        assertFalse(routes.closed(account, conversationId))
+    }
+
+    @Test
+    fun givenHostDetachedWhileChatWasOpen_whenEntryIsCleared_thenPlaybackContinues() = runTest {
+        val openChat = openChat()
+        val account = UserId(openChat.session.value, openChat.session.domain)
+        assertTrue(openChat.contains(chatConversationId))
+        openChat.routes.detach(openChat.host)
+        assertFalse(openChat.contains(chatConversationId))
+        assertFalse(openChat.routes.closed(account, chatConversationId))
+
+        val (arrangement, viewModel) = chatViewModel(openChat.routes)
+            .withPlayingOrPausedMessage()
+            .arrange()
+        viewModel.onNavigationEntryCleared()
+
+        verify(exactly = 0) { arrangement.conversationAudioMessagePlayer.cancelOrderedPlayback(any()) }
+        verify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopLeaving(any()) }
+    }
+
+    @Test
+    fun givenNoCapturablePlayback_whenTheChatIsLeft_thenTheOrderedPlayIsCancelled() = runTest {
+        val openChat = openChat()
+        assertTrue(openChat.controller.goBack())
+        openChat.publish()
+        assertFalse(openChat.contains(chatConversationId))
+        assertTrue(openChat.routes.closed(UserId(openChat.session.value, openChat.session.domain), chatConversationId))
+
+        val (arrangement, viewModel) = chatViewModel(openChat.routes).arrange()
+        viewModel.onNavigationEntryCleared()
+
+        verify(exactly = 1) { arrangement.conversationAudioMessagePlayer.cancelOrderedPlayback(chatConversationId) }
+        verify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopLeaving(any()) }
     }
 
     private fun chatViewModel(routes: OpenConversationRoutes) =

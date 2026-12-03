@@ -25,13 +25,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
-/**
- * Open chats of the activity host that currently owns this register.
- *
- * Each entry is the account id plus the conversation id, not the route or its arguments.
- * A second host cannot replace the owner's ids; [detach] clears them only for the owner.
- * Updated on the main thread during composition, before entry disposal.
- */
 @SingleIn(AppScope::class)
 class OpenConversationRoutes @Inject constructor() {
     private var owner: Any? = null
@@ -55,4 +48,7 @@ class OpenConversationRoutes @Inject constructor() {
 
     fun contains(accountId: UserId, conversationId: ConversationId): Boolean =
         (accountId.value to accountId.domain) to (conversationId.value to conversationId.domain) in openChats
+
+    fun closed(accountId: UserId, conversationId: ConversationId): Boolean =
+        owner != null && !contains(accountId, conversationId)
 }
