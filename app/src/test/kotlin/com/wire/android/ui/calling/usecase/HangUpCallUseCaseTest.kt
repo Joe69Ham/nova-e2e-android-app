@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class HangUpCallUseCaseTest {
@@ -154,6 +155,42 @@ class HangUpCallUseCaseTest {
         // then
         coVerify(exactly = 0) { arrangement.flipToFrontCameraUseCase(call.conversationId) }
     }
+
+    @Test
+    fun `given end and mute throw, when hanging up, then the ringer still stops and the call is not ended`() =
+        runTest(dispatcher) {
+            val call = CALL
+            val (arrangement, hangUpCallUseCase) = Arrangement()
+                .withEstablishedCall(call)
+                .arrange()
+            coEvery { arrangement.endCallUseCase(any()) } throws IllegalStateException("end")
+            coEvery { arrangement.muteCallUseCase(any(), any()) } throws IllegalStateException("mute")
+
+            val ended = hangUpCallUseCase.beginHangUp(call.conversationId)
+            advanceUntilIdle()
+
+            assertEquals(false, ended.await())
+            coVerify(exactly = 1) { arrangement.callRinger.stop() }
+        }
+
+    @Test
+    fun `given the call ended but reset throws, when hanging up, then the result stays success and the ringer stops`() =
+        runTest(dispatcher) {
+            val call = CALL.copy(isCameraOn = true)
+            val (arrangement, hangUpCallUseCase) = Arrangement()
+                .withEstablishedCall(call)
+                .withSpeaker(true)
+                .arrange()
+            coEvery { arrangement.muteCallUseCase(any(), any()) } throws IllegalStateException("mute")
+
+            val ended = hangUpCallUseCase.beginHangUp(call.conversationId)
+            advanceUntilIdle()
+
+            assertEquals(true, ended.await())
+            coVerify(exactly = 1) { arrangement.callRinger.stop() }
+            coVerify(exactly = 1) { arrangement.turnLoudSpeakerOffUseCase() }
+            coVerify(exactly = 1) { arrangement.flipToFrontCameraUseCase(call.conversationId) }
+        }
 
     inner class Arrangement {
 

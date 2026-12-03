@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.calling.usecase
 
+import com.wire.android.appLogger
 import com.wire.android.di.ApplicationScope
 import com.wire.android.media.CallRinger
 import com.wire.kalium.logic.data.id.ConversationId
@@ -26,11 +27,11 @@ import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveSpeakerUseCase
 import com.wire.kalium.logic.feature.call.usecase.TurnLoudSpeakerOffUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.firstOrNull
-import kotlinx.coroutines.launch
 import dev.zacsweers.metro.Inject
 class HangUpCallUseCase @Inject constructor(
     @ApplicationScope private val coroutineScope: CoroutineScope,
@@ -48,34 +49,57 @@ class HangUpCallUseCase @Inject constructor(
     }
 
     /**
-     * Beendet den Anruf und setzt danach erst Mikrofon, Lautsprecher und Kamera zurück.
-     * Läuft im Application-Scope, damit das Auflegen den Bildschirm überlebt.
-     * Der Rückruf darf erst warten, bis dieses Deferred fertig ist.
+     * Beendet den Anruf und setzt danach Mikrofon, Lautsprecher, Kamera und Klingelton zurück.
+     * True nur, wenn endCall durchlief. Ein Fehler dabei oder bei der Bereinigung bleibt im Deferred
+     * und bricht den Klingelton nicht ab. Läuft im Application-Scope, damit das Auflegen den Bildschirm überlebt.
      */
-    fun beginHangUp(conversationId: ConversationId): Deferred<Unit> =
+    fun beginHangUp(conversationId: ConversationId): Deferred<Boolean> =
         coroutineScope.async {
-            try {
-                endCall(conversationId)
-            } finally {
-                resetCallConfig(conversationId)
-                callRinger.stop()
-            }
+            val ended = endCallResult(conversationId)
+            resetCallConfig(conversationId)
+            stopRinger()
+            ended
         }
+
+    private suspend fun endCallResult(conversationId: ConversationId): Boolean {
+        try {
+            endCall(conversationId)
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            appLogger.w("HangUpCallUseCase: endCall failed: ${e::class.simpleName}")
+            return false
+        }
+    }
 
     private suspend fun resetCallConfig(conversationId: ConversationId) {
         // we need to update mute state to false, so if the user re-join the call te mic will will be muted
-        muteCall(conversationId, false)
+        runReset("mute") { muteCall(conversationId, false) }
         // we need to update speaker state to false, so if the user re-join the call the speaker will be off
-        observeSpeaker().firstOrNull()?.let { isSpeakerOn ->
-            if (isSpeakerOn) {
-                turnLoudSpeakerOff()
+        runReset("speaker") {
+            observeSpeaker().firstOrNull()?.let { isSpeakerOn ->
+                if (isSpeakerOn) turnLoudSpeakerOff()
             }
         }
         // we need to flip the camera to front, so if the user re-join the call the camera will be on front
-        observeEstablishedCalls().firstOrNull()?.firstOrNull { it.conversationId == conversationId }?.let { call ->
-            if (call.isCameraOn) {
-                flipToFrontCamera(conversationId)
-            }
+        runReset("camera") {
+            val call = observeEstablishedCalls().firstOrNull()?.firstOrNull { it.conversationId == conversationId }
+            if (call?.isCameraOn == true) flipToFrontCamera(conversationId)
+        }
+    }
+
+    private suspend fun stopRinger() {
+        runReset("ringer") { callRinger.stop() }
+    }
+
+    private suspend fun runReset(step: String, block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+            appLogger.w("HangUpCallUseCase: $step failed: ${e::class.simpleName}")
         }
     }
 }

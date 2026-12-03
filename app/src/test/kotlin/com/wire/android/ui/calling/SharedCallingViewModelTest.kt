@@ -59,6 +59,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
+import io.mockk.returnsMany
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -335,7 +336,7 @@ class SharedCallingViewModelTest {
     @Test
     fun `given hang up has not finished, when the user could call back, then the callback stays closed`() =
         runTest(dispatchers.main()) {
-            val gate = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Boolean>()
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             coEvery { arrangement.hangUpCall.beginHangUp(any()) } returns gate
 
@@ -350,13 +351,40 @@ class SharedCallingViewModelTest {
                 sharedCallingViewModel.markRemoteEnded()
                 assertEquals(CallTermination.Ending, sharedCallingViewModel.callTermination)
 
-                gate.complete(Unit)
+                gate.complete(true)
                 advanceUntilIdle()
 
                 assertEquals(CallTermination.Ended, sharedCallingViewModel.callTermination)
                 assertEquals(true, sharedCallingViewModel.callBackAllowed)
                 assertEquals(SharedCallingViewActions.HungUpCall(conversationId), awaitItem())
             }
+        }
+
+    @Test
+    fun `given hang up fails, when the user tries again, then the call can still be ended`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            coEvery { arrangement.hangUpCall.beginHangUp(any()) } returnsMany listOf(
+                CompletableDeferred(false),
+                CompletableDeferred(true),
+            )
+
+            sharedCallingViewModel.actions.test {
+                sharedCallingViewModel.hangUpCall()
+                advanceUntilIdle()
+
+                assertEquals(CallTermination.Live, sharedCallingViewModel.callTermination)
+                assertEquals(false, sharedCallingViewModel.callBackAllowed)
+                expectNoEvents()
+
+                sharedCallingViewModel.hangUpCall()
+                advanceUntilIdle()
+
+                assertEquals(CallTermination.Ended, sharedCallingViewModel.callTermination)
+                assertEquals(true, sharedCallingViewModel.callBackAllowed)
+                assertEquals(SharedCallingViewActions.HungUpCall(conversationId), awaitItem())
+            }
+            coVerify(exactly = 2) { arrangement.hangUpCall.beginHangUp(any()) }
         }
 
     @Test
@@ -579,7 +607,7 @@ class SharedCallingViewModelTest {
 
         init {
             MockKAnnotations.init(this, relaxed = true)
-            coEvery { hangUpCall.beginHangUp(any()) } returns CompletableDeferred(Unit)
+            coEvery { hangUpCall.beginHangUp(any()) } returns CompletableDeferred(true)
             coEvery { observeLastActiveCall.invoke(any()) } returns callFlow
             coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
             coEvery { observeSpeaker.invoke() } returns emptyFlow()

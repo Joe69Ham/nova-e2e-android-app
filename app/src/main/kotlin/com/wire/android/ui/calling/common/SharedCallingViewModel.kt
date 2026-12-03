@@ -58,6 +58,7 @@ import com.wire.kalium.logic.util.PlatformView
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -250,11 +251,24 @@ class SharedCallingViewModel @AssistedInject constructor(
         callTermination = CallTermination.Ending
         val done = hangUpCall.beginHangUp(conversationId)
         viewModelScope.launch {
-            done.await()
-            if (callTermination == CallTermination.Ending) {
-                callTermination = CallTermination.Ended
+            val ended = try {
+                done.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                appLogger.w("SharedCallingViewModel: hang up failed: ${e::class.simpleName}")
+                false
             }
-            sendAction(SharedCallingViewActions.HungUpCall(conversationId))
+            if (callTermination != CallTermination.Ending) return@launch
+            if (ended) {
+                callTermination = CallTermination.Ended
+                sendAction(SharedCallingViewActions.HungUpCall(conversationId))
+            } else {
+                // Das Gespräch besteht noch. Die vorgezogene Dauer gilt nicht, Auflegen kann erneut.
+                endedTalkCaptured = false
+                endedTalkDetail = null
+                callTermination = CallTermination.Live
+            }
         }
     }
 
