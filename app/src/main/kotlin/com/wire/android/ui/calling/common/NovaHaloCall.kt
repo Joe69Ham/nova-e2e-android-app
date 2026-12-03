@@ -918,6 +918,15 @@ fun novaHaloTimeOfDay(context: android.content.Context, millis: Long = System.cu
 private val NOVA_HALO_COMPACT_HEIGHT = 560.dp
 
 /**
+ * Name, Bild und „Verpasst“ nur ohne Sperre. Über dem Keyguard würde das Endbild sonst stehen bleiben,
+ * auch wenn der Anrufer längst aufgelegt hat.
+ */
+fun novaHaloShowEndedOverKeyguard(keyguardLocked: Boolean): Boolean = !keyguardLocked
+
+internal fun novaHaloKeyguardLocked(activity: android.app.Activity): Boolean =
+    activity.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
+
+/**
  * Chat öffnen und danach das Anruffenster schließen. Anrufe laufen über dem Sperrbildschirm: erst entsperren lassen
  * (wie beim Mikrofon-Hinweis), sonst bliebe der Chat hinter der Sperre und das Anruffenster wäre trotzdem zu (Grok 01.12.).
  * Bricht der Nutzer das Entsperren ab, bleibt der Bildschirm stehen.

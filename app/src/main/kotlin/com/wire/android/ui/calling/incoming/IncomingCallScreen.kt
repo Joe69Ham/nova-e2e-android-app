@@ -19,7 +19,9 @@
 package com.wire.android.ui.calling.incoming
 
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
+import com.wire.android.ui.calling.common.novaHaloDismissKeyguardThen
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.novaHaloShowEndedOverKeyguard
 import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.novaHaloTimeOfDay
 import com.wire.android.ui.calling.common.NovaHaloButton
@@ -242,7 +244,9 @@ fun IncomingCallScreen(
         when (incomingState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
                 if (incomingState.missedCheckDone) {
-                    if (incomingState.missedCall) {
+                    val showMissed = incomingState.missedCall &&
+                        novaHaloShowEndedOverKeyguard(activity.keyguardLocked())
+                    if (showMissed) {
                         missedAt = novaHaloTimeOfDay(context)
                     } else {
                         activity.finishAndRemoveTask()
@@ -336,7 +340,12 @@ fun IncomingCallScreen(
             pinCamera = ::pinCamera,
             buttonsEnabled = !incomingCallViewModel.incomingCallState.actionsLocked,
             declineCall = incomingCallViewModel::declineCall,
-            declineWithMessage = incomingCallViewModel::declineWithMessage,
+            // Erst entsperren. Bricht der Nutzer ab, bleibt das Klingeln bedienbar und es wird nichts gesendet.
+            declineWithMessage = { text ->
+                novaHaloDismissKeyguardThen(activity) {
+                    incomingCallViewModel.declineWithMessage(text)
+                }
+            },
             acceptCall = ::beginAccept,
             onExplicitVideo = { answerWithVideo = true },
             onExplicitAudio = { answerWithVideo = false },

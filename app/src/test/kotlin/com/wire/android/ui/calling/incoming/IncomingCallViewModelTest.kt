@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -165,6 +166,27 @@ class IncomingCallViewModelTest {
             coVerify { arrangement.sendTextMessage(dummyConversationId, "Rufe gleich zurück.", any(), any(), any(), any()) }
         }
     }
+
+    @Test
+    fun `given the caller cancelled before the quick reply, when it is confirmed, then the call is not rejected and the buttons stay usable`() =
+        runTest {
+            val arrangement = Arrangement()
+            var reads = 0
+            coEvery { arrangement.incomingCalls() } answers {
+                reads += 1
+                if (reads == 1) flowOf(listOf(provideCall())) else flowOf(emptyList())
+            }
+            val viewModel = arrangement.arrange().second
+            advanceUntilIdle()
+
+            viewModel.declineWithMessage("Rufe gleich zurück.")
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.rejectCall(any()) }
+            coVerify(exactly = 0) { arrangement.sendTextMessage(any(), any(), any(), any(), any(), any()) }
+            assertFalse(viewModel.incomingCallState.actionsLocked)
+            assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default)
+        }
 
     @Test
     fun `given a blank quick reply, when declining with it, then it is a plain decline`() = runTest {

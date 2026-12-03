@@ -176,15 +176,22 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     /**
      * Nova E2E Variante D (Joe, 01.12.): ablehnen, Schnellantwort senden, danach den Chat öffnen.
-     * Der Bildschirm bleibt bis zum Senden (höchstens [QUICK_REPLY_TIMEOUT_MS]) stehen; die Nachricht
-     * liegt danach in jedem Fall in der Warteschlange der Unterhaltung.
+     * Der Bildschirm ruft das erst nach erfolgreichem Entsperren auf. Ist der Anruf dann nicht mehr eingehend,
+     * wird weder abgelehnt noch geschrieben, und die Klingelknöpfe bleiben bedienbar.
      */
     fun declineWithMessage(text: String) {
         if (text.isBlank()) return declineCall()
         if (!tryClaimAction()) return
-        isDeclining = true
-        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
         viewModelScope.launch {
+            val stillIncoming = incomingCalls().first().any { it.conversationId == conversationId }
+            if (!stillIncoming) {
+                if (incomingCallState.flowState is IncomingCallState.FlowState.Default) {
+                    releaseClaim()
+                }
+                return@launch
+            }
+            isDeclining = true
+            incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
             try {

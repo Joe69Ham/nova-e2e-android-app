@@ -26,7 +26,9 @@ import androidx.compose.ui.draw.clip
 import com.wire.android.ui.calling.common.NovaHaloVideoHeader
 import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
+import com.wire.android.ui.calling.common.novaHaloKeyguardLocked
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.novaHaloShowEndedOverKeyguard
 import com.wire.android.ui.calling.common.CallTermination
 import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.NovaHalo
@@ -209,8 +211,18 @@ fun OngoingCallScreen(
     // „Anruf beendet“ übernimmt die einmal eingefrorene Dauer. Nie verbunden: kein Text. Unter einer Sekunde: 00:00.
     var showEndedScreen by remember { mutableStateOf(false) }
     var endedDetail by remember { mutableStateOf<String?>(null) }
+    var leftOverKeyguard by remember { mutableStateOf(false) }
     fun showEnded() {
-        if (showEndedScreen) return
+        if (showEndedScreen || leftOverKeyguard) return
+        // Über der Sperre kein Name, kein Bild, keine Dauer. Auflegen läuft unabhängig von dieser Activity.
+        if (!novaHaloShowEndedOverKeyguard(novaHaloKeyguardLocked(activity))) {
+            leftOverKeyguard = true
+            sharedCallingViewModel.captureEndedTalk()
+            if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
+            sharedCallingViewModel.clearVideoPreview()
+            activity.finishAndRemoveTask()
+            return
+        }
         showEndedScreen = true
         endedDetail = sharedCallingViewModel.captureEndedTalk()
         // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)

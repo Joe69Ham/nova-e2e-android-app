@@ -19,6 +19,8 @@
 package com.wire.android.ui.calling.common
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class NovaHaloFormatTest {
@@ -66,6 +68,12 @@ class NovaHaloFormatTest {
     @Test
     fun givenMoreThanOneHourOfTalk_thenHoursFirst() {
         assertEquals("1:02:03", novaHaloEndedTalkDuration(establishedTimeMillis = 0L, endedAtMillis = 3_723_000L))
+    }
+
+    @Test
+    fun givenTheKeyguardIsLocked_thenTheEndedStageStaysHidden() {
+        assertFalse(novaHaloShowEndedOverKeyguard(keyguardLocked = true))
+        assertTrue(novaHaloShowEndedOverKeyguard(keyguardLocked = false))
     }
 
     @Test
