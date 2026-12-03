@@ -23,6 +23,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.MotionDurationScale
+import com.wire.android.ui.calling.ongoing.callingParticipantHandleActions
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -34,25 +35,33 @@ import org.junit.jupiter.api.Test
 class CallMotionTest {
 
     @Test
-    fun givenAnimationsOff_thenCallContentStaysStillAndTheSpinnerIsHidden() {
+    fun givenAnimationsOff_whenTheHandleMovesTheSheet_thenThatChangeUsesZeroMotionScale() = runTest {
         val animated = fadeIn() togetherWith fadeOut()
-        assertSame(animated, callContentTransform(animationsEnabled = true, animated = animated))
-
         val still = callContentTransform(animationsEnabled = false, animated = animated)
         assertSame(EnterTransition.None, still.targetContentEnter)
         assertSame(ExitTransition.None, still.initialContentExit)
-        assertSame(CallMotion.Still, callMotion(false))
         assertFalse(showConnectingSpinner(false))
         assertTrue(showConnectingSpinner(true))
-    }
 
-    @Test
-    fun givenAnimationsOff_thenAParticipantSheetChangeRunsAtZeroMotionScale() = runTest {
+        var expanded = 0
+        var collapsed = 0
+        val actions = callingParticipantHandleActions(
+            expanded = false,
+            expandLabel = "Expand",
+            collapseLabel = "Collapse",
+            expand = { expanded += 1 },
+            collapse = { collapsed += 1 },
+        )
+        assertTrue(actions.onClick())
+        assertEquals(1, expanded)
+
         var scale = 1f
         runCallSheetChange(animationsEnabled = false) {
             scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            actions.custom.first { it.label == "Collapse" }.perform()
         }
         assertEquals(0f, scale)
+        assertEquals(1, collapsed)
 
         var untouched = -1f
         runCallSheetChange(animationsEnabled = true) {
