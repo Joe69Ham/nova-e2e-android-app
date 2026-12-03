@@ -407,6 +407,11 @@ private fun IncomingCallContent(
     } else {
         NovaHaloOverVideo(
             buttons = buttons,
+            name = callDisplayName(callState.conversationName),
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            phase = NovaHaloPhase.Ringing,
+            showPictureInPreview = previewShowsAvatarPicture,
             preview = {
                 CallVideoPreview(
                     isCameraOn = callState.isCameraOn,

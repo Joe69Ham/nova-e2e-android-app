@@ -19,6 +19,7 @@ package com.wire.android.ui.calling.common
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -102,5 +103,89 @@ class NovaHaloFormatTest {
         assertEquals(NOVA_HALO_MAX_GLYPHS_PER_RING, novaHaloGlyphCount(circumferencePx = 10_000f, spacingPx = 10f))
         assertEquals(12, novaHaloGlyphCount(circumferencePx = 100f, spacingPx = 50f))
         assertEquals(0, novaHaloGlyphCount(circumferencePx = 0f, spacingPx = 10f))
+        assertTrue(NOVA_HALO_MAX_GLYPHS_PER_RING <= 16)
+    }
+
+    @Test
+    fun givenLargeTextOnASmallPhone_thenAcceptAndHangUpStayOnScreen() {
+        assertTrue(novaHaloActionsVisible(screenWidthDp = 320f, screenHeightDp = 480f, fontScale = 2f, buttonCount = 4))
+        assertTrue(novaHaloActionsVisible(screenWidthDp = 320f, screenHeightDp = 480f, fontScale = 2f, buttonCount = 5))
+    }
+
+    @Test
+    fun givenLargeTextInLandscape_thenAcceptAndHangUpStayOnScreen() {
+        assertTrue(novaHaloActionsVisible(screenWidthDp = 480f, screenHeightDp = 320f, fontScale = 2f, buttonCount = 4))
+        assertTrue(novaHaloActionsVisible(screenWidthDp = 480f, screenHeightDp = 320f, fontScale = 2f, buttonCount = 5))
+    }
+
+    @Test
+    fun givenLargeTextOnAnOngoingCall_thenHangUpStaysOnScreen() {
+        assertTrue(
+            novaHaloOngoingActionsVisible(
+                screenWidthDp = 320f,
+                screenHeightDp = 480f,
+                topBarDp = 64f,
+                fontScale = 2f,
+                buttonCount = 5,
+            )
+        )
+        assertTrue(
+            novaHaloOngoingActionsVisible(
+                screenWidthDp = 480f,
+                screenHeightDp = 320f,
+                topBarDp = 64f,
+                fontScale = 2f,
+                buttonCount = 5,
+            )
+        )
+    }
+
+    @Test
+    fun givenATallPhone_thenTheCardKeepsLabelsAndTheEncryptionLine() {
+        val plan = novaHaloResolveCard(
+            controlsWidthDp = 342f,
+            viewportHeightDp = 800f,
+            fontScale = 1f,
+            buttonCount = 4,
+            wide = false,
+        )
+        assertTrue(plan.fits)
+        assertTrue(plan.showLabels)
+        assertTrue(plan.showEncryption)
+    }
+
+    @Test
+    fun givenNoRoomAboveTheButtons_thenThePortraitIsOmitted() {
+        assertEquals(0f, novaHaloShownPortraitDp(availableHeightDp = 40f, naturalPortraitDp = 160f, fontScale = 2f))
+        assertEquals(0f, novaHaloShownPortraitDp(availableHeightDp = 0f, naturalPortraitDp = 160f, fontScale = 1f))
+    }
+
+    @Test
+    fun givenOngoingVideo_thenTheControlBarStaysAsShortAsTheBaselineRow() {
+        val height = novaHaloCompactBarHeightDp(availableWidthDp = 360f, buttonCount = 5)
+        val baseline = NOVA_HALO_VIDEO_PAD_TOP_DP + NOVA_HALO_VIDEO_BUTTON_DP + NOVA_HALO_VIDEO_PAD_BOTTOM_DP
+        assertEquals(baseline, height)
+        assertTrue(height <= 72f)
+        val narrow = novaHaloCompactBarHeightDp(availableWidthDp = 240f, buttonCount = 5)
+        assertTrue(narrow <= height)
+        assertTrue(narrow > 0f)
+    }
+
+    @Test
+    fun givenRinging_thenTheMotionFollowsTheSystemSettingInEveryLayout() {
+        assertTrue(novaHaloRingAnimates(NovaHaloPhase.Ringing, systemAnimationsEnabled = true))
+        assertFalse(novaHaloRingAnimates(NovaHaloPhase.Ringing, systemAnimationsEnabled = false))
+        assertFalse(novaHaloRingAnimates(NovaHaloPhase.Active, systemAnimationsEnabled = true))
+        assertFalse(novaHaloRingAnimates(NovaHaloPhase.Dimmed, systemAnimationsEnabled = true))
+    }
+
+    @Test
+    fun givenARing_thenGlyphDirectionsAreCached() {
+        val first = novaHaloGlyphVectors(NOVA_HALO_MAX_GLYPHS_PER_RING)
+        val second = novaHaloGlyphVectors(NOVA_HALO_MAX_GLYPHS_PER_RING)
+        assertSame(first, second)
+        assertEquals(NOVA_HALO_MAX_GLYPHS_PER_RING, first.cos.size)
+        assertEquals(1f, first.cos[0], 0.001f)
+        assertEquals(0f, first.sin[0], 0.001f)
     }
 }

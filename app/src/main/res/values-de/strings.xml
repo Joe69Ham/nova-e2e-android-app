@@ -1952,4 +1952,10 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="calling_halo_leave">Verlassen</string>
     <string name="calling_halo_end_to_end_encrypted">Ende-zu-Ende-verschlüsselt</string>
     <string name="calling_halo_reactions">Reaktionen</string>
+    <string name="calling_halo_state_muted">Stumm</string>
+    <string name="calling_halo_state_unmuted">Nicht stumm</string>
+    <string name="calling_halo_state_speaker_on">Lautsprecher an</string>
+    <string name="calling_halo_state_speaker_off">Lautsprecher aus</string>
+    <string name="calling_halo_state_camera_on">Kamera an</string>
+    <string name="calling_halo_state_camera_off">Kamera aus</string>
 </resources>

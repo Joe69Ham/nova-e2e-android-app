@@ -92,8 +92,9 @@ import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
-import com.wire.android.ui.calling.common.NovaHaloControlCard
-import com.wire.android.ui.calling.common.NovaHaloReachableColumn
+import com.wire.android.ui.calling.common.NovaHaloCompactControlBar
+import com.wire.android.ui.calling.common.NovaHaloFittingControls
+import com.wire.android.ui.calling.common.NOVA_HALO_SHEET_HANDLE_DP
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
@@ -449,6 +450,7 @@ private fun OngoingCallContent(
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 isGroupCall = isGroupCall,
+                compactBar = !audioOnly,
                 topBarHeightPx = topBarHeight,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
@@ -720,6 +722,7 @@ private fun CallingControls(
     isConnecting: Boolean,
     inCallReactionsEnabled: Boolean,
     isGroupCall: Boolean,
+    compactBar: Boolean,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
     onHangUpCall: () -> Unit,
@@ -757,13 +760,16 @@ private fun CallingControls(
     }
     val buttons = listOfNotNull(mic, speaker, camera, reactions, end)
     val density = LocalDensity.current
-    val belowTopBar = LocalConfiguration.current.screenHeightDp.dp - with(density) { topBarHeightPx.toDp() }
-    NovaHaloReachableColumn(
-        fontScale = density.fontScale,
-        heightCap = belowTopBar.coerceAtLeast(1.dp),
-        modifier = modifier.padding(horizontal = dimensions().spacing16x),
-    ) {
-        NovaHaloControlCard(buttons = buttons)
+    val topBarDp = with(density) { topBarHeightPx.toDp().value }
+    val available = (
+        LocalConfiguration.current.screenHeightDp.toFloat() - topBarDp - NOVA_HALO_SHEET_HANDLE_DP
+    ).coerceAtLeast(1f)
+    Column(modifier = if (compactBar) modifier else modifier.padding(horizontal = dimensions().spacing16x)) {
+        if (compactBar) {
+            NovaHaloCompactControlBar(buttons = buttons)
+        } else {
+            NovaHaloFittingControls(buttons = buttons, availableHeightDp = available)
+        }
         SecurityClassificationBannerForConversation(conversationId)
     }
 }

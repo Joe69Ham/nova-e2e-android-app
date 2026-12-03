@@ -2108,4 +2108,10 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="calling_halo_leave">Leave</string>
     <string name="calling_halo_end_to_end_encrypted">End-to-end encrypted</string>
     <string name="calling_halo_reactions">Reactions</string>
+    <string name="calling_halo_state_muted">Muted</string>
+    <string name="calling_halo_state_unmuted">Not muted</string>
+    <string name="calling_halo_state_speaker_on">Speaker on</string>
+    <string name="calling_halo_state_speaker_off">Speaker off</string>
+    <string name="calling_halo_state_camera_on">Camera on</string>
+    <string name="calling_halo_state_camera_off">Camera off</string>
 </resources>
