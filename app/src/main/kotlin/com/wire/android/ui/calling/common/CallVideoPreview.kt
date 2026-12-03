@@ -48,7 +48,9 @@ fun CallVideoPreview(
                     videoPreview
                 }
             ) {
-                it.alpha = 0.5F
+                // Design D dims this full-bleed preview with the 0.35 veil, not a second alpha.
+                // Ongoing tiles do not use this composable.
+                it.alpha = 1f
             }
         }
     } else {

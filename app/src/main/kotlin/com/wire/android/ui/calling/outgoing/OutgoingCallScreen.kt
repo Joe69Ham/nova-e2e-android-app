@@ -20,11 +20,15 @@ package com.wire.android.ui.calling.outgoing
 
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -32,13 +36,13 @@ import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
-import com.wire.android.ui.calling.common.CallerDetails
 import com.wire.android.ui.calling.common.NovaHalo
+import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
-import com.wire.android.ui.calling.common.NovaHaloOverVideo
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloEndButton
@@ -121,7 +125,7 @@ fun OutgoingCallScreen(
 }
 
 @Composable
-private fun OutgoingCallContent(
+internal fun OutgoingCallContent(
     callState: CallState,
     toggleMute: () -> Unit,
     toggleSpeaker: () -> Unit,
@@ -135,16 +139,15 @@ private fun OutgoingCallContent(
     BackHandler {
         // DO NOTHING
     }
-    val audioOnly = !callState.isCameraOn
-    // Same four actions as before: microphone, speaker, camera, hang up.
+    // Same four actions as before, in the 58761 order: microphone, camera, speaker, hang up.
     val cameraClick = rememberCallingCameraClick(
         onCameraButtonClicked = toggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
     val buttons = listOf(
-        novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
-        novaHaloSpeakerButton(isSpeakerOn = callState.isSpeakerOn, onClick = toggleSpeaker),
+        novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = true),
         novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
+        novaHaloSpeakerButton(isSpeakerOn = callState.isSpeakerOn, onClick = toggleSpeaker),
         novaHaloEndButton(onClick = onHangUpCall),
     )
     val belowTitle: @Composable () -> Unit = {
@@ -167,58 +170,68 @@ private fun OutgoingCallContent(
         )
     }
 
-    if (audioOnly) {
-        NovaHaloStage(
-            name = callDisplayName(callState.conversationName),
-            status = ringingSubtitle(null, callState.conversationTypeForCall),
-            avatarAsset = callState.avatarAssetId,
-            accentId = callState.accentId,
-            phase = NovaHaloPhase.Ringing,
-            buttons = buttons,
-            topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
-            nameTrailing = {
-                ConversationVerificationIcons(
-                    callState.protocolInfo,
-                    callState.mlsVerificationStatus,
-                    callState.proteusVerificationStatus,
-                )
-            },
-            belowTitle = belowTitle,
-        )
+    val showCamera = novaHaloMayStartSelfPreview(outgoing = true, cameraOn = callState.isCameraOn)
+    NovaHaloStage(
+        name = callDisplayName(callState.conversationName),
+        status = ringingSubtitle(null, callState.conversationTypeForCall),
+        avatarAsset = callState.avatarAssetId,
+        accentId = callState.accentId,
+        phase = NovaHaloPhase.Ringing,
+        buttons = buttons,
+        topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+        nameTrailing = {
+            ConversationVerificationIcons(
+                callState.protocolInfo,
+                callState.mlsVerificationStatus,
+                callState.proteusVerificationStatus,
+            )
+        },
+        belowTitle = belowTitle,
+        // A camera surface cannot be sampled by Compose blur, so the card keeps the veil only.
+        blurBackdrop = !showCamera,
+        backdrop = {
+            OutgoingCallBackdrop(
+                showCamera = showCamera,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview,
+            )
+        },
+    )
+}
+
+/**
+ * Outgoing video uses the same halo as audio. The camera fills the background only while it is on.
+ * Snapshots skip the camera view. Turning the camera off still clears a preview that was started.
+ */
+@Composable
+private fun OutgoingCallBackdrop(
+    showCamera: Boolean,
+    onVideoPreviewCreated: (View) -> Unit,
+    onSelfClearVideoPreview: () -> Unit,
+) {
+    val inspection = LocalInspectionMode.current
+    if (showCamera && !inspection) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            CallVideoPreview(
+                isCameraOn = true,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(modifier = Modifier.fillMaxSize().background(NovaHalo.CameraVeil))
+        }
     } else {
-        NovaHaloOverVideo(
-            buttons = buttons,
-            name = callDisplayName(callState.conversationName),
-            avatarAsset = callState.avatarAssetId,
-            accentId = callState.accentId,
-            onMinimise = onMinimiseScreen,
-            phase = NovaHaloPhase.Ringing,
-            preview = {
-                CallVideoPreview(
-                    isCameraOn = callState.isCameraOn,
-                    onVideoPreviewCreated = onVideoPreviewCreated,
-                    onSelfClearVideoPreview = onSelfClearVideoPreview
-                )
-            },
-            details = {
-                CallerDetails(
-                    callState.conversationId,
-                    conversationName = callState.conversationName,
-                    isCameraOn = callState.isCameraOn,
-                    isCbrEnabled = callState.isCbrEnabled,
-                    avatarAssetId = callState.avatarAssetId,
-                    conversationTypeForCall = callState.conversationTypeForCall,
-                    membership = callState.membership,
-                    groupCallerName = null,
-                    protocolInfo = callState.protocolInfo,
-                    mlsVerificationStatus = callState.mlsVerificationStatus,
-                    proteusVerificationStatus = callState.proteusVerificationStatus,
-                    onMinimiseScreen = onMinimiseScreen,
-                    showMinimiseButton = false,
-                    accentId = callState.accentId,
-                )
-            },
-        )
+        NovaHaloBackdrop()
+        if (showCamera) {
+            Box(modifier = Modifier.fillMaxSize().background(NovaHalo.CameraVeil))
+        }
+        if (!inspection) {
+            CallVideoPreview(
+                isCameraOn = false,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview,
+            )
+        }
     }
 }
 
