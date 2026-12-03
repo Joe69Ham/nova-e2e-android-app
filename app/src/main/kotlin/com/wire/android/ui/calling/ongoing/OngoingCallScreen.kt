@@ -25,11 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import com.wire.android.ui.calling.common.NovaHaloVideoHeader
 import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
-import com.wire.android.ui.calling.common.NOVA_HALO_ENDED_VISIBLE_MS
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloEndedTalkDuration
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
-import kotlinx.coroutines.delay
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -224,12 +222,6 @@ fun OngoingCallScreen(
     LaunchedEffect(showEndedScreen) {
         if (showEndedScreen && endedDetail == null) {
             endedDetail = sharedCallingViewModel.awaitEndedTalkDetail()
-        }
-    }
-    LaunchedEffect(showEndedScreen) {
-        if (showEndedScreen) {
-            delay(NOVA_HALO_ENDED_VISIBLE_MS)
-            activity.finishAndRemoveTask()
         }
     }
 

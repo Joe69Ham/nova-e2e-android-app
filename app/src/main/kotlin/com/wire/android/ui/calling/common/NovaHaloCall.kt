@@ -911,7 +911,6 @@ fun NovaHaloEndedStage(
 fun novaHaloTimeOfDay(context: android.content.Context, millis: Long = System.currentTimeMillis()): String =
     android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(millis))
 
-const val NOVA_HALO_ENDED_VISIBLE_MS = 2_500L
 private val NOVA_HALO_COMPACT_HEIGHT = 560.dp
 
 /**
