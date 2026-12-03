@@ -37,6 +37,7 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.asset.GetMessageAssetUseCase
 import com.wire.kalium.logic.feature.asset.MessageAssetResult
 import com.wire.kalium.logic.feature.message.GetMessageByIdUseCase
+import com.wire.kalium.logic.feature.message.GetSenderNameByMessageIdUseCase
 import com.wire.kalium.logic.feature.message.ObserveMessageByIdUseCase
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import io.mockk.MockKAnnotations
@@ -44,10 +45,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
+import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toOkioPath
@@ -57,6 +60,8 @@ import org.junit.jupiter.api.io.TempDir
 import java.io.File
 
 private val dispatcher = UnconfinedTestDispatcher()
+private val CONVERSATION_ID = ConversationId("some-dummy-value", "some.dummy.domain")
+private const val AUDIO_MESSAGE_ID = "some-dummy-message-id"
 
 @Suppress("LongMethod")
 class ConversationAudioMessagePlayerTest {
@@ -738,6 +743,163 @@ class ConversationAudioMessagePlayerTest {
         }
     }
 
+    @Test
+    fun givenPlayingAudioMessage_whenItsConversationIsLeft_thenPlaybackStopsAndIndicatorClears() = runTest(dispatcher) {
+        val (arrangement, player) = playingConversation()
+
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            val playing = awaitPlayingAudio { it.isPlaying() }
+            assert(playing.state.isPlaying())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // Collector is gone, the same way the conversation screen is after navigation.
+        // The list subscribes only afterwards and must not see "playing" or "paused".
+        player.stopPlaybackForConversation(CONVERSATION_ID)
+
+        player.playingAudioMessageFlow.test {
+            assert(awaitItem() is PlayingAudioMessage.None)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        with(arrangement) {
+            verify(exactly = 2) { mediaPlayer.reset() } // once before start, once when stopping
+            verify(exactly = 1) { servicesManager.stopPlayingAudioMessageService() }
+            verify(exactly = 1) { audioFocusHelper.abandon() }
+        }
+    }
+
+    @Test
+    fun givenPausedAudioMessage_whenItsConversationIsLeft_thenPlaybackStopsAndIndicatorClears() = runTest(dispatcher) {
+        val (arrangement, player) = playingConversation()
+
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            awaitPlayingAudio { it.isPlaying() }
+            player.resumeOrPauseCurrentAudioMessage()
+            val paused = awaitPlayingAudio { it.audioMediaPlayingState is AudioMediaPlayingState.Paused }
+            assert(paused.state.audioMediaPlayingState is AudioMediaPlayingState.Paused)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        player.stopPlaybackForConversation(CONVERSATION_ID)
+
+        player.playingAudioMessageFlow.test {
+            assert(awaitItem() is PlayingAudioMessage.None)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        with(arrangement) {
+            verify(exactly = 1) { mediaPlayer.pause() }
+            verify(exactly = 2) { mediaPlayer.reset() }
+            verify(exactly = 1) { servicesManager.stopPlayingAudioMessageService() }
+            // once when pausing, once when the leave stop abandons focus
+            verify(exactly = 2) { audioFocusHelper.abandon() }
+        }
+    }
+
+    @Test
+    fun givenPlayingAudioMessage_whenScreenStaysForRotation_thenPlaybackContinues() = runTest(dispatcher) {
+        val (arrangement, player) = playingConversation()
+
+        // Rotation does not call stopPlaybackForConversation; the screen collector stays.
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            val playing = awaitPlayingAudio { it.isPlaying() }
+            assert(playing.state.isPlaying())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        player.playingAudioMessageFlow.test {
+            val stillPlaying = awaitPlayingAudio { it.isPlaying() }
+            assert(stillPlaying.state.isPlaying())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        with(arrangement) {
+            verify(exactly = 0) { servicesManager.stopPlayingAudioMessageService() }
+            verify(exactly = 0) { audioFocusHelper.abandon() }
+            verify(exactly = 0) { mediaPlayer.pause() }
+        }
+    }
+
+    @Test
+    fun givenPlayingAudioMessage_whenAnotherConversationIsLeft_thenPlaybackContinues() = runTest(dispatcher) {
+        val (arrangement, player) = playingConversation()
+
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            awaitPlayingAudio { it.isPlaying() }
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        player.stopPlaybackForConversation(ConversationId("other-conversation", "other.domain"))
+
+        player.playingAudioMessageFlow.test {
+            val stillPlaying = awaitPlayingAudio { it.isPlaying() }
+            assert(stillPlaying.conversationId == CONVERSATION_ID)
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        with(arrangement) {
+            verify(exactly = 0) { servicesManager.stopPlayingAudioMessageService() }
+        }
+    }
+
+    @Test
+    fun givenAudioStillFetching_whenConversationIsLeft_thenFetchedAudioDoesNotStart() = runTest(dispatcher) {
+        val assetFile = File(tempDir, "late-asset")
+        assetFile.createNewFile()
+        val fetch = CompletableDeferred<MessageAssetResult>()
+        val (arrangement, player) = Arrangement(tempDir)
+            .withCurrentSession()
+            .arrange()
+        coEvery {
+            arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>())
+        } returns fetch
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            val playJob = launch { player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID) }
+            awaitAndAssertStateUpdate { state ->
+                val fetching = state[MessageIdWrapper(CONVERSATION_ID, AUDIO_MESSAGE_ID)]
+                assert(fetching!!.audioMediaPlayingState is AudioMediaPlayingState.Fetching)
+            }
+
+            player.stopPlaybackForConversation(CONVERSATION_ID)
+            fetch.complete(
+                MessageAssetResult.Success(
+                    decodedAssetPath = assetFile.toOkioPath(),
+                    assetSize = 0,
+                    assetName = "late-asset",
+                )
+            )
+            playJob.join()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        verify(exactly = 0) { arrangement.mediaPlayer.start() }
+    }
+
+    private fun playingConversation(): Pair<Arrangement, ConversationAudioMessagePlayer> =
+        Arrangement(tempDir)
+            .withAudioMediaPlayerReturningTotalTime(1000)
+            .withSuccessfulAssetFetch()
+            .withCurrentSession()
+            .withMediaPlayerPlaying()
+            .arrange()
+
+    private suspend fun TurbineTestContext<PlayingAudioMessage>.awaitPlayingAudio(
+        predicate: (AudioState) -> Boolean,
+    ): PlayingAudioMessage.Some {
+        repeat(8) {
+            val item = awaitItem()
+            if (item is PlayingAudioMessage.Some && predicate(item.state)) return item
+        }
+        error("voice message did not reach the expected playback state")
+    }
+
     private suspend fun <T> TurbineTestContext<T>.awaitAndAssertStateUpdate(assertion: (T) -> Unit) {
         val state = awaitItem()
         assert(state != null)
@@ -790,6 +952,9 @@ class Arrangement(private val tempDir: File) {
 
         every { coreLogic.getSessionScope(any()).messages.getAssetMessage } returns getAssetMessage
         every { coreLogic.getSessionScope(any()).messages.getMessageById } returns getMessageById
+        val senderNameByMessageId = mockk<GetSenderNameByMessageIdUseCase>()
+        coEvery { senderNameByMessageId(any(), any()) } returns GetSenderNameByMessageIdUseCase.Result.Success("sender")
+        every { coreLogic.getSessionScope(any()).messages.getSenderNameByMessageId } returns senderNameByMessageId
         coEvery { coreLogic.getSessionScope(any()).messages.observeMessageById(any(), any()) } answers {
             observedMessageFlow(secondArg())
         }

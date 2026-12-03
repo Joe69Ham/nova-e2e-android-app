@@ -696,4 +696,32 @@ class ConversationMessagesViewModelTest {
 
         assertEquals(PlayingAudioMessage.None, viewModel.conversationViewState.playingAudioMessage)
     }
+
+    @Test
+    fun givenVoiceMessage_whenConversationScreenIsLeft_thenPlaybackStops() = runTest {
+        val (arrangement, viewModel) = ConversationMessagesViewModelArrangement()
+            .withSuccessfulViewModelInit()
+            .arrange()
+        advanceUntilIdle()
+
+        viewModel.onConversationScreenDisposed(isChangingConfigurations = false)
+
+        verify(exactly = 1) {
+            arrangement.conversationAudioMessagePlayer.stopPlaybackForConversation(arrangement.conversationId)
+        }
+    }
+
+    @Test
+    fun givenVoiceMessage_whenConversationScreenIsRecreatedForRotation_thenPlaybackContinues() = runTest {
+        val (arrangement, viewModel) = ConversationMessagesViewModelArrangement()
+            .withSuccessfulViewModelInit()
+            .arrange()
+        advanceUntilIdle()
+
+        viewModel.onConversationScreenDisposed(isChangingConfigurations = true)
+
+        verify(exactly = 0) {
+            arrangement.conversationAudioMessagePlayer.stopPlaybackForConversation(arrangement.conversationId)
+        }
+    }
 }
