@@ -81,6 +81,16 @@ class NovaHaloFormatTest {
     }
 
     @Test
+    fun givenAShortPhoneInLandscape_thenTheStageScrollsAndATallTabletDoesNot() {
+        assertTrue(
+            novaHaloStageScrolls(compactHeight = true, fontScale = 1f, buttonRows = 1, wideLayout = false)
+        )
+        assertFalse(
+            novaHaloStageScrolls(compactHeight = false, fontScale = 1f, buttonRows = 1, wideLayout = true)
+        )
+    }
+
+    @Test
     fun givenLargeTextOnAPhone_thenTheStageScrollsButATabletStaysPut() {
         assertTrue(
             novaHaloStageScrolls(compactHeight = false, fontScale = 1.16f, buttonRows = 1, wideLayout = false)

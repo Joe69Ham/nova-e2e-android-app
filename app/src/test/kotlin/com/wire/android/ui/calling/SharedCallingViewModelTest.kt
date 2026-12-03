@@ -232,6 +232,26 @@ class SharedCallingViewModelTest {
         }
 
     @Test
+    fun `given video was pinned, when the camera permission is cancelled, then the answer writes the camera off`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.pinCamera(true)
+            var answerSawVideo: Boolean? = null
+            coEvery { arrangement.updateVideoState(any(), any()) } coAnswers {
+                answerSawVideo = secondArg<VideoState>() == VideoState.STARTED
+            }
+
+            // Abbruch der Kamera-Erlaubnis: die ausdrückliche Wahl ist Audio, nicht der gemerkte Wunsch.
+            sharedCallingViewModel.setCameraThen(incomingAnswerEnablesCamera(explicitVideoChoice = false)) { }
+            advanceUntilIdle()
+
+            answerSawVideo shouldBeEqualTo false
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+        }
+
+    @Test
     fun `given camera already off, when answering audio only, then stopped is still written before answer`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
@@ -471,6 +491,24 @@ class SharedCallingViewModelTest {
             waiting.join()
 
             assertEquals(null, detail)
+        }
+
+    @Test
+    fun `given two unscoped end events, when the screen restores, then neither duration is shown`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            advanceUntilIdle()
+            var detail: String? = "pending"
+            val waiting = launch {
+                detail = sharedCallingViewModel.awaitEndedTalkDetail()
+            }
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 3723L))
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 35L))
+            advanceUntilIdle()
+            waiting.join()
+
+            assertEquals(null, detail)
+            assertEquals(null, sharedCallingViewModel.captureEndedTalk())
         }
 
     @Test

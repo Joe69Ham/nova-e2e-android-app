@@ -137,6 +137,19 @@ class IncomingCallViewModelTest {
     }
 
     @Test
+    fun `given the call was declined, when accept is tapped, then it is not answered`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+
+        viewModel.declineCall()
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.rejectCall(conversationId = dummyConversationId) }
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed)
+    }
+
+    @Test
     fun `given an incoming call, when the user decline the call, then the reject call use case is called`() = runTest {
         val (arrangement, viewModel) = Arrangement()
             .arrange()
