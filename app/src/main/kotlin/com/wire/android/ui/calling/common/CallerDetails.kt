@@ -77,7 +77,8 @@ fun CallerDetails(
     mlsVerificationStatus: Conversation.VerificationStatus?,
     proteusVerificationStatus: Conversation.VerificationStatus?,
     onMinimiseScreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    statusOverride: String? = null,
 ) {
     Column(
         modifier = modifier.fillMaxSize(),
@@ -144,8 +145,7 @@ fun CallerDetails(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            val callingLabel =
-                if (groupCallerName != null) {
+            val callingLabel = statusOverride ?: if (groupCallerName != null) {
                     if (conversationTypeForCall == ConversationTypeForCall.Conference) {
                         stringResource(R.string.calling_label_incoming_call_someone_calling)
                     } else {

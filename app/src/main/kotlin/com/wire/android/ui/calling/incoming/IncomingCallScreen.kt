@@ -26,11 +26,8 @@ import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,11 +38,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.core.content.ContextCompat
@@ -54,27 +51,30 @@ import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
-import com.wire.android.ui.calling.common.CallAudioBackdrop
-import com.wire.android.ui.calling.common.CallAudioIdentity
 import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.CallerDetails
+import com.wire.android.ui.calling.common.NovaHaloButton
+import com.wire.android.ui.calling.common.NovaHaloButtonStyle
+import com.wire.android.ui.calling.common.NovaHaloControlCard
+import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
+import com.wire.android.ui.calling.common.NovaHaloPhase
+import com.wire.android.ui.calling.common.NovaHaloStage
+import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
+import com.wire.android.ui.calling.common.novaHaloCameraButton
+import com.wire.android.ui.calling.common.novaHaloMicButton
+import com.wire.android.ui.calling.common.rememberCallingCameraClick
 import com.wire.android.ui.calling.common.ringingSubtitle
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.incomingCallViewModel
 import com.wire.android.ui.calling.sharedCallingViewModel
-import com.wire.android.ui.calling.controlbuttons.AcceptButton
-import com.wire.android.ui.calling.controlbuttons.CallOptionsControls
-import com.wire.android.ui.calling.controlbuttons.HangUpButton
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.ConversationName
 import com.wire.android.ui.common.ConversationVerificationIcons
 import com.wire.android.ui.common.HandleActions
 import com.wire.android.ui.common.MembershipQualifierLabel
 import com.wire.android.ui.common.banner.SecurityClassificationBannerForConversation
-import com.wire.android.ui.common.bottomsheet.WireBottomSheetDefaults
-import com.wire.android.ui.common.bottomsheet.WireBottomSheetScaffold
 import com.wire.android.ui.common.WireDialog
 import com.wire.android.ui.common.WireDialogButtonProperties
 import com.wire.android.ui.common.WireDialogButtonType
@@ -324,7 +324,6 @@ fun IncomingCallScreen(
 private fun android.content.Context.keyguardLocked(): Boolean =
     getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun IncomingCallContent(
     callState: CallState,
@@ -341,122 +340,114 @@ private fun IncomingCallContent(
     BackHandler {
         // DO NOTHING
     }
-    val scaffoldState = rememberBottomSheetScaffoldState()
     val audioOnly = !callState.isCameraOn
     val groupCallerName = if (callState.conversationTypeForCall == ConversationTypeForCall.Conference) {
         callState.callerName
     } else {
         null
     }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (audioOnly) {
-            CallAudioBackdrop(
-                avatarAsset = callState.avatarAssetId,
-                showPictureInPreview = previewShowsAvatarPicture,
+    // Same four actions as before: decline, microphone, camera, accept. No message and no split answer.
+    val cameraClick = rememberCallingCameraClick(
+        onCameraButtonClicked = toggleVideo,
+        onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+    )
+    val buttons = listOf(
+        NovaHaloButton(
+            icon = R.drawable.ic_call_reject,
+            label = stringResource(R.string.calling_halo_decline),
+            contentDescription = stringResource(R.string.calling_halo_decline),
+            style = NovaHaloButtonStyle.Danger,
+            onClick = declineCall,
+        ),
+        novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
+        novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
+        NovaHaloButton(
+            icon = R.drawable.ic_call_accept,
+            label = stringResource(R.string.calling_halo_accept),
+            contentDescription = stringResource(R.string.calling_halo_accept),
+            style = NovaHaloButtonStyle.Accept,
+            onClick = acceptCall,
+        ),
+    )
+    val belowTitle: @Composable () -> Unit = {
+        if (callState.isCbrEnabled) {
+            Text(
+                text = stringResource(id = R.string.calling_constant_bit_rate_indication).uppercase(
+                    LocalLocale.current.platformLocale
+                ),
+                color = NovaHalo.TextSecondary,
+                modifier = Modifier.padding(top = dimensions().spacing8x)
             )
         }
-        WireBottomSheetScaffold(
-            sheetDragHandle = null,
-            sheetSwipeEnabled = false,
-            scaffoldState = scaffoldState,
-            sheetPeekHeight = dimensions().defaultIncomingCallSheetPeekHeight,
-            sheetContainerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireSheetContainerColor,
-            sheetShadowElevation = if (audioOnly) 0.dp else BottomSheetDefaults.Elevation,
-            containerColor = if (audioOnly) Color.Transparent else WireBottomSheetDefaults.WireContainerColor,
-            sheetContent = {
-                CallOptionsControls(
-                    isMuted = callState.isMuted ?: true,
-                    isCameraOn = callState.isCameraOn,
-                    isSpeakerOn = callState.isSpeakerOn,
-                    toggleSpeaker = {},
-                    toggleMute = toggleMute,
-                    toggleVideo = toggleVideo,
-                    shouldShowSpeakerButton = false,
-                    onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = dimensions().spacing40x,
-                            top = dimensions().spacing32x,
-                            end = dimensions().spacing40x
-                        )
-                ) {
-                    HangUpButton(
-                        size = dimensions().bigCallingControlsSize,
-                        iconSize = dimensions().bigCallingHangUpButtonIconSize,
-                        onHangUpButtonClicked = { declineCall() },
-                        label = stringResource(id = R.string.calling_button_label_decline),
-                        modifier = Modifier
-                            .align(alignment = Alignment.CenterStart)
-                            .padding(bottom = dimensions().spacing40x)
-                    )
-                    AcceptButton(
-                        size = dimensions().bigCallingControlsSize,
-                        iconSize = dimensions().bigCallingAcceptButtonIconSize,
-                        buttonClicked = acceptCall,
-                        label = stringResource(id = R.string.calling_button_label_accept),
-                        modifier = Modifier
-                            .align(alignment = Alignment.CenterEnd)
-                            .padding(bottom = dimensions().spacing40x)
-                    )
-                }
+        if (callState.membership.hasLabel()) {
+            VerticalSpace.x16()
+            MembershipQualifierLabel(callState.membership)
+        }
+        SecurityClassificationBannerForConversation(
+            conversationId = callState.conversationId,
+            modifier = Modifier.padding(top = dimensions().spacing8x)
+        )
+    }
+
+    if (audioOnly) {
+        NovaHaloStage(
+            name = callDisplayName(callState.conversationName),
+            status = if (groupCallerName != null ||
+                callState.conversationTypeForCall == ConversationTypeForCall.Conference
+            ) {
+                ringingSubtitle(groupCallerName, callState.conversationTypeForCall)
+            } else {
+                stringResource(R.string.calling_halo_incoming_call)
             },
-        ) { padding ->
-            Box(modifier = if (audioOnly) Modifier.padding(padding) else Modifier) {
-                if (audioOnly) {
-                    CallAudioIdentity(
-                        name = callDisplayName(callState.conversationName),
-                        subtitle = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
-                        avatarAsset = callState.avatarAssetId,
-                        accentId = callState.accentId,
-                        pulsing = true,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        showPictureInPreview = previewShowsAvatarPicture,
-                        onMinimise = onMinimiseScreen,
-                        nameTrailing = {
-                            ConversationVerificationIcons(
-                                callState.protocolInfo,
-                                callState.mlsVerificationStatus,
-                                callState.proteusVerificationStatus,
-                            )
-                        },
-                        belowName = {
-                            if (callState.membership.hasLabel()) {
-                                VerticalSpace.x16()
-                                MembershipQualifierLabel(callState.membership)
-                            }
-                            SecurityClassificationBannerForConversation(
-                                conversationId = callState.conversationId,
-                                modifier = Modifier.padding(top = dimensions().spacing8x)
-                            )
-                        },
-                    )
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            phase = NovaHaloPhase.Ringing,
+            buttons = buttons,
+            showPictureInPreview = previewShowsAvatarPicture,
+            topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+            nameTrailing = {
+                ConversationVerificationIcons(
+                    callState.protocolInfo,
+                    callState.mlsVerificationStatus,
+                    callState.proteusVerificationStatus,
+                )
+            },
+            belowTitle = belowTitle,
+        )
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            CallVideoPreview(
+                isCameraOn = callState.isCameraOn,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview
+            )
+            CallerDetails(
+                conversationId = callState.conversationId,
+                conversationName = callState.conversationName,
+                isCameraOn = callState.isCameraOn,
+                isCbrEnabled = callState.isCbrEnabled,
+                avatarAssetId = callState.avatarAssetId,
+                conversationTypeForCall = callState.conversationTypeForCall,
+                membership = callState.membership,
+                groupCallerName = groupCallerName,
+                protocolInfo = callState.protocolInfo,
+                mlsVerificationStatus = callState.mlsVerificationStatus,
+                proteusVerificationStatus = callState.proteusVerificationStatus,
+                onMinimiseScreen = onMinimiseScreen,
+                accentId = callState.accentId,
+                statusOverride = if (groupCallerName == null) {
+                    stringResource(R.string.calling_halo_incoming_video_call)
                 } else {
-                    CallVideoPreview(
-                        isCameraOn = callState.isCameraOn,
-                        onVideoPreviewCreated = onVideoPreviewCreated,
-                        onSelfClearVideoPreview = onSelfClearVideoPreview
-                    )
-                    CallerDetails(
-                        conversationId = callState.conversationId,
-                        conversationName = callState.conversationName,
-                        isCameraOn = callState.isCameraOn,
-                        isCbrEnabled = callState.isCbrEnabled,
-                        avatarAssetId = callState.avatarAssetId,
-                        conversationTypeForCall = callState.conversationTypeForCall,
-                        membership = callState.membership,
-                        groupCallerName = groupCallerName,
-                        protocolInfo = callState.protocolInfo,
-                        mlsVerificationStatus = callState.mlsVerificationStatus,
-                        proteusVerificationStatus = callState.proteusVerificationStatus,
-                        onMinimiseScreen = onMinimiseScreen,
-                        accentId = callState.accentId
-                    )
-                }
-            }
+                    null
+                },
+            )
+            NovaHaloControlCard(
+                buttons = buttons,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = dimensions().spacing16x, end = dimensions().spacing16x, bottom = dimensions().spacing16x)
+            )
         }
     }
 }
