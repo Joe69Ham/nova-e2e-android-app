@@ -59,8 +59,8 @@ class NovaHaloFormatTest {
     }
 
     @Test
-    fun givenConnectedForLessThanASecond_thenNoZeroPlaceholder() {
-        assertEquals(null, novaHaloEndedTalkDuration(establishedTimeMillis = 1_000L, endedAtMillis = 1_400L))
+    fun givenConnectedForLessThanASecond_thenShowsZeroRatherThanALaterSecond() {
+        assertEquals("00:00", novaHaloEndedTalkDuration(establishedTimeMillis = 1_000L, endedAtMillis = 1_400L))
     }
 
     @Test

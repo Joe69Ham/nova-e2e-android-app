@@ -107,8 +107,12 @@ class SharedCallingViewModel @AssistedInject constructor(
     val callBackAllowed: Boolean
         get() = callTermination == CallTermination.Ended
 
-    /** Kaliums Abschluss (Dauer ab Verbunden). Kommt, wenn der Bildschirm die Zeit selbst nicht mehr hat. */
+    /** Kaliums Abschluss. Ohne Anruf-ID nicht für die Anzeige verwenden. */
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
+
+    private var sawLiveCall = false
+    private var endedTalkCaptured = false
+    private var endedTalkDetail: String? = null
 
     /**
      * Kamera-Wunsch (Nur Audio / Mit Video / Umschalten). Gilt, bis ein Snapshot denselben Wert hat.
@@ -208,27 +212,41 @@ class SharedCallingViewModel @AssistedInject constructor(
                         else -> null
                     },
                 )
+                if (call.status == CallStatus.ESTABLISHED || call.status == CallStatus.STILL_ONGOING) {
+                    sawLiveCall = true
+                }
+                // Einmal, beim ersten geschlossenen Stand nach einem laufenden Gespräch.
+                // Eine spätere UI-Auswertung darf die Uhr nicht weiterzählen.
+                if (sawLiveCall && (call.status == CallStatus.CLOSED || call.status == CallStatus.CLOSED_INTERNALLY)) {
+                    captureEndedTalk()
+                }
             }
     }
 
     /**
-     * Gesprächsdauer nur aus der Verbindungszeit dieses Anrufs.
-     * Das konto-weite Abschlussereignis hat keine Anruf-ID; seine Dauer kann einem anderen Gespräch gehören.
-     * Null heißt: für diesen Anruf keine belastbare Dauer — nicht eine fremde Zahl anzeigen.
+     * Gesprächsdauer einmal aus der Verbindungszeit dieses Anrufs. Weitere Aufrufe ändern sie nicht.
+     * Das konto-weite Abschlussereignis hat keine Anruf-ID und liefert keine Dauer.
+     * Null heißt: nie verbunden. Ein verbundenes Gespräch unter einer Sekunde ist „00:00“.
      */
-    suspend fun awaitEndedTalkDetail(nowMillis: Long = System.currentTimeMillis()): String? {
+    fun captureEndedTalk(nowMillis: Long = System.currentTimeMillis()): String? {
+        if (endedTalkCaptured) return endedTalkDetail
         val unscoped = lastEndedCall.value
         if (unscoped != null) {
             appLogger.i("SharedCallingViewModel: ignoring ended-call metadata without a call id")
         }
-        return novaHaloEndedTalkDuration(
+        endedTalkCaptured = true
+        endedTalkDetail = novaHaloEndedTalkDuration(
             establishedTimeMillis = callState.establishedTime?.toEpochMilliseconds(),
             endedAtMillis = nowMillis,
         )
+        return endedTalkDetail
     }
+
+    suspend fun awaitEndedTalkDetail(nowMillis: Long = System.currentTimeMillis()): String? = captureEndedTalk(nowMillis)
 
     fun hangUpCall() {
         if (callTermination != CallTermination.Live) return
+        captureEndedTalk()
         callTermination = CallTermination.Ending
         val done = hangUpCall.beginHangUp(conversationId)
         viewModelScope.launch {
@@ -243,6 +261,7 @@ class SharedCallingViewModel @AssistedInject constructor(
     /** Die Gegenseite hat aufgelegt. Der Anruf ist schon zu; Rückruf braucht kein lokales endCall mehr. */
     fun markRemoteEnded() {
         if (callTermination == CallTermination.Live) {
+            captureEndedTalk()
             callTermination = CallTermination.Ended
         }
     }

@@ -422,6 +422,26 @@ class SharedCallingViewModelTest {
         }
 
     @Test
+    fun `given a connected call under one second, when the end is read again later, then it stays 00_00`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val connectedAt = 1_700_000_000_000L
+            arrangement.callFlow.emit(
+                call.copy(
+                    status = CallStatus.ESTABLISHED,
+                    establishedTime = Instant.fromEpochMilliseconds(connectedAt),
+                )
+            )
+            advanceUntilIdle()
+
+            val first = sharedCallingViewModel.captureEndedTalk(connectedAt + 400L)
+            val second = sharedCallingViewModel.awaitEndedTalkDetail(connectedAt + 2_500L)
+
+            assertEquals("00:00", first)
+            assertEquals("00:00", second)
+        }
+
+    @Test
     fun `given the call never connected, when it ends, then there is no 00_00 duration`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()

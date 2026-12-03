@@ -809,23 +809,21 @@ fun novaHaloFormatDuration(totalSeconds: Long): String {
 
 /**
  * Dauer für „Anruf beendet“. Gezählt ab [establishedTimeMillis] (verbunden), nicht ab dem Klingeln.
- * Null, wenn nie verbunden oder die Dauer 0 ist — dann nicht „00:00“ anzeigen.
- * [restoredDurationSeconds] ist Kaliums gespeicherte Dauer, wenn der Bildschirm beim Beenden
- * noch kein establishedTime gesehen hat (Wiederherstellung).
+ * Ein verbundenes Gespräch unter einer Sekunde ist „00:00“. Nie verbunden bleibt leer, nicht „00:00“.
+ * [restoredDurationSeconds] nur, wenn die Dauer schon dieser Anrufinstanz gehört.
  */
 fun novaHaloEndedTalkDuration(
     establishedTimeMillis: Long?,
     endedAtMillis: Long,
     restoredDurationSeconds: Long? = null,
 ): String? {
-    val seconds = when {
-        establishedTimeMillis != null ->
-            ((endedAtMillis - establishedTimeMillis) / 1_000L).coerceAtLeast(0L)
-        restoredDurationSeconds != null -> restoredDurationSeconds.coerceAtLeast(0L)
-        else -> return null
+    if (establishedTimeMillis != null) {
+        val seconds = ((endedAtMillis - establishedTimeMillis) / 1_000L).coerceAtLeast(0L)
+        return novaHaloFormatDuration(seconds)
     }
-    if (seconds <= 0L) return null
-    return novaHaloFormatDuration(seconds)
+    val restored = restoredDurationSeconds ?: return null
+    if (restored <= 0L) return null
+    return novaHaloFormatDuration(restored)
 }
 
 /** Laufender 1:1-Audioanruf: Logo oben, ruhiger Kreis, Name, Türkis-Punkt + Zeit. Knöpfe liegen in der Karte darunter. */
