@@ -44,6 +44,7 @@ import com.wire.android.ui.calling.common.novaHaloMicButton
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
 import com.wire.android.ui.calling.common.rememberNovaHaloCallDuration
 import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
+import com.wire.android.ui.calling.common.showConnectingSpinner
 import com.wire.android.ui.calling.common.rememberNovaHaloCameraToggle
 import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import android.view.View
@@ -651,16 +652,19 @@ private fun OngoingCallContent(
                 }
 
                 if (isConnecting) {
+                    val animationsEnabled = rememberSystemAnimationsEnabled()
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        WireCircularProgressIndicator(
-                            progressColor = MaterialTheme.wireColorScheme.onSurface,
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                            size = dimensions().spacing32x
-                        )
+                        if (showConnectingSpinner(animationsEnabled)) {
+                            WireCircularProgressIndicator(
+                                progressColor = MaterialTheme.wireColorScheme.onSurface,
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                                size = dimensions().spacing32x
+                            )
+                        }
                         Text(
                             text = stringResource(id = R.string.calling_screen_connecting_until_call_established),
                             modifier = Modifier.align(Alignment.CenterHorizontally),

@@ -24,7 +24,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -409,6 +413,22 @@ private fun rememberSystemAnimationsEnabledFromSettings(): Boolean {
 
 private fun areSystemAnimationsEnabled(resolver: ContentResolver): Boolean =
     animationScaleNames.all { name -> Settings.Global.getFloat(resolver, name, 1f) > 0f }
+
+/** Gleiche Schalter-Entscheidung für Halo, Übergänge, Sheets und den Verbindungs-Kreisel. */
+enum class CallMotion { Animated, Still }
+
+fun callMotion(animationsEnabled: Boolean): CallMotion =
+    if (animationsEnabled) CallMotion.Animated else CallMotion.Still
+
+fun callContentTransform(animationsEnabled: Boolean, animated: ContentTransform): ContentTransform =
+    if (callMotion(animationsEnabled) == CallMotion.Animated) {
+        animated
+    } else {
+        EnterTransition.None togetherWith ExitTransition.None
+    }
+
+fun showConnectingSpinner(animationsEnabled: Boolean): Boolean =
+    callMotion(animationsEnabled) == CallMotion.Animated
 
 private fun animationScaleUris(): List<Uri> = animationScaleNames.map { Settings.Global.getUriFor(it) }
 

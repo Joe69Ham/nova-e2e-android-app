@@ -579,46 +579,48 @@ private fun IncomingCallContent(
         )
     }
 
-    NovaHaloStage(
-        name = callDisplayName(callState.conversationName),
-        status = when {
-            groupCallerName != null -> ringingSubtitle(groupCallerName, callState.conversationTypeForCall)
-            incomingVideo -> stringResource(R.string.calling_halo_incoming_video_call)
-            else -> stringResource(R.string.calling_halo_incoming_call)
-        },
-        avatarAsset = callState.avatarAssetId,
-        accentId = callState.accentId,
-        phase = NovaHaloPhase.Ringing,
-        buttons = buttons,
-        showPictureInPreview = previewShowsAvatarPicture,
-        topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
-        nameTrailing = {
-            ConversationVerificationIcons(
-                callState.protocolInfo,
-                callState.mlsVerificationStatus,
-                callState.proteusVerificationStatus,
-            )
-        },
-        belowTitle = {
-            if (callState.membership.hasLabel()) {
-                VerticalSpace.x8()
-                MembershipQualifierLabel(callState.membership)
-            }
-            SecurityClassificationBannerForConversation(
-                conversationId = callState.conversationId,
-                modifier = Modifier.padding(top = dimensions().spacing8x)
-            )
-        },
-    )
-
-    if (showQuickReplies) {
-        NovaHaloQuickReplySheet(
-            onDismiss = { showQuickReplies = false },
-            onSend = { text ->
-                showQuickReplies = false
-                declineWithMessage(text)
+    Box(modifier = Modifier.fillMaxSize()) {
+        NovaHaloStage(
+            name = callDisplayName(callState.conversationName),
+            status = when {
+                groupCallerName != null -> ringingSubtitle(groupCallerName, callState.conversationTypeForCall)
+                incomingVideo -> stringResource(R.string.calling_halo_incoming_video_call)
+                else -> stringResource(R.string.calling_halo_incoming_call)
+            },
+            avatarAsset = callState.avatarAssetId,
+            accentId = callState.accentId,
+            phase = NovaHaloPhase.Ringing,
+            buttons = buttons,
+            showPictureInPreview = previewShowsAvatarPicture,
+            topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
+            nameTrailing = {
+                ConversationVerificationIcons(
+                    callState.protocolInfo,
+                    callState.mlsVerificationStatus,
+                    callState.proteusVerificationStatus,
+                )
+            },
+            belowTitle = {
+                if (callState.membership.hasLabel()) {
+                    VerticalSpace.x8()
+                    MembershipQualifierLabel(callState.membership)
+                }
+                SecurityClassificationBannerForConversation(
+                    conversationId = callState.conversationId,
+                    modifier = Modifier.padding(top = dimensions().spacing8x)
+                )
             },
         )
+
+        if (showQuickReplies) {
+            NovaHaloQuickReplySheet(
+                onDismiss = { showQuickReplies = false },
+                onSend = { text ->
+                    showQuickReplies = false
+                    declineWithMessage(text)
+                },
+            )
+        }
     }
 }
 

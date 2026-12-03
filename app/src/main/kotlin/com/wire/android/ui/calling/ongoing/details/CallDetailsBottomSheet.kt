@@ -21,6 +21,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import com.wire.android.navigation.style.TransitionAnimationType
+import com.wire.android.ui.calling.common.callContentTransform
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.common.bottomsheet.WireModalSheetLayout
 import com.wire.android.ui.common.bottomsheet.WireModalSheetState
 import com.wire.android.ui.common.bottomsheet.WireSheetValue
@@ -40,16 +42,18 @@ fun CallDetailsBottomSheet(
     WireModalSheetLayout(
         sheetState = sheetState,
         sheetContent = { callDetailsSheetState ->
+            val animationsEnabled = rememberSystemAnimationsEnabled()
             AnimatedContent(
                 targetState = callDetailsSheetState,
                 transitionSpec = {
-                    when (this.targetState) {
+                    val animated = when (this.targetState) {
                         CallDetailsSheetState.Details -> // navigating back to details from quality
                             TransitionAnimationType.SLIDE.popEnterTransition.togetherWith(TransitionAnimationType.SLIDE.popExitTransition)
 
                         CallDetailsSheetState.Quality -> // navigating forward to quality from details
                             TransitionAnimationType.SLIDE.enterTransition.togetherWith(TransitionAnimationType.SLIDE.exitTransition)
                     }
+                    callContentTransform(animationsEnabled, animated)
                 },
             ) { callDetailsSheetState ->
                 when (callDetailsSheetState) {

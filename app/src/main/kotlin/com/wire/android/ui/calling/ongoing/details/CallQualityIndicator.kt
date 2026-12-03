@@ -28,6 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import com.wire.android.ui.calling.common.callContentTransform
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.common.typography
 import com.wire.android.ui.theme.Accent
 import com.wire.android.ui.theme.LocalWireAccent
@@ -38,13 +40,14 @@ internal fun CallQualityIndicator(
     modifier: Modifier = Modifier,
     textAlign: TextAlign = TextAlign.End,
 ) {
+    val animationsEnabled = rememberSystemAnimationsEnabled()
     AnimatedContent(
         targetState = callQuality,
         transitionSpec = {
             val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
             val enterTransition = slideInVertically { height -> direction * height } + fadeIn()
             val exitTransition = slideOutVertically { height -> -direction * height } + fadeOut()
-            enterTransition togetherWith exitTransition
+            callContentTransform(animationsEnabled, enterTransition togetherWith exitTransition)
         },
         modifier = modifier
     ) { callQualityIndicatorValue ->

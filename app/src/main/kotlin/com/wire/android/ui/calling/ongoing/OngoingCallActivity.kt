@@ -30,6 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.navigation.style.TransitionAnimationType
+import com.wire.android.ui.calling.common.callContentTransform
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.calling.CallActivity
@@ -71,11 +73,15 @@ class OngoingCallActivity : CallActivity() {
                 servicesManager.startCallServiceToAnswer(request.userId, request.conversationId)
             }
         }
+        val animationsEnabled = rememberSystemAnimationsEnabled()
         AnimatedContent(
             targetState = request.conversationId,
             transitionSpec = {
-                TransitionAnimationType.POP_UP.enterTransition.togetherWith(
-                    TransitionAnimationType.POP_UP.exitTransition
+                callContentTransform(
+                    animationsEnabled,
+                    TransitionAnimationType.POP_UP.enterTransition.togetherWith(
+                        TransitionAnimationType.POP_UP.exitTransition
+                    )
                 )
             },
             modifier = Modifier.semantics { testTagsAsResourceId = true },

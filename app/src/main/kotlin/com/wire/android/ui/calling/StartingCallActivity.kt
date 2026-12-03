@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.navigation.style.TransitionAnimationType
+import com.wire.android.ui.calling.common.callContentTransform
+import com.wire.android.ui.calling.common.rememberSystemAnimationsEnabled
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_CONVERSATION_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
@@ -51,11 +53,15 @@ class StartingCallActivity : CallActivity() {
     @Composable
     override fun Content(request: CallActivityRequest) {
         val screen = (request.screen as? CallActivityScreen.Starting)?.type ?: return
+        val animationsEnabled = rememberSystemAnimationsEnabled()
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
-                TransitionAnimationType.POP_UP.enterTransition.togetherWith(
-                    TransitionAnimationType.POP_UP.exitTransition
+                callContentTransform(
+                    animationsEnabled,
+                    TransitionAnimationType.POP_UP.enterTransition.togetherWith(
+                        TransitionAnimationType.POP_UP.exitTransition
+                    )
                 )
             },
             modifier = Modifier.semantics { testTagsAsResourceId = true },

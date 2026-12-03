@@ -647,45 +647,84 @@ fun NovaHaloQuickReplySheet(onDismiss: () -> Unit, onSend: (String) -> Unit) {
         stringResource(R.string.calling_halo_reply_text_me),
     )
     var custom by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    // Animationen aus: festes Feld statt ModalBottomSheet, das seine eigene Bewegung nicht am Systemschalter festmacht.
+    if (callMotion(rememberSystemAnimationsEnabled()) == CallMotion.Still) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x99000000))
+                .clickable(onClick = onDismiss)
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(NovaHalo.BackgroundMid)
+                    .clickable(onClick = {})
+            ) {
+                NovaHaloQuickReplyBody(
+                    replies = replies,
+                    custom = custom,
+                    onCustomChange = { custom = it },
+                    onSend = onSend,
+                )
+            }
+        }
+        return
+    }
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = NovaHalo.BackgroundMid,
         contentColor = NovaHalo.TextPrimary,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
-            Text(
-                text = stringResource(R.string.calling_halo_decline_with_message),
-                color = NovaHalo.TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp).semantics { heading() }
+        NovaHaloQuickReplyBody(
+            replies = replies,
+            custom = custom,
+            onCustomChange = { custom = it },
+            onSend = onSend,
+        )
+    }
+}
+
+@Composable
+private fun NovaHaloQuickReplyBody(
+    replies: List<String>,
+    custom: String?,
+    onCustomChange: (String?) -> Unit,
+    onSend: (String) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+        Text(
+            text = stringResource(R.string.calling_halo_decline_with_message),
+            color = NovaHalo.TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 12.dp).semantics { heading() }
+        )
+        if (custom == null) {
+            replies.forEach { reply ->
+                NovaHaloReplyRow(text = reply, onClick = { onSend(reply) })
+            }
+            NovaHaloReplyRow(
+                text = stringResource(R.string.calling_halo_reply_custom),
+                onClick = { onCustomChange("") },
+                color = NovaHalo.Teal,
             )
-            val text = custom
-            if (text == null) {
-                replies.forEach { reply ->
-                    NovaHaloReplyRow(text = reply, onClick = { onSend(reply) })
-                }
-                NovaHaloReplyRow(
-                    text = stringResource(R.string.calling_halo_reply_custom),
-                    onClick = { custom = "" },
-                    color = NovaHalo.Teal,
-                )
-            } else {
-                androidx.compose.material3.OutlinedTextField(
-                    value = text,
-                    onValueChange = { custom = it },
-                    label = { Text(stringResource(R.string.calling_halo_reply_custom)) },
-                    singleLine = false,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                androidx.compose.material3.TextButton(
-                    onClick = { if (text.isNotBlank()) onSend(text.trim()) },
-                    enabled = text.isNotBlank(),
-                    modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
-                ) {
-                    Text(stringResource(R.string.calling_halo_message), color = NovaHalo.Teal)
-                }
+        } else {
+            androidx.compose.material3.OutlinedTextField(
+                value = custom,
+                onValueChange = onCustomChange,
+                label = { Text(stringResource(R.string.calling_halo_reply_custom)) },
+                singleLine = false,
+                maxLines = 4,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.TextButton(
+                onClick = { if (custom.isNotBlank()) onSend(custom.trim()) },
+                enabled = custom.isNotBlank(),
+                modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+            ) {
+                Text(stringResource(R.string.calling_halo_message), color = NovaHalo.Teal)
             }
         }
     }
