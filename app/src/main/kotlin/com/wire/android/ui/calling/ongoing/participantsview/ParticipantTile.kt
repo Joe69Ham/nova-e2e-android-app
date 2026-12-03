@@ -61,6 +61,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -434,6 +436,10 @@ private fun UsernameTile(
 ) {
     val color =
         if (isSpeaking) com.wire.android.ui.calling.common.NovaHalo.Teal else darkColorsScheme().inverseOnSurface // Nova D
+    val speakerState = participantSpeakerState(
+        isSpeaking = isSpeaking,
+        activeSpeakerLabel = stringResource(R.string.content_description_calling_active_speaker),
+    )
     val nameLabelColor =
         when {
             isSpeaking -> Color(0xFF0B1A24) // dunkle Schrift auf Türkis (Nova D)
@@ -456,7 +462,15 @@ private fun UsernameTile(
                 text = name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .then(
+                        if (speakerState != null) {
+                            Modifier.semantics { stateDescription = speakerState }
+                        } else {
+                            Modifier
+                        }
+                    ),
             )
             if (!hasEstablishedAudio) {
                 Text(
@@ -493,6 +507,10 @@ private fun MicrophoneTile(
         }
     }
 }
+
+/** TalkBack-Status der Kachel. Der Kamera-Umschalter bleibt ein eigener Knopf. */
+internal fun participantSpeakerState(isSpeaking: Boolean, activeSpeakerLabel: String): String? =
+    if (isSpeaking) activeSpeakerLabel else null
 
 enum class PreviewTileShape(val width: Dp, val height: Dp) {
     Regular(width = 175.dp, height = 140.dp),

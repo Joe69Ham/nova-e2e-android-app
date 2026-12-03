@@ -99,7 +99,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -534,16 +536,31 @@ private fun OngoingCallContent(
                 SheetValue.Expanded -> stringResource(id = R.string.content_description_calling_expanded_participants_list)
                 else -> stringResource(id = R.string.content_description_calling_collapsed_participants_list)
             }
-            val dragHandleClickContentDescription = when (scaffoldState.bottomSheetState.targetValue) {
-                SheetValue.Expanded -> stringResource(id = R.string.content_description_calling_collapse)
-                else -> stringResource(id = R.string.content_description_calling_expand)
-            }
+            val sheetExpanded = scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded
+            val handleActions = callingParticipantHandleActions(
+                expanded = sheetExpanded,
+                expandLabel = stringResource(id = R.string.content_description_calling_expand),
+                collapseLabel = stringResource(id = R.string.content_description_calling_collapse),
+                expand = {
+                    scope.launch {
+                        runCallSheetChange(animationsEnabled) { scaffoldState.bottomSheetState.expand() }
+                    }
+                },
+                collapse = {
+                    scope.launch {
+                        runCallSheetChange(animationsEnabled) { scaffoldState.bottomSheetState.partialExpand() }
+                    }
+                },
+            )
             WireDragHandle(
-                progress = if (scaffoldState.bottomSheetState.targetValue == SheetValue.Expanded) 0f else 1f,
+                progress = if (sheetExpanded) 0f else 1f,
                 animationsEnabled = animationsEnabled,
                 modifier = Modifier.semantics {
                     this.contentDescription = dragHandleContentDescription
-                    this.onClick(label = dragHandleClickContentDescription, action = null)
+                    onClick(label = handleActions.clickLabel, action = handleActions.onClick)
+                    customActions = handleActions.custom.map { action ->
+                        CustomAccessibilityAction(label = action.label, action = action.perform)
+                    }
                 }
             )
         },
