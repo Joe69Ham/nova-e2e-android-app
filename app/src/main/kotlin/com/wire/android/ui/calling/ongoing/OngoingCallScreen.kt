@@ -214,7 +214,7 @@ fun OngoingCallScreen(
     var endedDetail by remember { mutableStateOf<String?>(null) }
     var leftOverKeyguard by remember { mutableStateOf(false) }
     fun showEnded() {
-        if (showEndedScreen || leftOverKeyguard) return
+        if (leftOverKeyguard) return
         // Über der Sperre kein Name, kein Bild, keine Dauer. Auflegen läuft unabhängig von dieser Activity.
         if (!novaHaloShowEndedOverKeyguard(novaHaloKeyguardLocked(activity))) {
             leftOverKeyguard = true
@@ -224,8 +224,10 @@ fun OngoingCallScreen(
             activity.finishAndRemoveTask()
             return
         }
+        val firstShow = !showEndedScreen
         showEndedScreen = true
-        endedDetail = sharedCallingViewModel.captureEndedTalk()
+        endedDetail = sharedCallingViewModel.captureEndedTalk() ?: endedDetail
+        if (!firstShow) return
         // Der Endbildschirm ersetzt den Inhalt samt HandleSendingVideoFeed: Kamera hier selbst abschalten (Grok 01.12.)
         if (sharedCallingViewModel.callState.isCameraOn) ongoingCallViewModel.stopSendingVideoFeed()
         sharedCallingViewModel.clearVideoPreview()
@@ -233,7 +235,14 @@ fun OngoingCallScreen(
 
     val callTermination = sharedCallingViewModel.callTermination
     LaunchedEffect(callTermination) {
-        if (callTermination != CallTermination.Live) showEnded()
+        when (callTermination) {
+            CallTermination.Live -> {
+                showEndedScreen = false
+                endedDetail = null
+            }
+            CallTermination.Ending,
+            CallTermination.Ended -> showEnded()
+        }
     }
 
     LaunchedEffect(ongoingCallViewModel.state.flowState) {

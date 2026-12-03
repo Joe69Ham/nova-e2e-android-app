@@ -64,7 +64,6 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -451,10 +450,11 @@ class SharedCallingViewModelTest {
         }
 
     @Test
-    fun `given the call was connected, when it ends, then the detail is the talk time not 00_00`() =
+    fun `given the call was connected, when kalium emits null, then the detail is the talk time at that moment`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             val connectedAt = 1_700_000_000_000L
+            sharedCallingViewModel.callClock = { connectedAt + 35_000L }
             arrangement.callFlow.emit(
                 call.copy(
                     status = CallStatus.ESTABLISHED,
@@ -462,10 +462,12 @@ class SharedCallingViewModelTest {
                 )
             )
             advanceUntilIdle()
+            arrangement.callFlow.emit(null)
+            advanceUntilIdle()
+            sharedCallingViewModel.callClock = { connectedAt + 90_000L }
 
-            val detail = sharedCallingViewModel.awaitEndedTalkDetail(connectedAt + 35_000L)
-
-            assertEquals("00:35", detail)
+            assertEquals("00:35", sharedCallingViewModel.captureEndedTalk())
+            assertEquals("00:35", sharedCallingViewModel.awaitEndedTalkDetail())
         }
 
     @Test
@@ -473,6 +475,7 @@ class SharedCallingViewModelTest {
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             val connectedAt = 1_700_000_000_000L
+            sharedCallingViewModel.callClock = { connectedAt + 400L }
             arrangement.callFlow.emit(
                 call.copy(
                     status = CallStatus.ESTABLISHED,
@@ -480,12 +483,52 @@ class SharedCallingViewModelTest {
                 )
             )
             advanceUntilIdle()
+            arrangement.callFlow.emit(null)
+            advanceUntilIdle()
 
-            val first = sharedCallingViewModel.captureEndedTalk(connectedAt + 400L)
-            val second = sharedCallingViewModel.awaitEndedTalkDetail(connectedAt + 2_500L)
+            val first = sharedCallingViewModel.captureEndedTalk()
+            sharedCallingViewModel.callClock = { connectedAt + 2_500L }
+            val second = sharedCallingViewModel.awaitEndedTalkDetail()
 
             assertEquals("00:00", first)
             assertEquals("00:00", second)
+        }
+
+    @Test
+    fun `given hang up is tapped early, when end call returns later, then the duration ends at the return`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val connectedAt = 1_700_000_000_000L
+            var now = connectedAt + 10_000L
+            sharedCallingViewModel.callClock = { now }
+            arrangement.callFlow.emit(
+                call.copy(
+                    status = CallStatus.ESTABLISHED,
+                    establishedTime = Instant.fromEpochMilliseconds(connectedAt),
+                )
+            )
+            advanceUntilIdle()
+            coEvery { arrangement.hangUpCall.beginHangUp(any()) } coAnswers {
+                now = connectedAt + 40_000L
+                CompletableDeferred(true)
+            }
+
+            sharedCallingViewModel.hangUpCall()
+            advanceUntilIdle()
+
+            assertEquals("00:40", sharedCallingViewModel.captureEndedTalk())
+        }
+
+    @Test
+    fun `given the screen is restored, when the end event matches this call, then its duration is shown`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            advanceUntilIdle()
+
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 35L, conversationId = conversationId))
+            advanceUntilIdle()
+
+            assertEquals("00:35", sharedCallingViewModel.captureEndedTalk())
         }
 
     @Test
@@ -493,15 +536,11 @@ class SharedCallingViewModelTest {
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             advanceUntilIdle()
-            var detail: String? = "pending"
-            val waiting = launch {
-                detail = sharedCallingViewModel.awaitEndedTalkDetail()
-            }
-            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 0L))
-            advanceUntilIdle()
-            waiting.join()
 
-            assertEquals(null, detail)
+            arrangement.endedFlow.emit(endedMetadata(durationSeconds = 0L, conversationId = conversationId))
+            advanceUntilIdle()
+
+            assertEquals(null, sharedCallingViewModel.awaitEndedTalkDetail())
         }
 
     @Test
@@ -509,15 +548,11 @@ class SharedCallingViewModelTest {
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             advanceUntilIdle()
-            var detail: String? = "pending"
-            val waiting = launch {
-                detail = sharedCallingViewModel.awaitEndedTalkDetail()
-            }
+
             arrangement.endedFlow.emit(endedMetadata(durationSeconds = 3723L))
             advanceUntilIdle()
-            waiting.join()
 
-            assertEquals(null, detail)
+            assertEquals(null, sharedCallingViewModel.awaitEndedTalkDetail())
         }
 
     @Test
@@ -525,16 +560,12 @@ class SharedCallingViewModelTest {
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             advanceUntilIdle()
-            var detail: String? = "pending"
-            val waiting = launch {
-                detail = sharedCallingViewModel.awaitEndedTalkDetail()
-            }
+
             arrangement.endedFlow.emit(endedMetadata(durationSeconds = 3723L))
             arrangement.endedFlow.emit(endedMetadata(durationSeconds = 35L))
             advanceUntilIdle()
-            waiting.join()
 
-            assertEquals(null, detail)
+            assertEquals(null, sharedCallingViewModel.awaitEndedTalkDetail())
             assertEquals(null, sharedCallingViewModel.captureEndedTalk())
         }
 
@@ -664,7 +695,10 @@ class SharedCallingViewModelTest {
             accentId = 0,
         )
 
-        private fun endedMetadata(durationSeconds: Long) = RecentlyEndedCallMetadata(
+        private fun endedMetadata(
+            durationSeconds: Long,
+            conversationId: ConversationId? = null,
+        ) = RecentlyEndedCallMetadata(
             callEndReason = 0,
             callDetails = RecentlyEndedCallMetadata.CallDetails(
                 isCallScreenShare = false,
@@ -684,6 +718,7 @@ class SharedCallingViewModelTest {
                 conversationGuestsPro = 0,
             ),
             isTeamMember = false,
+            conversationId = conversationId,
         )
     }
 }

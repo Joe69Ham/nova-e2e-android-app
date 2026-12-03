@@ -65,7 +65,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -112,8 +111,12 @@ class SharedCallingViewModel @AssistedInject constructor(
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
 
     private var sawLiveCall = false
+    private var endedAtMillis: Long? = null
     private var endedTalkCaptured = false
     private var endedTalkDetail: String? = null
+
+    /** Zeitpunkt des Abschlusses. Tests setzen eine Uhr, die Oberfläche nicht. */
+    internal var callClock: () -> Long = { System.currentTimeMillis() }
 
     /**
      * Kamera-Wunsch (Nur Audio / Mit Video / Umschalten). Gilt, bis ein Snapshot denselben Wert hat.
@@ -194,60 +197,94 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     private suspend fun observeCallState(sharedFlow: SharedFlow<Call?>) {
-        sharedFlow
-            .filterNotNull()
-            .collectLatest { call ->
-                callState = callState.copy(
-                    callStatus = call.status,
-                    callerName = call.callerName,
-                    isMuted = call.isMuted,
-                    isCameraOn = cameraFromSnapshot(call.isCameraOn),
-                    isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
-                    // Einmal verbunden, nicht wieder auf null setzen: sonst zeigt „Anruf beendet“ 00:00.
-                    // Ein neuer Anruf (Klingeln/Annehmen) fängt wieder bei null an.
-                    establishedTime = call.establishedTime ?: when (call.status) {
-                        CallStatus.ESTABLISHED,
-                        CallStatus.STILL_ONGOING,
-                        CallStatus.CLOSED,
-                        CallStatus.CLOSED_INTERNALLY -> callState.establishedTime
-                        else -> null
-                    },
-                )
-                if (call.status == CallStatus.ESTABLISHED || call.status == CallStatus.STILL_ONGOING) {
-                    sawLiveCall = true
-                }
-                // Einmal, beim ersten geschlossenen Stand nach einem laufenden Gespräch.
-                // Eine spätere UI-Auswertung darf die Uhr nicht weiterzählen.
-                if (sawLiveCall && (call.status == CallStatus.CLOSED || call.status == CallStatus.CLOSED_INTERNALLY)) {
-                    captureEndedTalk()
-                }
+        sharedFlow.collectLatest { call ->
+            if (call == null) {
+                // Kalium meldet das Ende mit null. Dieser Zeitpunkt ist der Abschluss, nicht ein späteres Lesen.
+                if (sawLiveCall) recordCallEnded()
+                return@collectLatest
             }
+            val continuing = call.status == CallStatus.ESTABLISHED ||
+                call.status == CallStatus.STILL_ONGOING ||
+                call.status == CallStatus.CLOSED ||
+                call.status == CallStatus.CLOSED_INTERNALLY
+            if (!continuing) {
+                sawLiveCall = false
+                endedAtMillis = null
+                endedTalkCaptured = false
+                endedTalkDetail = null
+            }
+            callState = callState.copy(
+                callStatus = call.status,
+                callerName = call.callerName,
+                isMuted = call.isMuted,
+                isCameraOn = cameraFromSnapshot(call.isCameraOn),
+                isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
+                // Einmal verbunden, nicht wieder auf null setzen: sonst zeigt „Anruf beendet“ 00:00.
+                // Ein neuer Anruf (Klingeln/Annehmen) fängt wieder bei null an.
+                establishedTime = call.establishedTime ?: when (call.status) {
+                    CallStatus.ESTABLISHED,
+                    CallStatus.STILL_ONGOING,
+                    CallStatus.CLOSED,
+                    CallStatus.CLOSED_INTERNALLY -> callState.establishedTime
+                    else -> null
+                },
+            )
+            if (call.status == CallStatus.ESTABLISHED || call.status == CallStatus.STILL_ONGOING) {
+                sawLiveCall = true
+            }
+            if (sawLiveCall && (call.status == CallStatus.CLOSED || call.status == CallStatus.CLOSED_INTERNALLY)) {
+                recordCallEnded()
+            }
+        }
+    }
+
+    private fun recordCallEnded() {
+        if (endedAtMillis == null) endedAtMillis = callClock()
     }
 
     /**
-     * Gesprächsdauer einmal aus der Verbindungszeit dieses Anrufs. Weitere Aufrufe ändern sie nicht.
-     * Das konto-weite Abschlussereignis hat keine Anruf-ID und liefert keine Dauer.
-     * Null heißt: nie verbunden. Ein verbundenes Gespräch unter einer Sekunde ist „00:00“.
+     * Gesprächsdauer aus Verbindungs- und Abschlusszeitpunkt. Weitere Aufrufe ändern sie nicht.
+     * Null heißt: nie verbunden, oder der Abschluss steht noch nicht. Unter einer Sekunde: „00:00“.
+     * Fehlen die lokalen Zeiten nach einer neuen Ansicht, zählt die Dauer des passenden Endereignisses.
      */
-    fun captureEndedTalk(nowMillis: Long = System.currentTimeMillis()): String? {
-        if (endedTalkCaptured) return endedTalkDetail
-        val unscoped = lastEndedCall.value
-        if (unscoped != null) {
-            appLogger.i("SharedCallingViewModel: ignoring ended-call metadata without a call id")
+    fun captureEndedTalk(): String? {
+        if (!endedTalkCaptured) {
+            val end = endedAtMillis
+            val established = callState.establishedTime?.toEpochMilliseconds()
+            val detail = if (end != null && established != null) {
+                novaHaloEndedTalkDuration(establishedTimeMillis = established, endedAtMillis = end)
+            } else {
+                restoredTalkDuration()
+            }
+            // Ohne Verbindungszeit nicht auf null einfrieren: das Endereignis kann die Dauer noch liefern.
+            val settled = (end != null && established != null) || detail != null
+            if (settled) {
+                endedTalkCaptured = true
+                endedTalkDetail = detail
+            }
         }
-        endedTalkCaptured = true
-        endedTalkDetail = novaHaloEndedTalkDuration(
-            establishedTimeMillis = callState.establishedTime?.toEpochMilliseconds(),
-            endedAtMillis = nowMillis,
-        )
         return endedTalkDetail
     }
 
-    suspend fun awaitEndedTalkDetail(nowMillis: Long = System.currentTimeMillis()): String? = captureEndedTalk(nowMillis)
+    private fun restoredTalkDuration(): String? {
+        val ended = lastEndedCall.value?.second
+        val seconds = ended?.callDetails?.callDurationInSeconds ?: 0L
+        // Ein noch laufender Anruf darf nicht die Dauer eines früheren Endereignisses zeigen.
+        val matches = ended != null &&
+            ended.conversationId == conversationId &&
+            seconds > 0L &&
+            !(sawLiveCall && endedAtMillis == null)
+        return if (matches) {
+            novaHaloEndedTalkDuration(establishedTimeMillis = null, endedAtMillis = 0L, restoredDurationSeconds = seconds)
+        } else {
+            null
+        }
+    }
+
+    suspend fun awaitEndedTalkDetail(): String? = captureEndedTalk()
 
     fun hangUpCall() {
         if (callTermination != CallTermination.Live) return
-        captureEndedTalk()
         callTermination = CallTermination.Ending
         val done = hangUpCall.beginHangUp(conversationId)
         viewModelScope.launch {
@@ -261,12 +298,12 @@ class SharedCallingViewModel @AssistedInject constructor(
             }
             if (callTermination != CallTermination.Ending) return@launch
             if (ended) {
+                // Nach dem bestätigten Ende, nicht beim Tippen.
+                recordCallEnded()
+                captureEndedTalk()
                 callTermination = CallTermination.Ended
                 sendAction(SharedCallingViewActions.HungUpCall(conversationId))
             } else {
-                // Das Gespräch besteht noch. Die vorgezogene Dauer gilt nicht, Auflegen kann erneut.
-                endedTalkCaptured = false
-                endedTalkDetail = null
                 callTermination = CallTermination.Live
             }
         }
@@ -275,6 +312,7 @@ class SharedCallingViewModel @AssistedInject constructor(
     /** Die Gegenseite hat aufgelegt. Der Anruf ist schon zu; Rückruf braucht kein lokales endCall mehr. */
     fun markRemoteEnded() {
         if (callTermination == CallTermination.Live) {
+            recordCallEnded()
             captureEndedTalk()
             callTermination = CallTermination.Ended
         }
