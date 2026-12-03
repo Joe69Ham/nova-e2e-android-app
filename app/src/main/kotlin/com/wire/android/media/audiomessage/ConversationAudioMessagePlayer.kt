@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -104,6 +105,11 @@ class ConversationAudioMessagePlayer
     private var audioMessageStateHistory: Map<MessageIdWrapper, AudioState> = emptyMap()
     private var currentAudioMessageId: MessageIdWrapper? = null
     private var deletionObserverJob: Job? = null
+
+    // The shared playback flow replays the last paused message after its collector is gone.
+    // Leaving that conversation raises this flag so the list and the media notification drop the
+    // "playing/paused" state even when the replay is stale. The next play clears it.
+    private val suppressPlaybackIndicator = MutableStateFlow(false)
 
     private val audioMessageStateUpdate = MutableSharedFlow<AudioMediaPlayerStateUpdate>(
         onBufferOverflow = BufferOverflow.SUSPEND
@@ -202,9 +208,9 @@ class ConversationAudioMessagePlayer
         }.shareIn(scope, SharingStarted.WhileSubscribed(), 1)
             .onStart { emit(audioMessageStateHistory) }
 
-    // Flow contains currently playing or last paused Audio message date.
-    // If there is such a message state is PlayingAudioMessageState.Some,
-    // PlayingAudioMessageState.None otherwise
+    // Flow contains the currently playing or paused voice message, or [PlayingAudioMessage.None]
+    // when nothing is active. [suppressPlaybackIndicator] hides a stale paused replay after the
+    // user leaves the conversation that owns it.
     val playingAudioMessageFlow: Flow<PlayingAudioMessage> = observableAudioMessagesState
         .scan(PlayingAudioMessage.None as PlayingAudioMessage) { prevState, statesHistory ->
             val currentMessageId = currentAudioMessageId
@@ -237,11 +243,16 @@ class ConversationAudioMessagePlayer
             }
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(), 1)
+        .combine(suppressPlaybackIndicator) { playing, suppress ->
+            if (suppress) PlayingAudioMessage.None else playing
+        }
 
     suspend fun playAudio(
         conversationId: ConversationId,
         messageId: String
     ) {
+        // A new play is explicit user intent, including after the previous chat was left.
+        suppressPlaybackIndicator.value = false
         val isRequestedAudioMessageCurrentlyPlaying = currentAudioMessageId == MessageIdWrapper(conversationId, messageId)
         if (isRequestedAudioMessageCurrentlyPlaying) {
             resumeOrPause(conversationId, messageId)
@@ -265,6 +276,36 @@ class ConversationAudioMessagePlayer
         stopCurrentAudioMessage()
         servicesManager.value.stopPlayingAudioMessageService()
         audioFocusHelper.abandon()
+    }
+
+    /**
+     * Stops the voice message of [conversationId], playing or paused, and drops the media
+     * indicator. Playback that belongs to another conversation is left running.
+     * Nothing happens when this conversation has no current voice message.
+     */
+    fun stopPlaybackForConversation(conversationId: ConversationId) {
+        val current = currentAudioMessageId ?: return
+        if (current.conversationId != conversationId) return
+        // Hide the list/notification state before the async stop, including a stale replay
+        // published after this screen's collector has already gone away.
+        suppressPlaybackIndicator.value = true
+        scope.launch {
+            if (currentAudioMessageId != current) return@launch
+            forceToStopCurrentAudioMessage()
+            // stop() is skipped while the asset is still fetching, which would let that
+            // fetch start playback after the user has left. Drop the queued message.
+            if (currentAudioMessageId == current) {
+                currentAudioMessageId = null
+                markMessageStopped(current.conversationId, current.messageId)
+                audioMessageStateUpdate.emit(
+                    AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(
+                        current.conversationId,
+                        current.messageId,
+                        AudioMediaPlayingState.Stopped,
+                    )
+                )
+            }
+        }
     }
 
     suspend fun resumeOrPauseCurrentAudioMessage() {
@@ -494,6 +535,9 @@ class ConversationAudioMessagePlayer
 
     private suspend fun stop(conversationId: ConversationId, messageId: String) {
         audioMediaPlayer.reset()
+        // Write the stopped state even when nobody is collecting yet, so a later open
+        // does not resume a paused message or keep its media-session position.
+        markMessageStopped(conversationId, messageId)
 
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Stopped)
@@ -505,6 +549,17 @@ class ConversationAudioMessagePlayer
 
         seekToAudioPosition.emit(MessageIdWrapper(conversationId, messageId) to 0)
         currentAudioMessageId = null
+    }
+
+    private fun markMessageStopped(conversationId: ConversationId, messageId: String) {
+        val key = MessageIdWrapper(conversationId, messageId)
+        val current = audioMessageStateHistory.getOrDefault(key, AudioState.DEFAULT)
+        audioMessageStateHistory = audioMessageStateHistory + (
+            key to current.copy(
+                audioMediaPlayingState = AudioMediaPlayingState.Completed,
+                currentPositionInMs = 0,
+            )
+        )
     }
 
     private suspend fun updateSpeedFlow() {
@@ -557,6 +612,7 @@ class ConversationAudioMessagePlayer
         audioMediaPlayer.reset()
         currentAudioMessageId = null
         audioMessageStateHistory = emptyMap()
+        suppressPlaybackIndicator.value = true
         servicesManager.value.stopPlayingAudioMessageService()
     }
 

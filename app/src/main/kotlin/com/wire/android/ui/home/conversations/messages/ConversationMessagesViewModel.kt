@@ -212,6 +212,17 @@ class ConversationMessagesViewModel @AssistedInject constructor(
         }
     }
 
+    /**
+     * Called when [com.wire.android.ui.home.conversations.ConversationScreen] leaves composition.
+     * Back, switching chats and other navigation pass `isChangingConfigurations = false` and stop
+     * the voice message. Rotation and other configuration changes pass true and keep playback.
+     * Screen lock and a brief background do not dispose the screen, so they do not call this.
+     */
+    fun onConversationScreenDisposed(isChangingConfigurations: Boolean) {
+        if (isChangingConfigurations) return
+        audioMessagePlayer.stopPlaybackForConversation(conversationId)
+    }
+
     private fun getOriginalMessageId(message: UIMessage) =
         when (val content = message.messageContent) {
             is UIMessageContent.TextMessage ->
