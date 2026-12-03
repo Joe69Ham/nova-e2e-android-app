@@ -134,7 +134,7 @@ class ConversationMessagesViewModelArrangement {
     private var navArgs = ConversationNavArgs(conversationId = conversationId)
     private var stopsAudioOnLeave: Boolean = true
     private var openConversationRoutes: OpenConversationRoutes = OpenConversationRoutes()
-    private val applicationScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+    private var applicationScope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
 
     private val viewModel: ConversationMessagesViewModel by lazy {
         ConversationMessagesViewModel(
@@ -181,8 +181,8 @@ class ConversationMessagesViewModelArrangement {
 
         coEvery { conversationAudioMessagePlayer.audioSpeed } returns flowOf(AudioSpeed.NORMAL)
         coEvery { conversationAudioMessagePlayer.playingAudioMessageFlow } returns flowOf(PlayingAudioMessage.None)
-        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns null
-        coEvery { conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() } returns Unit
+        every { conversationAudioMessagePlayer.leavePlayback(any()) } returns null
+        coEvery { conversationAudioMessagePlayer.stopIfStill(any()) } returns Unit
         coEvery { isWireCellFeatureEnabled() } returns false
     }
 
@@ -264,14 +264,21 @@ class ConversationMessagesViewModelArrangement {
         openConversationRoutes = routes
     }
 
+    fun withApplicationScope(scope: CoroutineScope) = apply {
+        applicationScope = scope
+    }
+
+    fun withLeavePlayback(playback: ConversationAudioMessagePlayer.LeavePlayback?) = apply {
+        every { conversationAudioMessagePlayer.leavePlayback(any()) } returns playback
+    }
+
     fun withPlayingOrPausedMessage(messageId: String = "audio-message") = apply {
-        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns
-            MessageIdWrapper(conversationId, messageId)
+        withLeavePlayback(ConversationAudioMessagePlayer.LeavePlayback(conversationId, messageId, generation = 1))
     }
 
     fun withPlayingOrPausedMessageIn(otherConversationId: ConversationId, messageId: String = "audio-message") = apply {
-        every { conversationAudioMessagePlayer.currentPlayingOrPausedMessage() } returns
-            MessageIdWrapper(otherConversationId, messageId)
+        every { conversationAudioMessagePlayer.leavePlayback(otherConversationId) } returns
+            ConversationAudioMessagePlayer.LeavePlayback(otherConversationId, messageId, generation = 1)
     }
 
     suspend fun withPaginatedMessagesReturning(pagingDataFlow: PagingData<UIMessage>) = apply {

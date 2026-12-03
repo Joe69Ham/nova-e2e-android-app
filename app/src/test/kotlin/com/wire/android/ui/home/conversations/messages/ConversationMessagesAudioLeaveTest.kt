@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation3.runtime.NavKey
 import com.wire.android.config.CoroutineTestExtension
+import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer.LeavePlayback
 import com.wire.android.navigation.OpenConversationRoutes
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.ImagesPreviewRoute
@@ -40,8 +41,13 @@ import com.wire.navigation.WireNavigationController
 import com.wire.navigation.WireRoute
 import com.wire.navigation.WireSessionId
 import io.mockk.coVerify
+import io.mockk.every
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -56,6 +62,7 @@ class ConversationMessagesAudioLeaveTest {
     fun givenPlayingOrPausedMessage_whenBackLeavesTheChat_thenStopUsesTheNotificationStopPath() = runTest {
         val openChat = openChat()
         assertTrue(openChat.controller.goBack())
+        openChat.publish()
         assertFalse(openChat.routes.contains(chatConversationId))
 
         val (arrangement, viewModel) = chatViewModel(openChat.routes)
@@ -63,7 +70,7 @@ class ConversationMessagesAudioLeaveTest {
             .arrange()
         viewModel.onNavigationEntryCleared()
 
-        coVerify(exactly = 1) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
+        coVerify(exactly = 1) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
     }
 
     @Test
@@ -77,6 +84,7 @@ class ConversationMessagesAudioLeaveTest {
                     WireBackStackMode.UPDATE_EXISTING,
                 )
             )
+            openChat.publish()
             assertFalse(openChat.routes.contains(chatConversationId))
 
             val (arrangement, viewModel) = chatViewModel(openChat.routes)
@@ -84,13 +92,14 @@ class ConversationMessagesAudioLeaveTest {
                 .arrange()
             viewModel.onNavigationEntryCleared()
 
-            coVerify(exactly = 1) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
+            coVerify(exactly = 1) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
         }
 
     @Test
     fun givenAudioOfAnotherConversation_whenThisChatIsLeft_thenPlaybackIsNotStopped() = runTest {
         val openChat = openChat()
         assertTrue(openChat.controller.goBack())
+        openChat.publish()
         assertFalse(openChat.routes.contains(chatConversationId))
 
         val (arrangement, viewModel) = chatViewModel(openChat.routes)
@@ -98,7 +107,7 @@ class ConversationMessagesAudioLeaveTest {
             .arrange()
         viewModel.onNavigationEntryCleared()
 
-        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
+        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
     }
 
     @Test
@@ -125,6 +134,7 @@ class ConversationMessagesAudioLeaveTest {
             )
         )
 
+        openChat.publish()
         assertFalse(openChat.controller.routes.any { it.entryId == openChat.conversation.entryId })
         assertTrue(openChat.routes.contains(chatConversationId))
         val (arrangement, viewModel) = chatViewModel(openChat.routes)
@@ -132,7 +142,7 @@ class ConversationMessagesAudioLeaveTest {
             .arrange()
         viewModel.onNavigationEntryCleared()
 
-        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
+        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
     }
 
     @Test
@@ -158,24 +168,25 @@ class ConversationMessagesAudioLeaveTest {
 
         subpages.forEach { subpage ->
             openChat.controller.navigate(WireNavigationCommand(subpage))
+            openChat.publish()
             assertTrue(openChat.controller.routes.any { it.entryId == openChat.conversation.entryId })
+            assertTrue(openChat.routes.contains(chatConversationId))
+            val (arrangement, viewModel) = chatViewModel(openChat.routes)
+                .withPlayingOrPausedMessage()
+                .arrange()
+            viewModel.onNavigationEntryCleared()
+            coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
             assertTrue(openChat.controller.goBack())
+            openChat.publish()
             assertTrue(openChat.controller.routes.any { it.entryId == openChat.conversation.entryId })
         }
-
-        assertTrue(openChat.routes.contains(chatConversationId))
-        val (arrangement, viewModel) = chatViewModel(openChat.routes)
-            .withPlayingOrPausedMessage()
-            .arrange()
-        viewModel.onNavigationEntryCleared()
-
-        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
     }
 
     @Test
     fun givenMediaRouteViewModel_whenItsEntryIsCleared_thenItDoesNotStopPlayback() = runTest {
         val openChat = openChat()
         assertTrue(openChat.controller.goBack())
+        openChat.publish()
         assertFalse(openChat.routes.contains(chatConversationId))
 
         val (arrangement, viewModel) = chatViewModel(openChat.routes)
@@ -184,7 +195,52 @@ class ConversationMessagesAudioLeaveTest {
             .arrange()
         viewModel.onNavigationEntryCleared()
 
-        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.forceToStopCurrentAudioMessage() }
+        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
+    }
+
+    @Test
+    fun givenStopStillQueued_whenLeavePlaybackChanges_thenTheCoroutineKeepsTheCapturedToken() = runTest {
+        val openChat = openChat()
+        assertTrue(openChat.controller.goBack())
+        openChat.publish()
+        val captured = LeavePlayback(chatConversationId, "audio-message", generation = 1)
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val (arrangement, viewModel) = chatViewModel(openChat.routes)
+            .withApplicationScope(scope)
+            .withLeavePlayback(captured)
+            .arrange()
+
+        viewModel.onNavigationEntryCleared()
+        coVerify(exactly = 0) { arrangement.conversationAudioMessagePlayer.stopIfStill(any()) }
+
+        every { arrangement.conversationAudioMessagePlayer.leavePlayback(any()) } returns
+            LeavePlayback(chatConversationId, "audio-message", generation = 2)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.conversationAudioMessagePlayer.stopIfStill(captured) }
+    }
+
+    @Test
+    fun givenTwoHosts_whenTheSecondAttaches_thenItDoesNotReplaceOrClearTheOwner() {
+        val routes = OpenConversationRoutes()
+        val first = Any()
+        val second = Any()
+        val session = WireSessionId("user", "wire.test")
+        val conversation = ConversationRoute(
+            session,
+            ConversationRouteId("chat", "wire.test"),
+            pendingText = "draft",
+        )
+        val stack = mutableListOf<NavKey>(conversation)
+        routes.attach(first, stack)
+        stack.clear()
+
+        assertTrue(routes.contains(ConversationId("chat", "wire.test")))
+        routes.attach(second, emptyList())
+        routes.detach(second)
+        assertTrue(routes.contains(ConversationId("chat", "wire.test")))
+        routes.detach(first)
+        assertFalse(routes.contains(ConversationId("chat", "wire.test")))
     }
 
     private fun chatViewModel(routes: OpenConversationRoutes) =
@@ -199,8 +255,15 @@ class ConversationMessagesAudioLeaveTest {
             ConversationRouteId(chatConversationId.value, chatConversationId.domain),
         )
         val backStack = mutableListOf<NavKey>(HomeRoute(session), conversation)
-        val routes = OpenConversationRoutes().also { it.attach(backStack) }
-        return OpenChat(routes, WireNavigationController(backStack), conversation, session)
+        val chat = OpenChat(
+            OpenConversationRoutes(),
+            WireNavigationController(backStack),
+            conversation,
+            session,
+            host = Any(),
+        )
+        chat.publish()
+        return chat
     }
 
     private data class OpenChat(
@@ -208,7 +271,10 @@ class ConversationMessagesAudioLeaveTest {
         val controller: WireNavigationController,
         val conversation: ConversationRoute,
         val session: WireSessionId,
-    )
+        val host: Any,
+    ) {
+        fun publish() = routes.attach(host, controller.routes)
+    }
 }
 
 private val chatConversationId = ConversationId("some-dummy-value", "some.dummy.domain")

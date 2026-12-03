@@ -184,8 +184,12 @@ private fun WireActivityNavigation3ThemedHost(
         },
         onNavigationChanged = WireNavigationDiagnostics::navigation,
     )
-    // Before entries compose, so a chat ViewModel cleared later still sees this live stack.
-    dependencies.appGraph.openConversationRoutes.attach(runtime.backStack)
+    // During composition, before entry disposal, so onCleared sees this navigation's chat ids.
+    val conversationHost = remember { Any() }
+    dependencies.appGraph.openConversationRoutes.attach(conversationHost, runtime.backStack)
+    DisposableEffect(conversationHost) {
+        onDispose { dependencies.appGraph.openConversationRoutes.detach(conversationHost) }
+    }
     val authenticationRouter = remember(runtime) {
         AuthenticationNavigation3Router(runtime)
     }

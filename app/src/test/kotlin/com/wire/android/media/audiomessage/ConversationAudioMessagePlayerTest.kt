@@ -51,10 +51,13 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toOkioPath
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -785,6 +788,103 @@ class ConversationAudioMessagePlayerTest {
         verify(exactly = if (pauseBeforeStop) 1 else 0) { arrangement.mediaPlayer.pause() }
         verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
     }
+
+    @Test
+    fun givenLeaveCaptured_whenTheSameMessageStartsAgainBeforeStop_thenTheStaleStopDoesNothing() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val messageId = "same-message"
+        val (arrangement, player) = playingArrangement()
+        val stopGate = CompletableDeferred<Unit>()
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            player.playAudio(conversationId, messageId)
+            val captured = player.leavePlayback(conversationId)
+            assertNotNull(captured)
+            val stop = launch {
+                stopGate.await()
+                player.stopIfStill(captured!!)
+            }
+            // Same message, new playAudio: generation moves, so the captured stop must not apply.
+            player.playAudio(conversationId, messageId)
+            stopGate.complete(Unit)
+            stop.join()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        assertEquals(MessageIdWrapper(conversationId, messageId), player.currentPlayingOrPausedMessage())
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+        verify(exactly = 1) { arrangement.mediaPlayer.reset() }
+        verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 0) { arrangement.audioFocusHelper.abandon() }
+    }
+
+    @Test
+    fun givenLeaveCaptured_whenAnotherChatStartsBeforeStop_thenThatChatKeepsPlaying() = runTest(dispatcher) {
+        val chatA = ConversationId("chat-a", "wire.test")
+        val chatB = ConversationId("chat-b", "wire.test")
+        val (arrangement, player) = playingArrangement()
+        val stopGate = CompletableDeferred<Unit>()
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            player.playAudio(chatA, "message-a")
+            val captured = player.leavePlayback(chatA)
+            assertNotNull(captured)
+            val stop = launch {
+                stopGate.await()
+                player.stopIfStill(captured!!)
+            }
+            player.playAudio(chatB, "message-b")
+            stopGate.complete(Unit)
+            stop.join()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+        verify(exactly = 3) { arrangement.mediaPlayer.reset() }
+        verify(exactly = 0) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenFetchInProgress_whenLeaveStopsBeforeTheAssetReturns_thenPlaybackDoesNotStart() = runTest(dispatcher) {
+        val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        val assetFile = File(tempDir, "leave-fetch").apply { createNewFile() }
+        val gate = CompletableDeferred<MessageAssetResult>()
+        val (arrangement, player) = Arrangement(tempDir)
+            .withCurrentSession()
+            .withAudioMediaPlayerReturningTotalTime(1000)
+            .withAudioMediaPlayerReturningParams()
+            .arrange()
+        coEvery {
+            arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>())
+        } returns gate
+
+        player.observableAudioMessagesState.test {
+            awaitItem()
+            val playing = launch { player.playAudio(conversationId, "fetching-message") }
+            awaitItem()
+            val captured = player.leavePlayback(conversationId)
+            assertNotNull(captured)
+            player.stopIfStill(captured!!)
+            assertNull(player.leavePlayback(conversationId))
+            gate.complete(MessageAssetResult.Success(assetFile.toOkioPath(), 1, "leave-fetch"))
+            playing.join()
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        verify(exactly = 0) { arrangement.mediaPlayer.start() }
+        verify(exactly = 0) { arrangement.servicesManager.startPlayingAudioMessageService() }
+    }
+
+    private fun playingArrangement(): Pair<Arrangement, ConversationAudioMessagePlayer> =
+        Arrangement(tempDir)
+            .withSuccessfulAssetFetch()
+            .withCurrentSession()
+            .withAudioMediaPlayerReturningTotalTime(1000)
+            .withAudioMediaPlayerReturningParams()
+            .arrange()
 
     private suspend fun <T> TurbineTestContext<T>.awaitAndAssertStateUpdate(assertion: (T) -> Unit) {
         val state = awaitItem()

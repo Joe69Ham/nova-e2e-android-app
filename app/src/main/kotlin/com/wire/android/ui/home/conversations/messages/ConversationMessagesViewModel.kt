@@ -520,19 +520,14 @@ class ConversationMessagesViewModel @AssistedInject constructor(
     }
 
     /**
-     * Stops playback when this chat entry is really gone.
-     *
-     * viewModelScope is cancelled before this runs, so the stop uses the application scope, the
-     * same one as the notification stop button. A search hit replaces this entry with the same
-     * conversation and must not stop. The media screen has its own instance and opts out.
+     * Reads the playback on the main thread before scheduling [ConversationAudioMessagePlayer.stopIfStill].
+     * A search hit keeps this conversation. The media screen opts out.
      */
     override fun onCleared() {
         if (stopsAudioOnLeave && !openConversationRoutes.contains(conversationId)) {
-            applicationScope.launch {
-                val current = audioMessagePlayer.currentPlayingOrPausedMessage()
-                if (current?.conversationId == conversationId) {
-                    audioMessagePlayer.forceToStopCurrentAudioMessage()
-                }
+            val playback = audioMessagePlayer.leavePlayback(conversationId)
+            if (playback != null) {
+                applicationScope.launch { audioMessagePlayer.stopIfStill(playback) }
             }
         }
         super.onCleared()

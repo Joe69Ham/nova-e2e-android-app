@@ -25,24 +25,31 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 
 /**
- * The activity's live Navigation 3 back stack.
+ * Open conversation ids of the activity host that currently owns this register.
  *
- * [attach] stores the list the navigator mutates. [contains] therefore sees a conversation that
- * was just pushed back, including when a search hit replaces the chat entry in the same update.
+ * Only ids are kept, not routes or their arguments. A second host cannot replace the owner's
+ * ids; [detach] clears them only for the owner. Updated on the main thread during composition.
  */
 @SingleIn(AppScope::class)
 class OpenConversationRoutes @Inject constructor() {
-    @Volatile
-    private var backStack: List<NavKey> = emptyList()
+    private var owner: Any? = null
+    private var openIds: Set<Pair<String, String>> = emptySet()
 
-    fun attach(backStack: List<NavKey>) {
-        this.backStack = backStack
+    fun attach(host: Any, keys: Iterable<NavKey>) {
+        if (owner != null && owner !== host) return
+        owner = host
+        openIds = keys.mapNotNull { key ->
+            val route = key as? ConversationRoute ?: return@mapNotNull null
+            route.conversationId.value to route.conversationId.domain
+        }.toSet()
+    }
+
+    fun detach(host: Any) {
+        if (owner !== host) return
+        owner = null
+        openIds = emptySet()
     }
 
     fun contains(conversationId: ConversationId): Boolean =
-        backStack.toList().any { key ->
-            val route = key as? ConversationRoute ?: return@any false
-            route.conversationId.value == conversationId.value &&
-                route.conversationId.domain == conversationId.domain
-        }
+        (conversationId.value to conversationId.domain) in openIds
 }
