@@ -65,12 +65,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 
@@ -214,22 +212,18 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     /**
-     * Gesprächsdauer zum Zeitpunkt des Auflegens. Liegt [CallState.establishedTime] vor, sofort.
-     * Sonst kurz auf Kaliums gespeicherte Dauer warten (Anruf endet während der Wiederherstellung).
-     * Null heißt: nie verbunden — nicht als 00:00 anzeigen.
+     * Gesprächsdauer nur aus der Verbindungszeit dieses Anrufs.
+     * Das konto-weite Abschlussereignis hat keine Anruf-ID; seine Dauer kann einem anderen Gespräch gehören.
+     * Null heißt: für diesen Anruf keine belastbare Dauer — nicht eine fremde Zahl anzeigen.
      */
     suspend fun awaitEndedTalkDetail(nowMillis: Long = System.currentTimeMillis()): String? {
-        novaHaloEndedTalkDuration(
+        val unscoped = lastEndedCall.value
+        if (unscoped != null) {
+            appLogger.i("SharedCallingViewModel: ignoring ended-call metadata without a call id")
+        }
+        return novaHaloEndedTalkDuration(
             establishedTimeMillis = callState.establishedTime?.toEpochMilliseconds(),
             endedAtMillis = nowMillis,
-        )?.let { return it }
-        val ended = withTimeoutOrNull(RESTORED_DURATION_TIMEOUT_MS) {
-            lastEndedCall.first { it != null && it.first >= nowMillis - RESTORED_DURATION_WINDOW_MS }
-        }?.second
-        return novaHaloEndedTalkDuration(
-            establishedTimeMillis = null,
-            endedAtMillis = nowMillis,
-            restoredDurationSeconds = ended?.callDetails?.callDurationInSeconds,
         )
     }
 
@@ -371,8 +365,5 @@ class SharedCallingViewModel @AssistedInject constructor(
 sealed interface SharedCallingViewActions {
     data class HungUpCall(val conversationId: ConversationId) : SharedCallingViewActions
 }
-
-private const val RESTORED_DURATION_TIMEOUT_MS = 1_500L
-private const val RESTORED_DURATION_WINDOW_MS = 3_000L
 
 enum class CallTermination { Live, Ending, Ended }

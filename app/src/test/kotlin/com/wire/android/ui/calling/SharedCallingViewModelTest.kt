@@ -438,11 +438,11 @@ class SharedCallingViewModelTest {
         }
 
     @Test
-    fun `given the screen is restoring, when the call ends with a stored duration, then that duration is shown`() =
+    fun `given the screen is restoring, when only an unscoped end event has a duration, then no duration is shown`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
             advanceUntilIdle()
-            var detail: String? = null
+            var detail: String? = "pending"
             val waiting = launch {
                 detail = sharedCallingViewModel.awaitEndedTalkDetail()
             }
@@ -450,7 +450,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
             waiting.join()
 
-            assertEquals("1:02:03", detail)
+            assertEquals(null, detail)
         }
 
     @Test

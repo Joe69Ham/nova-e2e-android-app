@@ -43,7 +43,6 @@ import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import com.wire.android.appLogger
 import com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata
-import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.feature.call.usecase.ObserveRecentlyEndedCallMetadataUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Job
@@ -130,18 +129,19 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     /**
-     * Nova E2E Variante D: „Verpasster Anruf“ nur, wenn Kalium den Anruf als eingehend, 1:1, nie verbunden und vom
-     * Anrufer abgebrochen bzw. abgelaufen meldet – nicht bei „auf anderem Gerät angenommen“ (AVS 5) oder abgelehnt (10).
-     * Der beendete Anruf aus observeLastActiveCall… ist dafür ungeeignet: Kalium filtert geschlossene Anrufe dort heraus.
+     * „Verpasster Anruf“ braucht den Abschluss dieses Anrufs. Kaliums Ereignis gilt fürs ganze Konto und trägt
+     * weder Konversations- noch Anruf-ID. Ein anderes Gespräch im Zeitfenster würde diese Ansicht falsch beschriften,
+     * Gruppenanrufe würde der alte Filter still verschlucken. Bis die ID im Ereignis steht: nicht als verpasst zeigen.
+     * Nächste Runde: Gründe 0, 2, 4 und 8, nur 1:1, Dauer 0, nicht ausgehend, und nur bei gleicher Anruf-ID.
      */
-    private suspend fun wasMissed(goneAt: Long): Boolean {
-        val ended = withTimeoutOrNull(MISSED_DECISION_TIMEOUT_MS) {
-            lastEndedCall.first { it != null && it.first >= goneAt - MISSED_MATCH_WINDOW_MS }
-        }?.second ?: return false
-        return !ended.callDetails.isOutgoingCall &&
-            ended.callDetails.callDurationInSeconds == 0L &&
-            ended.conversationDetails.conversationType == Conversation.Type.OneOnOne &&
-            ended.callEndReason in MISSED_AVS_REASONS
+    private fun wasMissed(goneAt: Long): Boolean {
+        val unscoped = lastEndedCall.value
+        if (unscoped != null) {
+            appLogger.i(
+                "IncomingCallViewModel: ignoring end event without a call id at $goneAt reason=${unscoped.second.callEndReason}"
+            )
+        }
+        return false
     }
 
     fun declineCall() {
@@ -287,10 +287,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     companion object {
         const val DELAY_END_CALL = 200L
         const val QUICK_REPLY_TIMEOUT_MS = 3_000L
-        const val MISSED_DECISION_TIMEOUT_MS = 1_500L
-        const val MISSED_MATCH_WINDOW_MS = 3_000L
-        // AVS CallClosedReason: NORMAL 0, TIMEOUT 2, CANCELLED 4, TIMEOUT_ECONN 8
-        val MISSED_AVS_REASONS = setOf(0, 2, 4, 8)
     }
 }
 

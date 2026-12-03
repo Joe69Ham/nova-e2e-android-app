@@ -354,22 +354,25 @@ class IncomingCallViewModelTest {
     }
 
     @Test
-    fun `given the caller cancels before answering, when the call disappears, then it is shown as missed`() = runTest {
-        val calls = MutableStateFlow(listOf(provideCall()))
-        val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
-        val arrangement = Arrangement().withRecentlyEnded(ended)
-        coEvery { arrangement.incomingCalls() } returns calls
-        val (_, viewModel) = arrangement.arrange()
-        advanceUntilIdle()
+    fun `given an end event that looks missed, when the call disappears, then it is not labeled missed without a call id`() =
+        runTest {
+            val calls = MutableStateFlow(listOf(provideCall()))
+            val ended = MutableSharedFlow<com.wire.kalium.logic.data.call.RecentlyEndedCallMetadata>(extraBufferCapacity = 1)
+            val arrangement = Arrangement().withRecentlyEnded(ended)
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            advanceUntilIdle()
 
-        calls.value = emptyList()
-        ended.emit(provideEndedMetadata(reason = 4))
-        advanceUntilIdle()
+            // Ein anderes Gespräch endet zuerst, danach dieses. Das Ereignis lässt sich nicht zuordnen.
+            ended.emit(provideEndedMetadata(reason = 0))
+            calls.value = emptyList()
+            ended.emit(provideEndedMetadata(reason = 4))
+            advanceUntilIdle()
 
-        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
-        assertTrue { viewModel.incomingCallState.missedCheckDone }
-        assertTrue { viewModel.incomingCallState.missedCall }
-    }
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertTrue { viewModel.incomingCallState.missedCheckDone }
+            assertTrue { !viewModel.incomingCallState.missedCall }
+        }
 
     @Test
     fun `given the call was answered on another device, when it disappears, then it is not shown as missed`() = runTest {
