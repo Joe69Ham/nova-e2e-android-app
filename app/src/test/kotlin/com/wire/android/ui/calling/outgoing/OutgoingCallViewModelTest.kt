@@ -76,6 +76,22 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
+    fun `given the camera was turned on while ringing, when the screen is created again, then the same choice is handed off once`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(emptyList())
+                .arrange()
+
+            viewModel.onCameraRequested(true)
+            assertEquals(true, viewModel.state.cameraRequested)
+
+            assertEquals(true, viewModel.handOffCameraChoice())
+            viewModel.onCameraRequested(false)
+            assertEquals(true, viewModel.state.cameraRequested)
+            assertEquals(null, viewModel.handOffCameraChoice())
+        }
+
+    @Test
     fun `given end call has not returned, when the user hangs up, then the outgoing screen stays until the call is over`() =
         runTest {
             val gate = CompletableDeferred<Unit>()

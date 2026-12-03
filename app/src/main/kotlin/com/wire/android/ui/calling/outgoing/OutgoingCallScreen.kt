@@ -31,10 +31,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.wire.android.R
@@ -71,8 +67,8 @@ fun OutgoingCallScreen(
 
     val activity = LocalActivity.current
     // Vorlage D-*-out: Halo bleibt, die Kamera ist nur ein Wunsch. Vollbild und STARTED erst nach dem Verbinden.
-    var cameraRequested by remember { mutableStateOf(false) }
-    var handedOff by remember { mutableStateOf(false) }
+    // Die Wahl liegt im ViewModel, damit eine neue Activity nicht wieder mit „aus“ startet.
+    val cameraRequested = outgoingCallViewModel.state.cameraRequested
 
     LaunchedEffect(outgoingCallViewModel.state.flowState) {
         when (outgoingCallViewModel.state.flowState) {
@@ -81,9 +77,9 @@ fun OutgoingCallScreen(
             }
 
             OutgoingCallState.FlowState.CallEstablished -> {
-                if (!handedOff) {
-                    handedOff = true
-                    sharedCallingViewModel.setCameraThen(cameraRequested) { onCallAccepted() }
+                val choice = outgoingCallViewModel.handOffCameraChoice()
+                if (choice != null) {
+                    sharedCallingViewModel.setCameraThen(choice) { onCallAccepted() }
                 }
             }
 
@@ -96,7 +92,7 @@ fun OutgoingCallScreen(
         OutgoingCallContent(
             callState = callState,
             cameraRequested = cameraRequested,
-            onCameraRequested = { cameraRequested = it },
+            onCameraRequested = outgoingCallViewModel::onCameraRequested,
             toggleMute = ::toggleMute,
             toggleSpeaker = ::toggleSpeaker,
             onHangUpCall = outgoingCallViewModel::hangUpCall,

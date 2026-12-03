@@ -61,6 +61,7 @@ class OutgoingCallViewModel @AssistedInject constructor(
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
     private var wasCallHangUp: Boolean = false
     private var handedToEstablished = false
+    private var cameraHandedOff = false
 
     var state by mutableStateOf(OutgoingCallState())
         private set
@@ -128,6 +129,21 @@ class OutgoingCallViewModel @AssistedInject constructor(
                 }
             }
         }
+    }
+
+    fun onCameraRequested(on: Boolean) {
+        if (cameraHandedOff) return
+        state = state.copy(cameraRequested = on)
+    }
+
+    /**
+     * Einmal pro Anrufinstanz. Eine neu erstellte Activity liest dieselbe Wahl und übergibt sie nicht noch einmal.
+     * Null heißt: dieser Übergang ist schon gelaufen.
+     */
+    fun handOffCameraChoice(): Boolean? {
+        if (cameraHandedOff) return null
+        cameraHandedOff = true
+        return state.cameraRequested
     }
 
     fun hangUpCall() = viewModelScope.launch {

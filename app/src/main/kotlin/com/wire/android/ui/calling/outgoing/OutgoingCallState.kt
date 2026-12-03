@@ -18,7 +18,9 @@
 package com.wire.android.ui.calling.outgoing
 
 data class OutgoingCallState(
-    val flowState: FlowState = FlowState.Default
+    val flowState: FlowState = FlowState.Default,
+    /** Kamera-Wunsch während des Klingelns. Überlebt eine neue Activity derselben ViewModel-Instanz. */
+    val cameraRequested: Boolean = false,
 ) {
     sealed interface FlowState {
         data object Default : FlowState
