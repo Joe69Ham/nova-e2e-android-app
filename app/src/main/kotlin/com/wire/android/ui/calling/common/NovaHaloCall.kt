@@ -1012,6 +1012,16 @@ fun novaHaloStageScrolls(
  */
 fun novaHaloShowEndedOverKeyguard(keyguardLocked: Boolean): Boolean = !keyguardLocked
 
+/** Über der Sperre nur, solange der Anruf noch klingelt. */
+fun novaHaloShowIncomingOverLock(stillRinging: Boolean): Boolean = stillRinging
+
+/**
+ * Name, Bild und Fehler der Schnellantwort nur nach dem Klingeln und nur bei offener Sperre.
+ * Dieselbe Prüfung gilt beim Wechsel und erneut bei Wiederaufnahme.
+ */
+fun novaHaloIncomingEndedOnScreen(leftRinging: Boolean, keyguardLocked: Boolean): Boolean =
+    leftRinging && novaHaloShowEndedOverKeyguard(keyguardLocked)
+
 internal fun novaHaloKeyguardLocked(activity: android.app.Activity): Boolean =
     activity.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true
 
@@ -1036,13 +1046,18 @@ internal fun novaHaloDismissKeyguardThen(activity: android.app.Activity, block: 
             activity,
             object : android.app.KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
-                    activity.runOnUiThread { block() }
+                    // Zwischen Entsperren und diesem Callback kann die Sperre wieder zu sein.
+                    activity.runOnUiThread { runIfKeyguardOpen(activity, block) }
                 }
             }
         )
     } else {
-        block()
+        runIfKeyguardOpen(activity, block)
     }
+}
+
+private fun runIfKeyguardOpen(activity: android.app.Activity, block: () -> Unit) {
+    if (novaHaloShowEndedOverKeyguard(novaHaloKeyguardLocked(activity))) block()
 }
 
 /**

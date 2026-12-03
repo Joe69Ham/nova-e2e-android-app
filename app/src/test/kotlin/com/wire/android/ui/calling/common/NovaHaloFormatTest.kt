@@ -113,6 +113,15 @@ class NovaHaloFormatTest {
     }
 
     @Test
+    fun givenRingingEnded_whenTheKeyguardIsLockedAgain_thenTheEndedUiStaysOffTheLockScreen() {
+        assertTrue(novaHaloShowIncomingOverLock(stillRinging = true))
+        assertFalse(novaHaloShowIncomingOverLock(stillRinging = false))
+        assertFalse(novaHaloIncomingEndedOnScreen(leftRinging = true, keyguardLocked = true))
+        assertTrue(novaHaloIncomingEndedOnScreen(leftRinging = true, keyguardLocked = false))
+        assertFalse(novaHaloIncomingEndedOnScreen(leftRinging = false, keyguardLocked = false))
+    }
+
+    @Test
     fun givenCallEndedDuringRestore_thenStoredTalkDurationIsUsed() {
         assertEquals(
             "04:27",

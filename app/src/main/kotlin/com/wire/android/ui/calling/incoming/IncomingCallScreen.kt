@@ -22,7 +22,9 @@ import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloDismissKeyguardThen
 import com.wire.android.ui.calling.common.novaHaloOpenConversation
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
-import com.wire.android.ui.calling.common.novaHaloShowEndedOverKeyguard
+import com.wire.android.ui.calling.CallActivity
+import com.wire.android.ui.calling.common.novaHaloIncomingEndedOnScreen
+import com.wire.android.ui.calling.common.novaHaloShowIncomingOverLock
 import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.novaHaloTimeOfDay
 import com.wire.android.ui.calling.common.NovaHaloButton
@@ -263,15 +265,23 @@ fun IncomingCallScreen(
     // aus Kaliums Abschlussgrund (nicht bei Ablehnen, „woanders angenommen“ oder Gruppen).
     var missedAt by remember { mutableStateOf<String?>(null) }
     var chatOpenFailed by remember { mutableStateOf(false) }
+    var keyguardLocked by remember { mutableStateOf(activity.keyguardLocked()) }
     val incomingState = incomingCallViewModel.incomingCallState
+    fun leaveLockScreenIfRingingEnded() {
+        val stillRinging = incomingCallViewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default
+        if (novaHaloShowIncomingOverLock(stillRinging)) return
+        keyguardLocked = activity.keyguardLocked()
+        (activity as? CallActivity)?.setUpCallingFlags(showWhenLocked = false)
+    }
     LaunchedEffect(incomingState.flowState, incomingState.missedCheckDone, incomingState.closedByQuickReply) {
+        leaveLockScreenIfRingingEnded()
         when (incomingState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
                 // Schnellantwort: nicht selbst schließen. Chat-Öffnen oder der Fehlerdialog tun das.
                 if (incomingState.closedByQuickReply) return@LaunchedEffect
                 if (incomingState.missedCheckDone) {
                     val showMissed = incomingState.missedCall &&
-                        novaHaloShowEndedOverKeyguard(activity.keyguardLocked())
+                        novaHaloIncomingEndedOnScreen(leftRinging = true, keyguardLocked = keyguardLocked)
                     if (showMissed) {
                         missedAt = novaHaloTimeOfDay(context)
                     } else {
@@ -304,6 +314,7 @@ fun IncomingCallScreen(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) incomingCallViewModel.bringBackNotificationIfNeeded()
+            if (event == Lifecycle.Event.ON_RESUME) leaveLockScreenIfRingingEnded()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -340,7 +351,12 @@ fun IncomingCallScreen(
         hideDialog = permissionPermanentlyDeniedDialogState::dismiss
     )
 
+    val endedOnScreen = novaHaloIncomingEndedOnScreen(
+        leftRinging = incomingState.flowState !is IncomingCallState.FlowState.Default,
+        keyguardLocked = keyguardLocked,
+    )
     missedAt?.let { time ->
+        if (!endedOnScreen) return
         val callState = sharedCallingViewModel.callState
         val openChat = {
             novaHaloOpenConversationThenFinish(
@@ -370,6 +386,8 @@ fun IncomingCallScreen(
     }
 
     if (incomingState.closedByQuickReply && incomingState.flowState is IncomingCallState.FlowState.CallClosed) {
+        // Gesperrt: kein Name, kein Bild, kein Fehler über der Sperre. Nach dem Entsperren prüft die Wiederaufnahme erneut.
+        if (!endedOnScreen) return
         val callState = sharedCallingViewModel.callState
         if (incomingState.quickReplyFailed || chatOpenFailed) {
             QuickReplyProblemDialog(

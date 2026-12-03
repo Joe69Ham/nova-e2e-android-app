@@ -254,7 +254,10 @@ abstract class CallActivity : BaseActivity() {
                         WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                 )
             } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                window.clearFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                )
             }
         }
     }
