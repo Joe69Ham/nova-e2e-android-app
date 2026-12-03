@@ -25,6 +25,8 @@ data class IncomingCallState(
     // Nova E2E Variante D: nach CallClosed entscheidet das ViewModel, ob „Verpasster Anruf“ gezeigt wird
     val missedCheckDone: Boolean = false,
     val missedCall: Boolean = false,
+    // Annehmen, Ablehnen und „Trotzdem beitreten“ teilen sich eine Aktion pro Anruf.
+    val actionsLocked: Boolean = false,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

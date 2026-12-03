@@ -80,6 +80,8 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var isAnswering = false
     // Nova E2E: Ablehnen (auch mit Nachricht) läuft – kein Annehmen und keine Benachrichtigung mehr (Grok 01.12.)
     private var isDeclining = false
+    // Eine Aktion pro Anruf. Gesetzt, sobald Annehmen oder Ablehnen startet, nicht erst nach Kalium.
+    private var actionClaimed = false
     // Zuletzt beendeter Anruf (Kalium, mit AVS-Grund) und wann er ankam – für „Verpasster Anruf“
     private val lastEndedCall = MutableStateFlow<Pair<Long, RecentlyEndedCallMetadata>?>(null)
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
@@ -143,8 +145,9 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     fun declineCall() {
+        if (!tryClaimAction()) return
         isDeclining = true
-        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false)
+        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -155,15 +158,32 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     /**
+     * Erste Aktion gewinnt. Ein zweites Annehmen oder Ablehnen, auch während Kalium noch läuft, läuft nicht mit.
+     */
+    private fun tryClaimAction(): Boolean {
+        if (actionClaimed || isAnswering || isDeclining) return false
+        if (incomingCallState.flowState !is IncomingCallState.FlowState.Default) return false
+        actionClaimed = true
+        incomingCallState = incomingCallState.copy(actionsLocked = true)
+        return true
+    }
+
+    private fun releaseClaim() {
+        if (isAnswering || isDeclining) return
+        actionClaimed = false
+        incomingCallState = incomingCallState.copy(actionsLocked = false)
+    }
+
+    /**
      * Nova E2E Variante D (Joe, 01.12.): ablehnen, Schnellantwort senden, danach den Chat öffnen.
      * Der Bildschirm bleibt bis zum Senden (höchstens [QUICK_REPLY_TIMEOUT_MS]) stehen; die Nachricht
      * liegt danach in jedem Fall in der Warteschlange der Unterhaltung.
      */
     fun declineWithMessage(text: String) {
         if (text.isBlank()) return declineCall()
-        if (isDeclining || isAnswering) return
+        if (!tryClaimAction()) return
         isDeclining = true
-        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false)
+        incomingCallState = incomingCallState.copy(missedCheckDone = true, missedCall = false, actionsLocked = true)
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -186,47 +206,80 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     fun dismissJoinCallAnywayDialog() {
         incomingCallState = incomingCallState.copy(shouldShowJoinCallAnywayDialog = false)
+        releaseClaim()
     }
 
     fun acceptCallAnyway() {
         viewModelScope.launch {
-            observeEstablishedCallSharedFlow.firstOrNull()?.let {
+            if (isDeclining || isAnswering) return@launch
+            if (incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) {
+                dismissJoinCallAnywayDialog()
+                return@launch
+            }
+            // Der neue Anruf kann weg sein, während der Dialog noch offen ist. Den laufenden Anruf dann nicht beenden.
+            val stillIncoming = incomingCalls().first().any { it.conversationId == conversationId }
+            if (!stillIncoming || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) {
+                dismissJoinCallAnywayDialog()
+                return@launch
+            }
+            val establishedCall = observeEstablishedCallSharedFlow.firstOrNull()
+            if (isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            establishedCall?.let {
                 endCall(it)
                 // we need to update mute state to false, so if the user re-join the call te mic will will be muted
                 muteCall(it, false)
                 delay(DELAY_END_CALL)
             }
-            acceptCall()
+            if (isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            val stillThere = incomingCalls().first().any { it.conversationId == conversationId }
+            if (!stillThere) {
+                dismissJoinCallAnywayDialog()
+                return@launch
+            }
+            answerIncoming()
         }
     }
 
     fun acceptCall() {
+        if (!tryClaimAction()) return
         viewModelScope.launch {
-            if (isAnswering || isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
-            if (isAnswering || isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            if (isDeclining || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) {
+                releaseClaim()
+                return@launch
+            }
             if (establishedCall != null) {
                 showJoinCallAnywayDialog()
             } else {
-                isAnswering = true
-                dismissJoinCallAnywayDialog()
-                observeIncomingCallJob.cancel()
-
-                // Foreground service with the microphone type must run before the media starts, otherwise
-                // Android silences the microphone when the user leaves the app during the first seconds.
-                servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
-                callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
-                acceptCall(conversationId = conversationId)
-                incomingCallState = incomingCallState.copy(
-                    flowState = IncomingCallState.FlowState.CallAccepted(conversationId)
-                )
+                answerIncoming()
             }
         }
     }
 
+    private suspend fun answerIncoming() {
+        isAnswering = true
+        incomingCallState = incomingCallState.copy(
+            shouldShowJoinCallAnywayDialog = false,
+            actionsLocked = true,
+        )
+        observeIncomingCallJob.cancel()
+
+        // Foreground service with the microphone type must run before the media starts, otherwise
+        // Android silences the microphone when the user leaves the app during the first seconds.
+        servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
+        callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
+        acceptCall(conversationId = conversationId)
+        incomingCallState = incomingCallState.copy(
+            flowState = IncomingCallState.FlowState.CallAccepted(conversationId),
+            actionsLocked = true,
+        )
+    }
+
     fun bringBackNotificationIfNeeded() {
         viewModelScope.launch {
-            if (isAnswering || isDeclining || incomingCallState.flowState !is IncomingCallState.FlowState.Default) return@launch
+            if (isAnswering || isDeclining || actionClaimed ||
+                incomingCallState.flowState !is IncomingCallState.FlowState.Default
+            ) return@launch
             callNotificationManager.bringBackIncomingCallNotification(currentAccount.toString(), conversationId.toString())
         }
     }

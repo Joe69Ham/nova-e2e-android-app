@@ -40,6 +40,7 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.impl.annotations.MockK
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -386,6 +387,50 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.missedCheckDone }
         assertTrue { !viewModel.incomingCallState.missedCall }
     }
+
+    @Test
+    fun `given answer is waiting on kalium, when decline is tapped, then the call is not rejected`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val (arrangement, viewModel) = Arrangement().arrange()
+        coEvery { arrangement.acceptCall(any()) } coAnswers { gate.await() }
+
+        viewModel.acceptCall()
+        advanceUntilIdle()
+        viewModel.declineCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+        coVerify(exactly = 0) { arrangement.rejectCall(any()) }
+        assertTrue(viewModel.incomingCallState.actionsLocked)
+        assertTrue(viewModel.incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted)
+    }
+
+    @Test
+    fun `given the incoming call is already gone, when join anyway is confirmed, then the established call is kept`() =
+        runTest {
+            val calls = MutableStateFlow(listOf(provideCall()))
+            val establishedId = ConversationId("value", "Domain")
+            val arrangement = Arrangement()
+                .withEstablishedCalls(flowOf(listOf(provideCall(establishedId, CallStatus.ESTABLISHED))))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+
+            viewModel.acceptCall()
+            advanceUntilIdle()
+            assertTrue(viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
+
+            calls.value = emptyList()
+            advanceUntilIdle()
+            viewModel.acceptCallAnyway()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.endCall(any()) }
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        }
 
     @Test
     fun `given a quick reply is being sent, when accept is tapped, then the call is not answered`() = runTest {

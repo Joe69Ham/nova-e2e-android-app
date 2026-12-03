@@ -334,6 +334,7 @@ fun IncomingCallScreen(
             callState = callState,
             setCameraThen = ::setCameraThen,
             pinCamera = ::pinCamera,
+            buttonsEnabled = !incomingCallViewModel.incomingCallState.actionsLocked,
             declineCall = incomingCallViewModel::declineCall,
             declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
@@ -398,6 +399,7 @@ private fun IncomingCallContent(
     callState: CallState,
     setCameraThen: (on: Boolean, then: () -> Unit) -> Unit,
     pinCamera: (Boolean) -> Unit = {},
+    buttonsEnabled: Boolean = true,
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
@@ -446,6 +448,7 @@ private fun IncomingCallContent(
         contentDescription = stringResource(R.string.calling_halo_decline),
         style = NovaHaloButtonStyle.Danger,
         onClick = declineCall,
+        enabled = buttonsEnabled,
     )
     val buttons = if (incomingVideo) {
         listOf(
@@ -455,6 +458,7 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_audio_only),
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
+                enabled = buttonsEnabled,
                 onClick = {
                     // Audio verbindlich, bevor die Mikrofonabfrage den Annahme-Callback erreicht.
                     onExplicitAudio()
@@ -466,6 +470,7 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_with_video),
                 contentDescription = stringResource(R.string.calling_halo_with_video),
                 style = NovaHaloButtonStyle.Accept,
+                enabled = buttonsEnabled,
                 onClick = cameraPermissionCheck::launch,
             ),
         )
@@ -477,6 +482,7 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_message),
                 contentDescription = stringResource(R.string.calling_halo_decline_with_message),
                 style = NovaHaloButtonStyle.Neutral,
+                enabled = buttonsEnabled,
                 onClick = { showQuickReplies = true },
             ),
             NovaHaloButton(
@@ -484,6 +490,7 @@ private fun IncomingCallContent(
                 label = stringResource(R.string.calling_halo_accept),
                 contentDescription = stringResource(R.string.calling_halo_accept),
                 style = NovaHaloButtonStyle.Accept,
+                enabled = buttonsEnabled,
                 onClick = acceptCall,
             ),
         )
