@@ -2648,7 +2648,10 @@ class CallRepositoryTest {
             )
             .givenGetKnownUserSucceeds()
             .givenGetTeamSucceeds()
-            .givenGetCallStatusByConversationIdReturns(null)
+            .givenGetCallStatusByConversationIdReturns(
+                null,
+                CallEntity.Status.STARTED // After creating STARTED call, next time it should return STARTED status
+            )
             .givenInsertCallSucceeds()
             .arrange()
 
