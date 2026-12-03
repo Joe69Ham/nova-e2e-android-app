@@ -28,6 +28,7 @@ import com.wire.android.framework.TestUser
 import com.wire.android.mapper.UserTypeMapper
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
+import com.wire.android.ui.calling.incoming.incomingAnswerEnablesCamera
 import com.wire.android.ui.calling.usecase.HangUpCallUseCase
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
@@ -57,6 +58,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
+import io.mockk.secondArg
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -228,17 +230,59 @@ class SharedCallingViewModelTest {
         }
 
     @Test
-    fun `given camera already off, when answering audio only, then video state is not touched`() = runTest(dispatchers.main()) {
-        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
-        sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
-        var answered = false
+    fun `given camera already off, when answering audio only, then stopped is still written before answer`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
+            var answered = false
 
-        sharedCallingViewModel.setCameraThen(false) { answered = true }
-        advanceUntilIdle()
+            sharedCallingViewModel.setCameraThen(false) { answered = true }
+            advanceUntilIdle()
 
-        answered shouldBeEqualTo true
-        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-    }
+            answered shouldBeEqualTo true
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+        }
+
+    @Test
+    fun `given kalium still has video while the ui is off, when audio is chosen, then answer reads the camera as off`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            // Eingehender Videoanruf in Kalium, Snapshot in der UI noch nicht angekommen.
+            var kaliumCameraOn = true
+            coEvery { arrangement.updateVideoState(any(), any()) } coAnswers {
+                kaliumCameraOn = secondArg<VideoState>() == VideoState.STARTED
+            }
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
+            var answerSawVideo: Boolean? = null
+
+            // Benachrichtigung und „Nur Audio“: keine ausdrückliche Videowahl.
+            sharedCallingViewModel.setCameraThen(incomingAnswerEnablesCamera(explicitVideoChoice = false)) {
+                // Das tut AnswerCallUseCase: isCameraOn des Anrufs lesen, nicht den UI-Stand.
+                answerSawVideo = kaliumCameraOn
+            }
+            advanceUntilIdle()
+
+            answerSawVideo shouldBeEqualTo false
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        }
+
+    @Test
+    fun `given a loaded video snapshot, when the answer is not an explicit video choice, then the camera is stopped`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = true)
+            var answerSawVideo: Boolean? = null
+            coEvery { arrangement.updateVideoState(any(), any()) } coAnswers {
+                answerSawVideo = secondArg<VideoState>() == VideoState.STARTED
+            }
+
+            sharedCallingViewModel.setCameraThen(incomingAnswerEnablesCamera(explicitVideoChoice = false)) { }
+            advanceUntilIdle()
+
+            answerSawVideo shouldBeEqualTo false
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+        }
 
     @Test
     fun `given camera is turned off, when toggling video, then turn on video`() = runTest(dispatchers.main()) {

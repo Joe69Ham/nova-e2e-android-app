@@ -151,11 +151,14 @@ fun IncomingCallScreen(
         }
     }
 
+    // Nur „Mit Video“ setzt das. Benachrichtigung und „Nur Audio“ bleiben false, auch wenn der Snapshot schon Video zeigt.
+    var answerWithVideo by remember { mutableStateOf(false) }
+
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            // STARTED/STOPPED erst jetzt: AnswerCall liest isCameraOn, und ein Abbruch der Abfrage startet kein Video.
-            sharedCallingViewModel.setCameraThen(sharedCallingViewModel.callState.isCameraOn) {
+            // STARTED/STOPPED erst jetzt, und immer: AnswerCall liest Kaliums isCameraOn, nicht den UI-Stand.
+            sharedCallingViewModel.setCameraThen(incomingAnswerEnablesCamera(answerWithVideo)) {
                 incomingCallViewModel.acceptCall()
             }
         },
@@ -334,6 +337,8 @@ fun IncomingCallScreen(
             declineCall = incomingCallViewModel::declineCall,
             declineWithMessage = incomingCallViewModel::declineWithMessage,
             acceptCall = ::beginAccept,
+            onExplicitVideo = { answerWithVideo = true },
+            onExplicitAudio = { answerWithVideo = false },
             onCameraPermissionPermanentlyDenied = {
                 permissionPermanentlyDeniedDialogState.show(
                     PermissionPermanentlyDeniedDialogState.Visible(
@@ -382,6 +387,12 @@ fun IncomingCallScreen(
 private fun android.content.Context.keyguardLocked(): Boolean =
     getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
+/**
+ * Video startet nur nach der ausdrücklichen Wahl „Mit Video“.
+ * Benachrichtigung, „Annehmen“ und „Nur Audio“ bleiben bei false, unabhängig vom Kamera-Snapshot.
+ */
+internal fun incomingAnswerEnablesCamera(explicitVideoChoice: Boolean): Boolean = explicitVideoChoice
+
 @Composable
 private fun IncomingCallContent(
     callState: CallState,
@@ -390,6 +401,8 @@ private fun IncomingCallContent(
     declineCall: () -> Unit,
     declineWithMessage: (String) -> Unit,
     acceptCall: () -> Unit,
+    onExplicitVideo: () -> Unit = {},
+    onExplicitAudio: () -> Unit = {},
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
@@ -413,11 +426,13 @@ private fun IncomingCallContent(
     val cameraPermissionCheck = rememberCameraPermissionFlow(
         onPermissionGranted = {
             // Noch kein STARTED: die Mikrofonabfrage kann abbrechen. Der Wunsch wird erst beim Annehmen geschrieben.
+            onExplicitVideo()
             pinCamera(true)
             acceptCall()
         },
         // Ohne Kamera-Erlaubnis trotzdem annehmen, nur ohne Video
         onPermissionDenied = {
+            onExplicitAudio()
             setCameraThen(false, acceptCall)
         },
         onPermissionPermanentlyDenied = {
@@ -441,6 +456,8 @@ private fun IncomingCallContent(
                 contentDescription = stringResource(R.string.calling_halo_audio_only),
                 style = NovaHaloButtonStyle.Neutral,
                 onClick = {
+                    // Audio verbindlich, bevor die Mikrofonabfrage den Annahme-Callback erreicht.
+                    onExplicitAudio()
                     setCameraThen(false, acceptCall)
                 },
             ),

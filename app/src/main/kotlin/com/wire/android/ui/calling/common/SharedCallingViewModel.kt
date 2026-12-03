@@ -297,19 +297,18 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     /**
-     * Nova E2E Variante D: Kamera fest ein-/ausschalten, auf Kalium warten und erst danach [then] ausführen
-     * (eingehend „Nur Audio“/„Mit Video“). Ein Umschalten parallel zum Annehmen konnte die Kamera nach dem
-     * Verbinden wieder einschalten (Grok 01.12.). Der Wunsch bleibt gepinnt, bis ein Snapshot ihn bestätigt.
+     * Kamera vor dem Annehmen festschreiben und erst danach [then] ausführen.
+     * [on] muss die ausdrückliche Wahl sein: true nur nach „Mit Video“ und Kamera-Erlaubnis.
+     * Der Schreibvorgang läuft immer. Sonst überspringt ein UI-Wert `false` das STOPPED,
+     * und [com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase] liest danach ein
+     * späteres Kalium-`isCameraOn` und startet Video ohne Videowahl.
      */
     fun setCameraThen(on: Boolean, then: () -> Unit) {
         viewModelScope.launch {
-            val write = cameraWritePending || callState.isCameraOn != on
             pinnedCameraOn = on
             callState = callState.copy(isCameraOn = on)
-            if (write) {
-                appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
-                updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
-            }
+            appLogger.i("SharedCallingViewModel: setting video to $on before answering..")
+            updateVideoState(conversationId, if (on) VideoState.STARTED else VideoState.STOPPED)
             cameraWritePending = false
             then()
         }
