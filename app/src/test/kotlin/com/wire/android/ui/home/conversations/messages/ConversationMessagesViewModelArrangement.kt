@@ -273,7 +273,7 @@ class ConversationMessagesViewModelArrangement {
         applicationScope = scope
     }
 
-    fun withLeavePlayback(playback: ConversationAudioMessagePlayer.LeavePlayback?) = apply {
+    internal fun withLeavePlayback(playback: ConversationAudioMessagePlayer.LeavePlayback?) = apply {
         every { conversationAudioMessagePlayer.leavePlayback(any()) } returns playback
     }
 
