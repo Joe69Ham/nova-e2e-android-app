@@ -44,6 +44,7 @@ import com.wire.android.notification.playPauseAudioPendingIntent
 import com.wire.android.notification.stopAudioPendingIntent
 import com.wire.android.util.dispatchers.DispatcherProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -60,6 +61,10 @@ internal enum class PlayingAudioServiceCommand {
 /**
  * Playback lives only in memory. A process restart therefore has nothing to show, and a stopped
  * message must not be replaced by the generic notification with a stop button.
+ *
+ * [PlayingAudioServiceCommand.KeepWaiting] only delays the update. The service has already posted
+ * a neutral foreground notification, so a slow sender lookup cannot miss Android's start limit.
+ * A stop read from an older sample must be confirmed with [playingAudioStopStillApplies].
  */
 internal fun playingAudioServiceCommand(
     hasActivePlayback: Boolean,
@@ -70,6 +75,8 @@ internal fun playingAudioServiceCommand(
     shownMessageId != null && shownMessageId == activeMessageId -> PlayingAudioServiceCommand.ShowCurrent
     else -> PlayingAudioServiceCommand.KeepWaiting
 }
+
+internal fun playingAudioStopStillApplies(hasActivePlayback: Boolean): Boolean = !hasActivePlayback
 
 internal const val PLAYING_AUDIO_SERVICE_START_MODE = Service.START_NOT_STICKY
 
@@ -86,6 +93,8 @@ class PlayingAudioMessageService : Service() {
     lateinit var audioMessagePlayer: ConversationAudioMessagePlayer
 
     private var showedPlaybackNotification = false
+    private var latestStartId = 0
+    private var observeJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? {
         return null
@@ -105,15 +114,20 @@ class PlayingAudioMessageService : Service() {
          * https://issuetracker.google.com/issues/307329994#comment100
          */
         ensureInjected()
-        if (!isServiceStarted) {
-            appLogger.i("$TAG: already started")
-            isServiceStarted = true
-        }
+        isServiceStarted = true
+        latestStartId = startId
+        // Android drops the process if a foreground start waits. Sender data is not available yet.
+        ensureForegroundStarted()
+        observePlayback(startId)
         if (!audioMessagePlayer.hasActivePlayback()) {
-            stopWithoutLeavingNotification()
-            return PLAYING_AUDIO_SERVICE_START_MODE
+            stopWithoutLeavingNotification(startId)
         }
-        scope.launch {
+        return PLAYING_AUDIO_SERVICE_START_MODE
+    }
+
+    private fun observePlayback(startId: Int) {
+        observeJob?.cancel()
+        observeJob = scope.launch {
             audioMessagePlayer.playingAudioMessageFlow
                 .distinctUntilChanged { old, new -> old.isSameAs(new) }
                 .collectLatest { playingAudioMessage ->
@@ -127,11 +141,27 @@ class PlayingAudioMessageService : Service() {
                         PlayingAudioServiceCommand.ShowCurrent ->
                             generateForegroundNotification(playingAudioMessage as PlayingAudioMessage.Some)
                         PlayingAudioServiceCommand.KeepWaiting -> Unit
-                        PlayingAudioServiceCommand.StopAndRemoveNotification -> stopWithoutLeavingNotification()
+                        PlayingAudioServiceCommand.StopAndRemoveNotification ->
+                            stopWithoutLeavingNotification(startId)
                     }
                 }
         }
-        return PLAYING_AUDIO_SERVICE_START_MODE
+    }
+
+    /**
+     * Posts a notification before any sender lookup. The real title replaces it once the player
+     * publishes the message.
+     */
+    private fun ensureForegroundStarted() {
+        if (showedPlaybackNotification) return
+        val notification = NotificationCompat.Builder(this, PLAYING_AUDIO_CHANNEL_ID)
+            .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .build()
+        if (!startForegroundSafely(notification)) return
+        showedPlaybackNotification = true
     }
 
     private fun ensureInjected() {
@@ -142,69 +172,73 @@ class PlayingAudioMessageService : Service() {
 
     /**
      * Satisfies a foreground start that has no voice message, then removes the notification.
-     * The system can restart a sticky media service after process death; playback is gone by then.
+     * The stop is checked again immediately before it runs: a newer playback may have taken over
+     * after the decision was read. [stopSelf] uses [startId], so an older start cannot destroy
+     * the service after a newer one.
      */
-    private fun stopWithoutLeavingNotification() {
+    private fun stopWithoutLeavingNotification(startId: Int) {
+        if (startId != latestStartId) return
+        if (!playingAudioStopStillApplies(audioMessagePlayer.hasActivePlayback())) return
         if (!showedPlaybackNotification) {
-            val notification = NotificationCompat.Builder(this, PLAYING_AUDIO_CHANNEL_ID)
-                .setSmallIcon(com.wire.android.feature.notification.R.drawable.notification_icon_small)
-                .setSilent(true)
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .build()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try {
-                    ServiceCompat.startForeground(
-                        this,
-                        NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                    )
-                } catch (error: ForegroundServiceStartNotAllowedException) {
-                    appLogger.e("$TAG: Failure while starting foreground: $error")
-                }
-            } else {
-                ServiceCompat.startForeground(
-                    this,
-                    NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                )
-            }
+            ensureForegroundStarted()
+        }
+        if (startId != latestStartId) return
+        if (!playingAudioStopStillApplies(audioMessagePlayer.hasActivePlayback())) return
+        // startForeground was refused. stopForeground would then throw, and the process is
+        // already outside the foreground-start window.
+        if (!showedPlaybackNotification) {
+            isServiceStarted = false
+            observeJob?.cancel()
+            stopSelf(startId)
+            return
         }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (!playingAudioStopStillApplies(audioMessagePlayer.hasActivePlayback())) {
+            showedPlaybackNotification = false
+            ensureForegroundStarted()
+            observePlayback(startId)
+            return
+        }
         showedPlaybackNotification = false
         isServiceStarted = false
-        stopSelf()
+        observeJob?.cancel()
+        stopSelf(startId)
     }
 
     private fun generateForegroundNotification(audio: PlayingAudioMessage.Some?) {
         val notification = getNotification(audio)
+        if (!startForegroundSafely(notification)) {
+            stopSelf(latestStartId)
+            return
+        }
+        showedPlaybackNotification = true
+    }
 
+    private fun startForegroundSafely(notification: Notification): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 ServiceCompat.startForeground(
                     this,
                     NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
                 )
-            } catch (e: ForegroundServiceStartNotAllowedException) {
+            } catch (error: ForegroundServiceStartNotAllowedException) {
                 // ForegroundServiceStartNotAllowedException may be thrown on restarting service from the background.
                 // this is the only suggested workaround from google for now.
                 // https://issuetracker.google.com/issues/307329994#comment86
-                appLogger.e("$TAG: Failure while starting foreground: $e")
-                stopSelf()
-                return
+                appLogger.e("$TAG: Failure while starting foreground: $error")
+                return false
             }
         } else {
             ServiceCompat.startForeground(
                 this,
                 NotificationIds.PLAYING_AUDIO_MESSAGE_ID.ordinal,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
             )
         }
-        showedPlaybackNotification = true
+        return true
     }
 
     private fun getNotification(audio: PlayingAudioMessage.Some?): Notification {
@@ -237,10 +271,30 @@ class PlayingAudioMessageService : Service() {
     }
 
     override fun onDestroy() {
+        val restart = this::audioMessagePlayer.isInitialized && audioMessagePlayer.hasActivePlayback()
+        observeJob?.cancel()
         super.onDestroy()
         scope.cancel("$TAG was destroyed")
         isServiceStarted = false
         appLogger.i("$TAG: was destroyed")
+        // stopService() can destroy this instance after a newer playback already called start.
+        // Bring the notification back while that playback is still current.
+        if (restart) restartForActivePlayback()
+    }
+
+    private fun restartForActivePlayback() {
+        val intent = newIntent(this)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (error: ForegroundServiceStartNotAllowedException) {
+            appLogger.e("$TAG: playback still active but the service could not restart: $error")
+        } catch (error: IllegalStateException) {
+            appLogger.e("$TAG: playback still active but the service could not restart: $error")
+        }
     }
 
     companion object {

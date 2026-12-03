@@ -59,12 +59,25 @@ class PlayingAudioMessageServicePolicyTest {
     }
 
     @Test
+    fun givenANewerPlayback_whenRecheckingAStopDecision_thenTheStopDoesNotApply() {
+        assertFalse(playingAudioStopStillApplies(hasActivePlayback = true))
+        assertTrue(playingAudioStopStillApplies(hasActivePlayback = false))
+    }
+
+    @Test
     fun givenPlaybackLivesInMemory_whenTheProcessRestartsTheService_thenItDoesNotStick() {
         assertEquals(Service.START_NOT_STICKY, PLAYING_AUDIO_SERVICE_START_MODE)
 
         val source = serviceSource()
+        val startCommand = source.indexOf("override fun onStartCommand")
+        val foreground = source.indexOf("ensureForegroundStarted()", startCommand)
+        val playbackFlow = source.indexOf("playingAudioMessageFlow", startCommand)
+        assertTrue(startCommand >= 0)
+        assertTrue(foreground in 0 until playbackFlow)
         assertTrue(source.contains("PLAYING_AUDIO_SERVICE_START_MODE"))
-        assertTrue(source.contains("stopWithoutLeavingNotification()"))
+        assertTrue(source.contains("playingAudioStopStillApplies("))
+        assertTrue(source.contains("stopSelf(startId)"))
+        assertTrue(source.contains("restartForActivePlayback()"))
         assertTrue(source.contains("playingAudioServiceCommand("))
         assertFalse(source.contains("Service.START_STICKY"))
         assertFalse(source.contains("generateForegroundNotification(null)"))

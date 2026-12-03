@@ -65,7 +65,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.jvm.Volatile
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.AppScope
@@ -93,16 +92,21 @@ class ConversationAudioMessagePlayer
             scope.launch {
                 val nextMessageId = findNextAudioMessageId(finished)
                 playerMutex.withLock {
-                    // The search suspends. Leaving the chat, or a newer play, must win.
-                    if (!isCurrent(finished)) return@withLock
+                    // The search suspends outside the mutex. A leave closes the whole session,
+                    // including a successor that this block already approved.
+                    if (!isCurrent(finished)) {
+                        dropClosed(finished)
+                        return@withLock
+                    }
                     if (nextMessageId == null) {
-                        invalidatedGenerations.add(finished.generation)
+                        finished.session.closed = true
                         haltPlayback(finished)
                         releaseForeground(finished)
                     } else {
                         val next = PlaybackInstance(
                             message = MessageIdWrapper(finished.message.conversationId, nextMessageId),
                             generation = newGeneration(),
+                            session = finished.session,
                         )
                         assignPlayback(next)
                         playAudioMessage(next, previouslyResumedPosition(next.message.conversationId, next.message.messageId))
@@ -112,8 +116,33 @@ class ConversationAudioMessagePlayer
         }
 
         audioFocusHelper.setListener(
-            onPauseCurrentAudio = { scope.launch { playerMutex.withLock { pauseCurrentAudioMessage() } } },
-            onResumeCurrentAudio = { scope.launch { playerMutex.withLock { resumeCurrentAudioMessage() } } }
+            onPauseCurrentAudio = {
+                val target = activePlayback
+                scope.launch {
+                    playerMutex.withLock {
+                        if (target == null || !isCurrent(target)) return@withLock
+                        val state = audioMessageStateHistory[target.message]
+                        if (state?.audioMediaPlayingState == AudioMediaPlayingState.Playing) {
+                            pause(target.message.conversationId, target.message.messageId)
+                            focusLossTarget = target
+                        }
+                    }
+                }
+            },
+            onResumeCurrentAudio = {
+                val target = focusLossTarget
+                scope.launch {
+                    playerMutex.withLock {
+                        if (target == null || focusLossTarget !== target || !isCurrent(target)) return@withLock
+                        val state = audioMessageStateHistory[target.message]
+                        if (state?.audioMediaPlayingState == AudioMediaPlayingState.Paused) {
+                            audioFocusHelper.request()
+                            resume(target.message.conversationId, target.message.messageId)
+                        }
+                        focusLossTarget = null
+                    }
+                }
+            },
         )
     }
 
@@ -126,10 +155,10 @@ class ConversationAudioMessagePlayer
     private var activePlayback: PlaybackInstance? = null
 
     private var nextGeneration = 0L
-    private val invalidatedGenerations = ConcurrentHashMap.newKeySet<Long>()
     private val playerMutex = Mutex()
     private var deletionObserverJob: Job? = null
     private var deletionObserverGeneration: Long? = null
+    private var focusLossTarget: PlaybackInstance? = null
 
     @Volatile
     private var foregroundPlayback: ForegroundPlayback? = null
@@ -311,15 +340,17 @@ class ConversationAudioMessagePlayer
     suspend fun forceToStopCurrentAudioMessage() {
         playerMutex.withLock {
             val current = activePlayback
+            focusLossTarget = null
             if (current == null) {
                 servicesManager.value.stopPlayingAudioMessageService()
                 audioFocusHelper.abandon()
                 visiblePlaybackGeneration.value = null
                 foregroundPlayback = null
             } else {
-                invalidatedGenerations.add(current.generation)
+                current.session.closed = true
                 haltPlayback(current)
                 releaseForeground(current)
+                releaseUnownedForeground()
             }
         }
     }
@@ -329,26 +360,27 @@ class ConversationAudioMessagePlayer
      * indicator. Playback that belongs to another conversation is left running.
      * Nothing happens when this conversation has no current voice message.
      *
-     * The generation is invalidated before the mutex is taken, so a fetch or auto-play already
-     * inside the mutex cannot start this instance, and the stop cannot clear a playback that
-     * starts afterwards.
+     * The playback session is closed before the mutex is taken. Auto-play of the next message
+     * keeps that same session, so a leave also stops a successor that was already approved.
+     * [playAudio] opens a new session; a leave that is already in flight does not stop it.
      */
     fun stopPlaybackForConversation(conversationId: ConversationId) {
         val target = activePlayback ?: return
         if (target.message.conversationId != conversationId) return
-        invalidatedGenerations.add(target.generation)
-        if (visiblePlaybackGeneration.value == target.generation) {
-            visiblePlaybackGeneration.value = null
-        }
-        if (foregroundPlayback?.generation == target.generation) {
-            foregroundPlayback = null
-        }
+        val session = target.session
+        session.closed = true
+        hideSessionIndicator(session)
         scope.launch {
             playerMutex.withLock {
-                if (activePlayback != null && activePlayback?.generation != target.generation) return@withLock
-                cancelDeletionObserver(target.generation)
-                haltPlayback(target)
-                releaseForeground(target)
+                val current = activePlayback
+                if (current == null || current.session !== session) return@withLock
+                cancelDeletionObserver(current.generation)
+                if (focusLossTarget?.session === session) focusLossTarget = null
+                haltPlayback(current)
+                releaseForeground(current)
+                // The successor can still be fetching while the previous message owns the
+                // foreground. Halting the successor does not match that generation.
+                releaseUnownedForeground()
             }
         }
     }
@@ -356,17 +388,19 @@ class ConversationAudioMessagePlayer
     private suspend fun playAudioLocked(conversationId: ConversationId, messageId: String) {
         val requested = MessageIdWrapper(conversationId, messageId)
         val current = activePlayback
-        if (current != null && current.message == requested && current.generation !in invalidatedGenerations) {
+        if (current != null && current.message == requested && !current.session.closed) {
+            focusLossTarget = null
             resumeOrPause(conversationId, messageId)
             visiblePlaybackGeneration.value = current.generation
             return
         }
         if (current != null) {
-            invalidatedGenerations.add(current.generation)
+            current.session.closed = true
             cancelDeletionObserver(current.generation)
+            if (focusLossTarget?.session === current.session) focusLossTarget = null
             haltPlayback(current)
         }
-        val instance = PlaybackInstance(requested, newGeneration())
+        val instance = PlaybackInstance(requested, newGeneration(), PlaybackSession())
         assignPlayback(instance)
         playAudioMessage(instance, previouslyResumedPosition(conversationId, messageId))
     }
@@ -384,11 +418,20 @@ class ConversationAudioMessagePlayer
 
     private suspend fun playAudioMessage(instance: PlaybackInstance, position: Int?) {
         val (conversationId, messageId) = instance.message
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            dropClosed(instance)
+            return
+        }
 
         val currentAccountResult = coreLogic.getGlobalScope().session.currentSession()
         if (currentAccountResult is CurrentSessionResult.Failure) {
-            if (isCurrent(instance)) assignPlayback(null)
+            if (isCurrent(instance)) {
+                instance.session.closed = true
+                assignPlayback(null)
+                releaseUnownedForeground()
+            } else {
+                dropClosed(instance)
+            }
             return
         }
         val userId = (currentAccountResult as CurrentSessionResult.Success).accountInfo.userId
@@ -398,13 +441,19 @@ class ConversationAudioMessagePlayer
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Fetching)
         )
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            dropClosed(instance)
+            return
+        }
         // Publish only after Fetching is in the shared replay, so a stale paused value stays hidden.
         visiblePlaybackGeneration.value = instance.generation
 
         when (val result = getAssetMessage(userId, conversationId, messageId)) {
             is MessageAssetResult.Success -> {
-                if (!isCurrent(instance)) return
+                if (!isCurrent(instance)) {
+                    dropClosed(instance)
+                    return
+                }
                 audioMessageStateUpdate.emit(
                     AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(
                         conversationId,
@@ -413,19 +462,24 @@ class ConversationAudioMessagePlayer
                     )
                 )
 
-                if (isCurrent(instance)) {
-                    try {
-                        startPlayback(instance, result.decodedAssetPath.toString(), position)
-                    } catch (e: IllegalStateException) {
-                        onPlaybackStartFailed(instance, e)
-                    } catch (e: IOException) {
-                        onPlaybackStartFailed(instance, e)
-                    }
+                if (!isCurrent(instance)) {
+                    dropClosed(instance)
+                    return
+                }
+                try {
+                    startPlayback(instance, result.decodedAssetPath.toString(), position)
+                } catch (e: IllegalStateException) {
+                    onPlaybackStartFailed(instance, e)
+                } catch (e: IOException) {
+                    onPlaybackStartFailed(instance, e)
                 }
             }
 
             is MessageAssetResult.Failure -> {
-                if (!isCurrent(instance)) return
+                if (!isCurrent(instance)) {
+                    dropClosed(instance)
+                    return
+                }
                 audioMessageStateUpdate.emit(
                     AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(
                         conversationId,
@@ -433,21 +487,26 @@ class ConversationAudioMessagePlayer
                         AudioMediaPlayingState.Failed
                     )
                 )
-                if (isCurrent(instance)) assignPlayback(null)
-                if (visiblePlaybackGeneration.value == instance.generation) visiblePlaybackGeneration.value = null
+                failPlayback(instance)
             }
         }
     }
 
     private suspend fun startPlayback(instance: PlaybackInstance, assetPath: String, position: Int?) {
         val (conversationId, messageId) = instance.message
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            dropClosed(instance)
+            return
+        }
         // the player may not be idle here (e.g. a previous stop was skipped while fetching, or another play request
         // for the same message finished first), and setDataSource throws unless the player is idle, so always reset first
         audioMediaPlayer.reset()
         audioMediaPlayer.setDataSource(context, Uri.parse(assetPath))
         audioMediaPlayer.prepare()
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            dropClosed(instance)
+            return
+        }
 
         if (position != null) audioMediaPlayer.seekTo(position)
 
@@ -455,12 +514,21 @@ class ConversationAudioMessagePlayer
         audioMediaPlayer.start()
 
         applySpeed(_audioSpeed.value)
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            // request() already ran, and this generation does not own the foreground yet.
+            audioFocusHelper.abandon()
+            dropClosed(instance)
+            return
+        }
 
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Playing)
         )
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            audioFocusHelper.abandon()
+            dropClosed(instance)
+            return
+        }
 
         foregroundPlayback = ForegroundPlayback(instance.generation, messageId)
         servicesManager.value.startPlayingAudioMessageService()
@@ -472,7 +540,10 @@ class ConversationAudioMessagePlayer
 
     private suspend fun onPlaybackStartFailed(instance: PlaybackInstance, error: Exception) {
         appLogger.e("ConversationAudioMessagePlayer: failed to start playback: ${error.message}")
-        if (!isCurrent(instance)) return
+        if (!isCurrent(instance)) {
+            dropClosed(instance)
+            return
+        }
         audioMediaPlayer.reset()
         audioFocusHelper.abandon()
         audioMessageStateUpdate.emit(
@@ -482,8 +553,17 @@ class ConversationAudioMessagePlayer
                 AudioMediaPlayingState.Failed
             )
         )
-        if (isCurrent(instance)) assignPlayback(null)
+        if (isCurrent(instance)) failPlayback(instance) else dropClosed(instance)
+    }
+
+    private fun failPlayback(instance: PlaybackInstance) {
+        if (!isCurrent(instance)) return
+        instance.session.closed = true
+        cancelDeletionObserver(instance.generation)
+        if (focusLossTarget?.session === instance.session) focusLossTarget = null
+        assignPlayback(null)
         if (visiblePlaybackGeneration.value == instance.generation) visiblePlaybackGeneration.value = null
+        releaseUnownedForeground()
     }
 
     // stops the playback when the currently played message gets deleted, no matter if locally, remotely or by self-deletion
@@ -497,7 +577,7 @@ class ConversationAudioMessagePlayer
                 .firstOrNull { it.isDeleted() } ?: return@launch
             playerMutex.withLock {
                 if (!isCurrent(instance)) return@withLock
-                invalidatedGenerations.add(instance.generation)
+                instance.session.closed = true
                 haltPlayback(instance)
                 releaseForeground(instance)
             }
@@ -543,30 +623,13 @@ class ConversationAudioMessagePlayer
     }
 
     private suspend fun resumeOrPause(conversationId: ConversationId, messageId: String) {
+        focusLossTarget = null
         if (audioMediaPlayer.isPlaying) {
             pause(conversationId, messageId)
             audioFocusHelper.abandon()
         } else {
             audioFocusHelper.request()
             resume(conversationId, messageId)
-        }
-    }
-
-    private suspend fun pauseCurrentAudioMessage() {
-        currentAudioMessageId?.let {
-            val currentAudioState = audioMessageStateHistory[it]
-            if (currentAudioState?.audioMediaPlayingState != AudioMediaPlayingState.Fetching) {
-                pause(it.conversationId, it.messageId)
-            }
-        }
-    }
-
-    private suspend fun resumeCurrentAudioMessage() {
-        currentAudioMessageId?.let {
-            val currentAudioState = audioMessageStateHistory[it]
-            if (currentAudioState?.audioMediaPlayingState != AudioMediaPlayingState.Fetching) {
-                resume(it.conversationId, it.messageId)
-            }
         }
     }
 
@@ -668,11 +731,43 @@ class ConversationAudioMessagePlayer
     }
 
     private fun releaseForeground(target: PlaybackInstance) {
-        val foreground = foregroundPlayback
-        if (foreground != null && foreground.generation != target.generation) return
+        val foreground = foregroundPlayback ?: return
+        if (foreground.generation != target.generation) return
         foregroundPlayback = null
         servicesManager.value.stopPlayingAudioMessageService()
         audioFocusHelper.abandon()
+    }
+
+    /**
+     * A failed attempt leaves no current playback. Drop a foreground that still belongs to the
+     * previous message, together with its focus. A first play that never took the foreground
+     * has nothing to release.
+     */
+    private fun releaseUnownedForeground() {
+        val foreground = foregroundPlayback ?: return
+        val owner = activePlayback
+        if (owner != null && foreground.generation == owner.generation) return
+        foregroundPlayback = null
+        servicesManager.value.stopPlayingAudioMessageService()
+        audioFocusHelper.abandon()
+    }
+
+    private suspend fun dropClosed(instance: PlaybackInstance) {
+        if (isCurrent(instance)) return
+        if (activePlayback?.generation != instance.generation) return
+        haltPlayback(instance)
+        releaseForeground(instance)
+        // Auto-play may already have replaced the generation while the previous message still
+        // owns the foreground. Halting the successor leaves that foreground with no owner.
+        releaseUnownedForeground()
+    }
+
+    private fun hideSessionIndicator(session: PlaybackSession) {
+        val active = activePlayback ?: return
+        if (active.session !== session) return
+        if (visiblePlaybackGeneration.value == active.generation) {
+            visiblePlaybackGeneration.value = null
+        }
     }
 
     private fun markMessageStopped(conversationId: ConversationId, messageId: String) {
@@ -714,9 +809,6 @@ class ConversationAudioMessagePlayer
         currentAudioMessageId = instance?.message
     }
 
-    private fun isCurrent(instance: PlaybackInstance): Boolean =
-        activePlayback?.generation == instance.generation && instance.generation !in invalidatedGenerations
-
     private suspend fun getSenderNameByMessageId(conversationId: ConversationId, messageId: String): String? {
         val currentAccountResult = coreLogic.getGlobalScope().session.currentSession()
         if (currentAccountResult is CurrentSessionResult.Failure) return null
@@ -740,7 +832,8 @@ class ConversationAudioMessagePlayer
     }
 
     internal fun clear() {
-        activePlayback?.generation?.let { invalidatedGenerations.add(it) }
+        activePlayback?.session?.closed = true
+        focusLossTarget = null
         deletionObserverJob?.cancel()
         deletionObserverJob = null
         deletionObserverGeneration = null
@@ -752,7 +845,24 @@ class ConversationAudioMessagePlayer
         servicesManager.value.stopPlayingAudioMessageService()
     }
 
-    private class PlaybackInstance(val message: MessageIdWrapper, val generation: Long)
+    private fun isCurrent(instance: PlaybackInstance): Boolean =
+        activePlayback?.generation == instance.generation && !instance.session.closed
+
+    /**
+     * One user-started playback and the auto-play that continues it. Closing the session stops
+     * both, including a successor that was already approved. The object dies with the instances
+     * that reference it; nothing is retained in a global set.
+     */
+    private class PlaybackSession {
+        @Volatile
+        var closed: Boolean = false
+    }
+
+    private class PlaybackInstance(
+        val message: MessageIdWrapper,
+        val generation: Long,
+        val session: PlaybackSession,
+    )
 
     private class ForegroundPlayback(val generation: Long, val messageId: String)
 

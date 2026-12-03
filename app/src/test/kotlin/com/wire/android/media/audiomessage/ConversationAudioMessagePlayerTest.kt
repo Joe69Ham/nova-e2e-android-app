@@ -1070,6 +1070,135 @@ class ConversationAudioMessagePlayerTest {
         assertEquals(0, subscriptions.get())
     }
 
+    @Test
+    fun givenAutoPlayAlreadyApproved_whenTheConversationIsLeft_thenTheSuccessorDoesNotStart() = runTest(dispatcher) {
+        val nextMessageId = "next-audio-message"
+        val assetFile = File(tempDir, "next-asset")
+        assetFile.createNewFile()
+        val nextFetch = CompletableDeferred<MessageAssetResult>()
+        val (arrangement, player) = playingConversation()
+        coEvery { arrangement.getNextAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID) } returns
+            GetNextAudioMessageInConversationUseCase.Result.Success(nextMessageId, "next-asset")
+        coEvery { arrangement.getAssetMessage.invoke(any<ConversationId>(), eq(nextMessageId)) } returns nextFetch
+
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            awaitPlayingMessage(AUDIO_MESSAGE_ID)
+            arrangement.completePlayback()
+            player.stopPlaybackForConversation(CONVERSATION_ID)
+            nextFetch.complete(
+                MessageAssetResult.Success(
+                    decodedAssetPath = assetFile.toOkioPath(),
+                    assetSize = 0,
+                    assetName = "next-asset",
+                )
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        player.playingAudioMessageFlow.test {
+            assertEquals(PlayingAudioMessage.None, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 1) { arrangement.audioFocusHelper.abandon() }
+    }
+
+    @Test
+    fun givenAutoPlayAlreadyApproved_whenTheUserStartsPlaybackAfterLeaving_thenThatPlaybackContinues() =
+        runTest(dispatcher) {
+            val nextMessageId = "next-audio-message"
+            val explicitMessageId = "explicit-audio-message"
+            val assetFile = File(tempDir, "next-asset")
+            assetFile.createNewFile()
+            val nextFetch = CompletableDeferred<MessageAssetResult>()
+            val (arrangement, player) = playingConversation()
+            coEvery { arrangement.getNextAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID) } returns
+                GetNextAudioMessageInConversationUseCase.Result.Success(nextMessageId, "next-asset")
+            coEvery { arrangement.getAssetMessage.invoke(any<ConversationId>(), eq(nextMessageId)) } returns nextFetch
+
+            player.playingAudioMessageFlow.test {
+                player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+                awaitPlayingMessage(AUDIO_MESSAGE_ID)
+                arrangement.completePlayback()
+                player.stopPlaybackForConversation(CONVERSATION_ID)
+                val explicit = launch { player.playAudio(CONVERSATION_ID, explicitMessageId) }
+                nextFetch.complete(
+                    MessageAssetResult.Success(
+                        decodedAssetPath = assetFile.toOkioPath(),
+                        assetSize = 0,
+                        assetName = "next-asset",
+                    )
+                )
+                explicit.join()
+                val playing = awaitPlayingMessage(explicitMessageId)
+                assertEquals(CONVERSATION_ID, playing.conversationId)
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            verify(exactly = 2) { arrangement.mediaPlayer.start() }
+            verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        }
+
+    @Test
+    fun givenPlayingAudio_whenTheFollowingMessageFailsToLoad_thenTheForegroundIsReleased() = runTest(dispatcher) {
+        val (arrangement, player) = playingConversation()
+        coEvery { arrangement.getAssetMessage.invoke(any<ConversationId>(), eq("broken-audio")) } returns
+            CompletableDeferred(
+                MessageAssetResult.Failure(NetworkFailure.NoNetworkConnection(null), false)
+            )
+
+        player.playingAudioMessageFlow.test {
+            player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID)
+            awaitPlayingMessage(AUDIO_MESSAGE_ID)
+            assertEquals(true, player.hasActivePlayback())
+            player.playAudio(CONVERSATION_ID, "broken-audio")
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        assertEquals(false, player.hasActivePlayback())
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 1) { arrangement.audioFocusHelper.abandon() }
+    }
+
+    @Test
+    fun givenFocusLossForTheCurrentMessage_whenAnotherMessageHasStarted_thenTheLateEventDoesNotPauseIt() =
+        runTest(dispatcher) {
+            val secondMessageId = "second-audio-message"
+            val firstFetch = CompletableDeferred<MessageAssetResult>()
+            val secondFetch = CompletableDeferred<MessageAssetResult>()
+            val assetFile = File(tempDir, "focus-asset")
+            assetFile.createNewFile()
+            val success = MessageAssetResult.Success(
+                decodedAssetPath = assetFile.toOkioPath(),
+                assetSize = 0,
+                assetName = "focus-asset",
+            )
+            val (arrangement, player) = Arrangement(tempDir)
+                .withAudioMediaPlayerReturningTotalTime(1000)
+                .withAudioMediaPlayerReturningParams()
+                .withCurrentSession()
+                .withMediaPlayerPlaying()
+                .arrange()
+            coEvery { arrangement.getAssetMessage.invoke(any<ConversationId>(), eq(AUDIO_MESSAGE_ID)) } returns firstFetch
+            coEvery { arrangement.getAssetMessage.invoke(any<ConversationId>(), eq(secondMessageId)) } returns secondFetch
+
+            player.playingAudioMessageFlow.test {
+                val firstPlay = launch { player.playAudio(CONVERSATION_ID, AUDIO_MESSAGE_ID) }
+                val secondPlay = launch { player.playAudio(CONVERSATION_ID, secondMessageId) }
+                arrangement.pauseFromAudioFocus()
+                firstFetch.complete(success)
+                secondFetch.complete(success)
+                firstPlay.join()
+                secondPlay.join()
+                cancelAndIgnoreRemainingEvents()
+            }
+
+            verify(exactly = 0) { arrangement.mediaPlayer.pause() }
+            verify(exactly = 2) { arrangement.mediaPlayer.start() }
+        }
+
     private fun playingConversation(): Pair<Arrangement, ConversationAudioMessagePlayer> =
         Arrangement(tempDir)
             .withAudioMediaPlayerReturningTotalTime(1000)
@@ -1141,6 +1270,8 @@ class Arrangement(private val tempDir: File) {
     private val observedMessages = mutableMapOf<String, MutableStateFlow<ObserveMessageByIdUseCase.Result>>()
 
     private val onCompletion = slot<MediaPlayer.OnCompletionListener>()
+    private val onPauseAudio = slot<() -> Unit>()
+    private val onResumeAudio = slot<() -> Unit>()
 
     private val testScope: CoroutineScope = CoroutineScope(dispatcher)
 
@@ -1180,13 +1311,21 @@ class Arrangement(private val tempDir: File) {
         every { servicesManager.stopPlayingAudioMessageService() } returns Unit
         every { servicesManager.startPlayingAudioMessageService() } returns Unit
 
-        every { audioFocusHelper.setListener(any(), any()) } returns Unit
+        every { audioFocusHelper.setListener(capture(onPauseAudio), capture(onResumeAudio)) } just Runs
         every { audioFocusHelper.abandon() } returns Unit
         every { audioFocusHelper.request() } returns true
     }
 
     fun completePlayback() {
         onCompletion.captured.onCompletion(mediaPlayer)
+    }
+
+    fun pauseFromAudioFocus() {
+        onPauseAudio.captured.invoke()
+    }
+
+    fun resumeFromAudioFocus() {
+        onResumeAudio.captured.invoke()
     }
 
     fun withCurrentSession() = apply {

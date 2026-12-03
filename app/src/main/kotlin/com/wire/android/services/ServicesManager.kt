@@ -167,13 +167,11 @@ class ServicesManager @Inject constructor(
         }
     }
 
-    // Playing AudioMessage service
+    // Playing AudioMessage service.
+    // Always deliver the start. Between stopService() and onDestroy(), isServiceStarted is still
+    // true; skipping the start would drop the notification of the playback that just began.
     fun startPlayingAudioMessageService() {
-        if (PlayingAudioMessageService.isServiceStarted) {
-            appLogger.i("$TAG: PlayingAudioMessageService already started, not starting again")
-        } else {
-            startService(PlayingAudioMessageService.newIntent(context))
-        }
+        startService(PlayingAudioMessageService.newIntent(context))
     }
 
     fun stopPlayingAudioMessageService() {
