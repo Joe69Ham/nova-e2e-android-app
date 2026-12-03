@@ -1941,4 +1941,19 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="nova_image_viewer_close">Schließen</string>
     <!-- Nova E2E: eigener Anruf in der Chatliste -->
     <string name="last_message_self_user_call">haben angerufen.</string>
+    <!-- Nova E2E: Anrufbildschirm Variante D, gleiche Worte wie der Entwurf -->
+    <string name="calling_halo_decline">Ablehnen</string>
+    <string name="calling_halo_accept">Annehmen</string>
+    <string name="calling_halo_microphone">Mikrofon</string>
+    <string name="calling_halo_mute">Stumm</string>
+    <string name="calling_halo_speaker">Lautspr.</string>
+    <string name="calling_halo_camera">Kamera</string>
+    <string name="calling_halo_flip">Wechseln</string>
+    <string name="calling_halo_end">Auflegen</string>
+    <string name="calling_halo_leave">Verlassen</string>
+    <string name="calling_halo_incoming_call">Eingehender Anruf</string>
+    <string name="calling_halo_incoming_video_call">Eingehender Videoanruf</string>
+    <string name="calling_halo_ringing">Klingelt …</string>
+    <string name="calling_halo_participants">%1$d Teilnehmer</string>
+    <string name="calling_halo_end_to_end_encrypted">Ende-zu-Ende-verschlüsselt</string>
 </resources>
