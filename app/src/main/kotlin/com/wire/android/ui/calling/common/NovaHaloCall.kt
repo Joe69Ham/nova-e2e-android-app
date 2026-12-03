@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -856,7 +857,7 @@ fun NovaHaloActiveIdentity(
 
 /**
  * „Anruf beendet · 04:27“ bzw. „Verpasster Anruf · 9:38“ (rot): gedämpfter Kreis, Zurückrufen · Nachricht · Schließen.
- * Zurückrufen öffnet den Chat (Anruf-Start mit allen Prüfungen bleibt dort), Nachricht ebenso, Schließen schließt.
+ * Zurückrufen startet einen Anruf (Mikrofon-Prüfung wie der Anrufknopf), Nachricht öffnet nur den Chat, Schließen schließt.
  */
 @Composable
 fun NovaHaloEndedStage(
@@ -919,21 +920,60 @@ private val NOVA_HALO_COMPACT_HEIGHT = 560.dp
  * Bricht der Nutzer das Entsperren ab, bleibt der Bildschirm stehen.
  */
 fun novaHaloOpenConversationThenFinish(activity: android.app.Activity, conversationId: String, userId: String?) {
-    val openAndFinish = {
+    novaHaloDismissKeyguardThen(activity) {
         if (novaHaloOpenConversation(activity, conversationId, userId)) activity.finishAndRemoveTask()
     }
+}
+
+/**
+ * Anrufe liegen über dem Sperrbildschirm. Erst entsperren, dann [block]; bricht der Nutzer ab, bleibt der Bildschirm.
+ */
+internal fun novaHaloDismissKeyguardThen(activity: android.app.Activity, block: () -> Unit) {
     val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
     if (keyguard != null && keyguard.isKeyguardLocked && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
         keyguard.requestDismissKeyguard(
             activity,
             object : android.app.KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
-                    activity.runOnUiThread { openAndFinish() }
+                    activity.runOnUiThread { block() }
                 }
             }
         )
     } else {
-        openAndFinish()
+        block()
+    }
+}
+
+/**
+ * Zurückrufen: dieselbe Mikrofon-Prüfung wie der Anrufknopf der Unterhaltung, danach der bestehende
+ * Ausgangs-Anruf. [finishAfterStart] nur, wenn diese Activity nicht selbst der Ausgangs-Anruf ist
+ * (StartingCallActivity ist singleInstance und wechselt über onNewIntent).
+ */
+@Composable
+fun rememberNovaHaloCallBack(
+    activity: android.app.Activity,
+    conversationId: String,
+    userId: String,
+    finishAfterStart: Boolean,
+    onPermissionPermanentlyDenied: () -> Unit,
+): () -> Unit {
+    val startCall = rememberUpdatedState(
+        {
+            activity.startActivity(
+                com.wire.android.ui.calling.getOutgoingCallIntent(activity, conversationId, userId)
+            )
+            if (finishAfterStart) activity.finishAndRemoveTask()
+        }
+    )
+    val onDenied = rememberUpdatedState(onPermissionPermanentlyDenied)
+    // Der Launcher merkt sich die erste Lambda. Die States bleiben aktuell (Unterhaltung, Dialog).
+    val permission = com.wire.android.util.permission.rememberRecordAudioPermissionFlow(
+        onPermissionGranted = { startCall.value.invoke() },
+        onPermissionDenied = { },
+        onPermissionPermanentlyDenied = { onDenied.value.invoke() },
+    )
+    return {
+        novaHaloDismissKeyguardThen(activity) { permission.launch() }
     }
 }
 

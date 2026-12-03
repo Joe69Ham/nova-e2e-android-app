@@ -20,6 +20,7 @@ package com.wire.android.ui.calling.incoming
 
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.novaHaloTimeOfDay
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
@@ -288,6 +289,11 @@ fun IncomingCallScreen(
         }
     }
 
+    PermissionPermanentlyDeniedDialog(
+        dialogState = permissionPermanentlyDeniedDialogState,
+        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+    )
+
     missedAt?.let { time ->
         val callState = sharedCallingViewModel.callState
         val openChat = {
@@ -297,13 +303,20 @@ fun IncomingCallScreen(
                 incomingCallViewModel.currentAccount.toString()
             )
         }
+        val callBack = rememberNovaHaloCallBack(
+            activity = activity,
+            conversationId = callState.conversationId.toString(),
+            userId = incomingCallViewModel.currentAccount.toString(),
+            finishAfterStart = false,
+            onPermissionPermanentlyDenied = ::showMicSettingsHint,
+        )
         NovaHaloEndedStage(
             name = callDisplayName(callState.conversationName),
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
             missed = true,
             detail = time,
-            onCallBack = openChat,
+            onCallBack = callBack,
             onMessage = openChat,
             onClose = { activity.finishAndRemoveTask() },
         )
@@ -331,11 +344,6 @@ fun IncomingCallScreen(
         )
         ObserveRotation(::setUIRotation)
     }
-
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
 
     if (showMicExplanation) {
         WireDialog(

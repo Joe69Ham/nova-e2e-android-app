@@ -28,6 +28,7 @@ import com.wire.android.ui.calling.ongoing.participantsview.ParticipantTile
 import com.wire.android.ui.calling.common.NovaHaloEndedStage
 import com.wire.android.ui.calling.common.novaHaloEndedTalkDuration
 import com.wire.android.ui.calling.common.novaHaloOpenConversationThenFinish
+import com.wire.android.ui.calling.common.rememberNovaHaloCallBack
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -279,22 +280,42 @@ fun OngoingCallScreen(
         }
     }
 
+    PermissionPermanentlyDeniedDialog(
+        dialogState = permissionPermanentlyDeniedDialogState,
+        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+    )
+
     if (showEndedScreen) {
         val callState = sharedCallingViewModel.callState
+        val userId = ongoingCallViewModel.currentUserId.toString()
         val openChat = {
             novaHaloOpenConversationThenFinish(
                 activity,
                 callState.conversationId.toString(),
-                ongoingCallViewModel.currentUserId.toString()
+                userId
             )
         }
+        val callBack = rememberNovaHaloCallBack(
+            activity = activity,
+            conversationId = callState.conversationId.toString(),
+            userId = userId,
+            finishAfterStart = true,
+            onPermissionPermanentlyDenied = {
+                permissionPermanentlyDeniedDialogState.show(
+                    PermissionPermanentlyDeniedDialogState.Visible(
+                        title = commonR.string.app_permission_dialog_title,
+                        description = R.string.call_permission_dialog_description,
+                    )
+                )
+            },
+        )
         NovaHaloEndedStage(
             name = callDisplayName(callState.conversationName),
             avatarAsset = callState.avatarAssetId,
             accentId = callState.accentId,
             missed = false,
             detail = endedDetail,
-            onCallBack = openChat,
+            onCallBack = callBack,
             onMessage = openChat,
             onClose = { activity.finishAndRemoveTask() },
         )
@@ -331,11 +352,6 @@ fun OngoingCallScreen(
         onToastClick = ongoingCallViewModel::dismissToast,
     )
     ObserveRotation(sharedCallingViewModel::setUIRotation)
-
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
 
     HandleSendingVideoFeed(
         callState = sharedCallingViewModel.callState,
