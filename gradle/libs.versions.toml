@@ -110,6 +110,8 @@ androidx-test-runner = "1.7.0"
 androidx-test-uiAutomator = "2.4.0"
 androidx-text-archCore = "2.2.0"
 junit4 = "4.13.2"
+# Newest Paparazzi line on sdk-common 32 (AGP 9). Project: AGP 9.2.0, Kotlin 2.4.20.
+paparazzi = "2.0.0-alpha05.1"
 junit5 = "5.11.0"
 mockk = "1.14.11"
 okio = "3.16.4"
@@ -134,6 +136,7 @@ aboutLibraries = { id = "com.mikepenz.aboutlibraries.plugin.android", version.re
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 metro = { id = "dev.zacsweers.metro", version.ref = "metro" }
 screenshot = { id = "com.android.compose.screenshot", version.ref = "screenshot"}
+paparazzi = { id = "app.cash.paparazzi", version.ref = "paparazzi" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 compose-stability-analyzer = { id = "com.github.skydoves.compose.stability.analyzer", version.ref = "compose-stability-analyzer" }
 cyclonedx = { id = "org.cyclonedx.bom", version.ref = "cyclonedx" }
@@ -237,6 +240,7 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
 screenshot-validation-api = { module = "com.android.tools.screenshot:screenshot-validation-api", version.ref = "screenshot" }
+paparazzi = { module = "app.cash.paparazzi:paparazzi", version.ref = "paparazzi" }
 
 # Compose Multiplatform
 jetbrains-compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "jetbrains-compose" }

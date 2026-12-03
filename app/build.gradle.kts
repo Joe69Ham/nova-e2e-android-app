@@ -42,6 +42,7 @@ plugins {
     id(libs.plugins.wire.kover.get().pluginId)
     id(libs.plugins.wire.versionizer.get().pluginId)
     alias(libs.plugins.screenshot)
+    alias(libs.plugins.paparazzi)
 }
 
 repositories {
@@ -321,6 +322,7 @@ dependencies {
     // Unit/Android tests dependencies
     testImplementation(libs.androidx.test.archCore)
     testImplementation(libs.junit4) // Maybe migrate completely to Junit 5?
+    testImplementation(libs.paparazzi)
     testImplementation(libs.junit5.core)
     testImplementation(libs.junit5.params)
     testImplementation(libs.coroutines.test)
