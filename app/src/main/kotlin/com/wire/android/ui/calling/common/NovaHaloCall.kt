@@ -567,13 +567,11 @@ private fun rememberNovaHaloHighContrast(): Boolean {
 }
 
 @Composable
-private fun NovaHaloBlurredBackdrop() {
+private fun NovaHaloBlurredBackdrop(modifier: Modifier) {
     val frame = LocalNovaHaloStageFrame.current
     var origin by remember { mutableStateOf(Offset.Zero) }
     Box(
-        modifier = Modifier
-            .matchParentSize()
-            .onGloballyPositioned { origin = it.positionInWindow() }
+        modifier = modifier.onGloballyPositioned { origin = it.positionInWindow() }
     ) {
         val layer = if (frame == null) {
             Modifier.matchParentSize()
@@ -648,7 +646,8 @@ private fun NovaHaloControlCard(
     ) {
         Box(modifier = Modifier.matchParentSize().clip(shape)) {
             if (glass.blur && blurBackdrop) {
-                NovaHaloBlurredBackdrop()
+                // matchParentSize exists only on BoxScope. This box is that scope.
+                NovaHaloBlurredBackdrop(modifier = Modifier.matchParentSize())
             }
             Box(modifier = Modifier.matchParentSize().background(fill).novaHaloGloss())
         }
