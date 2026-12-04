@@ -491,25 +491,32 @@ class NovaHaloFormatTest {
     }
 
     @Test
-    fun givenStatusAndNavigationInsets_thenTheCircleCenterIs36PercentOfTheWindow() {
-        val windowPx = 2400
-        val topPx = 128
-        val bottomPx = 63
-        val center = novaHaloCircleCenterPx(windowPx, topPx, bottomPx)
-        assertEquals(864f, center, windowPx * NOVA_HALO_CENTER_TOLERANCE)
-        val measuredFromBelowTheStatusBar = topPx + (windowPx - topPx) * NOVA_HALO_CIRCLE_CENTER_FRACTION
-        assertTrue(center < measuredFromBelowTheStatusBar - windowPx * NOVA_HALO_CENTER_TOLERANCE)
+    fun givenAStageBelowTheStatusBar_thenTheCircleCenterIs36PercentOfTheWindow() {
+        val stagePx = 2272
+        val topOffsetPx = 128
+        val windowPx = stagePx + topOffsetPx
+        val center = novaHaloCircleCenterPx(stagePx, topOffsetPx)
+        assertEquals(736f, center, 0.5f)
+        assertEquals(864f, center + topOffsetPx, 0.5f)
+        assertEquals(
+            NOVA_HALO_CIRCLE_CENTER_FRACTION,
+            (center + topOffsetPx) / windowPx,
+            NOVA_HALO_CENTER_TOLERANCE,
+        )
+        val measuredFromBelowTheStatusBar = topOffsetPx + stagePx * NOVA_HALO_CIRCLE_CENTER_FRACTION
+        assertTrue(center + topOffsetPx < measuredFromBelowTheStatusBar - windowPx * NOVA_HALO_CENTER_TOLERANCE)
+        val paparazzi = novaHaloCircleCenterPx(stagePx, 0)
+        assertEquals(stagePx * NOVA_HALO_CIRCLE_CENTER_FRACTION, paparazzi, 0.01f)
         val placed = novaHaloPlaceCircle(
             viewWidthDp = 1080f,
-            viewHeightDp = windowPx.toFloat(),
+            viewHeightDp = stagePx.toFloat(),
             wide = false,
             textBelowCircleDp = 76f,
-            cardTopDp = windowPx - bottomPx - 180f,
-            topLimitDp = topPx + 48f,
+            cardTopDp = stagePx - 63f - 180f,
+            topLimitDp = 48f,
             wantedCenterDp = center,
         )
-        assertEquals(864f, placed.centerYDp, windowPx * NOVA_HALO_CENTER_TOLERANCE)
-        assertEquals(NOVA_HALO_CIRCLE_CENTER_FRACTION, placed.centerFraction, NOVA_HALO_CENTER_TOLERANCE)
+        assertEquals(736f, placed.centerYDp, 0.5f)
         assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP)
     }
 

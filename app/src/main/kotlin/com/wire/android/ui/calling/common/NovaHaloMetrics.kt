@@ -23,14 +23,19 @@ import kotlin.math.min
 internal const val NOVA_HALO_CIRCLE_CENTER_FRACTION = 0.36f
 
 /**
- * Circle center in window pixels. [topInsetPx] and [bottomInsetPx] pad the wordmark and the card.
- * They are not removed from [windowHeightPx] first, so a 2400 px window with a 128 px status bar
- * is still centered at 864 px.
+ * Circle center inside the halo stage, in pixels.
+ *
+ * [stageHeightPx] is the stage's own height H, the area under the status bar.
+ * [topOffsetPx] is the status-bar height T. The center in the stage is
+ * 0.36 × (H + T) − T, which is 36% of the full window. Paparazzi has no status
+ * bar, so T is 0 and the center stays at 36% of H. A 2272 px stage under a
+ * 128 px status bar is centered at 736 px in the stage, 864 px in the window.
  */
-@Suppress("UNUSED_PARAMETER", "UnusedParameter")
-internal fun novaHaloCircleCenterPx(windowHeightPx: Int, topInsetPx: Int, bottomInsetPx: Int): Float {
-    if (windowHeightPx <= 0) return 0f
-    return windowHeightPx * NOVA_HALO_CIRCLE_CENTER_FRACTION
+internal fun novaHaloCircleCenterPx(stageHeightPx: Int, topOffsetPx: Int): Float {
+    if (stageHeightPx <= 0) return 0f
+    val offset = topOffsetPx.coerceAtLeast(0).toFloat()
+    val window = stageHeightPx.toFloat() + offset
+    return window * NOVA_HALO_CIRCLE_CENTER_FRACTION - offset
 }
 
 /** Circle diameter is 40% of the shorter side. On a tablet it is 40% of the width. */
@@ -95,7 +100,8 @@ internal fun novaHaloCircleDiameterDp(viewWidthDp: Float, viewHeightDp: Float, w
  * [textBelowCircleDp] is the measured block from the top of the name through the status.
  * The 24 dp gap from the circle edge is added here. [cardTopDp] and [topLimitDp] use the
  * same top-of-view coordinates as the center. [topLimitDp] is the bottom of the wordmark.
- * [wantedCenterDp] is that 36% point, from [novaHaloCircleCenterPx], in the same coordinates.
+ * [wantedCenterDp] is the center inside this view, from [novaHaloCircleCenterPx]:
+ * 36% of the window, measured from the top of the stage.
  * On a short view the center leaves the 36% band. The 16 dp gap wins: the circle shrinks
  * down to [NOVA_HALO_CIRCLE_MIN_DP], then it is omitted and the text block is capped.
  * The returned gap is never under 16 dp.

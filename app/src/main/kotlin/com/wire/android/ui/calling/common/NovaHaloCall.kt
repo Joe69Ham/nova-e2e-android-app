@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -917,7 +918,8 @@ fun NovaHaloStage(
 /**
  * Circle, name and card in one view.
  * [viewHeight] and [topInset] are set when this box is only the area above the ongoing
- * sheet: the 36% is still taken from the whole call view, not from the safe area.
+ * sheet. The 36% is taken from the window: this view is the area under the status bar,
+ * and the status-bar height shifts the center up inside that view.
  */
 @Composable
 internal fun NovaHaloAnchoredIdentity(
@@ -940,9 +942,13 @@ internal fun NovaHaloAnchoredIdentity(
     blurBackdrop: Boolean = true,
 ) {
     val wide = isCallWideLayout()
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Height of the status bar above this stage. Padding modifiers may already
+    // have consumed WindowInsets.statusBars; this value still reports the bar.
+    val topOffsetPx = WindowInsets.statusBarsIgnoringVisibility.getTop(density)
     // Ongoing audio already sits under the call top bar, so do not pad for the status bar again.
     val wordmarkTop = if (viewHeight == null) statusBar else 0.dp
     val cardBottom = if (viewHeight == null) {
@@ -1025,9 +1031,8 @@ internal fun NovaHaloAnchoredIdentity(
         val cardTopInView = with(this) { (topInsetPx + boxHeight - cardBottomPx - cardHeightPx).toDp().value }
         val topLimitInView = with(this) { (topInsetPx + wordmarkTopPx + wordmark.height).toDp().value }
         val centerPx = novaHaloCircleCenterPx(
-            windowHeightPx = viewHeightPx,
-            topInsetPx = statusBar.roundToPx(),
-            bottomInsetPx = navigationBar.roundToPx(),
+            stageHeightPx = viewHeightPx,
+            topOffsetPx = topOffsetPx,
         )
         val placed = novaHaloPlaceCircle(
             viewWidthDp = with(this) { boxWidth.toDp().value },
