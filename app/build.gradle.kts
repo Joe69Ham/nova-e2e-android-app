@@ -137,6 +137,21 @@ android {
         unitTests.all { test ->
             // Robolectric loads multiple Android SDKs in the test JVM, separate from the Gradle daemon.
             test.maxHeapSize = "2g"
+            // Paparazzi's layoutlib and Robolectric both rewrite Android framework classes.
+            // The plugin runs screenshots inside this same test task. Skip that class here so
+            // the normal worker never loads the bridge. -Pwire.paparazzi keeps only that class,
+            // and one class per JVM so an extra --tests pattern cannot share the worker.
+            val screenshotsOnly = providers.gradleProperty("wire.paparazzi").isPresent
+            if (screenshotsOnly) {
+                test.filter.includeTestsMatching(
+                    "com.wire.android.ui.calling.common.NovaHaloPaparazziTest",
+                )
+                test.setForkEvery(1L)
+            } else {
+                test.filter.excludeTestsMatching(
+                    "com.wire.android.ui.calling.common.NovaHaloPaparazziTest",
+                )
+            }
         }
         screenshotTests {
             imageDifferenceThreshold = 0.0001f // 0.01%

@@ -33,6 +33,9 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
@@ -52,6 +55,9 @@ import org.junit.Test
 /**
  * Layout shots for the six call states at the four Design D sizes.
  * Density is 160 so a pixel is one dp. Inspection mode skips RenderEffect and the camera view.
+ * The shots use the same content composables as the previews. The classification banner
+ * still reads [LocalViewModelStoreOwner] before it takes the inspection stub, so the
+ * snapshot provides an empty store and no Metro view model is created.
  * Reference images are not in the tree. Record them later with Joes OK.
  */
 class NovaHaloPaparazziTest {
@@ -138,6 +144,7 @@ class NovaHaloPaparazziTest {
                 val owners = remember { SnapshotOwners() }
                 CompositionLocalProvider(
                     LocalInspectionMode provides true,
+                    LocalViewModelStoreOwner provides owners,
                     LocalLifecycleOwner provides owners,
                     LocalOnBackPressedDispatcherOwner provides owners,
                     LocalActivityResultRegistryOwner provides owners,
@@ -175,10 +182,18 @@ private fun callState(cameraOn: Boolean) = CallState(
 
 /**
  * Paparazzi has no activity. The call screens register a back callback and a permission launcher
- * while they compose, so the snapshot supplies those owners. Inspection mode still skips the camera.
+ * while they compose, so the snapshot supplies those owners. The classification banner also
+ * requires a [ViewModelStoreOwner] before inspection mode can return its preview stub.
+ * Inspection mode still skips the camera.
  */
-private class SnapshotOwners : LifecycleOwner, OnBackPressedDispatcherOwner, ActivityResultRegistryOwner {
+private class SnapshotOwners :
+    LifecycleOwner,
+    OnBackPressedDispatcherOwner,
+    ActivityResultRegistryOwner,
+    ViewModelStoreOwner {
     private val registry = LifecycleRegistry(this)
+
+    override val viewModelStore: ViewModelStore = ViewModelStore()
 
     override val lifecycle: Lifecycle
         get() = registry
