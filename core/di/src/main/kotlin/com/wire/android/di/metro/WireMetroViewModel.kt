@@ -91,7 +91,7 @@ inline fun <reified VM, reified S> wireMetroViewModelAs(
         "No ViewModelStoreOwner was provided via LocalViewModelStoreOwner"
     },
     previewProvider: PreviewProvider = EmptyPreviewProvider,
-): S where VM : ViewModel, VM : S = previewProvider.findPreviewOr {
+): S where VM : ViewModel, VM : S = previewProvider.findPreviewOr<S> {
     wireMetroViewModelWithResolvedKey<VM>(
         owner = owner,
         resolvedKey = wireViewModelInstanceKey<VM>(instanceKey),
@@ -136,7 +136,7 @@ inline fun <
     },
     previewProvider: PreviewProvider = EmptyPreviewProvider,
     crossinline create: Factory.(CreationExtras) -> VM,
-): S where VM : ViewModel, VM : S = previewProvider.findPreviewOr {
+): S where VM : ViewModel, VM : S = previewProvider.findPreviewOr<S> {
     wireAssistedMetroViewModelWithResolvedKey<VM, Factory>(
         owner = owner,
         resolvedKey = wireViewModelInstanceKey<VM>(instanceKey),
