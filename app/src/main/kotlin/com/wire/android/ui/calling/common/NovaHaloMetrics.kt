@@ -22,6 +22,17 @@ import kotlin.math.min
 /** Center of the portrait circle, as a fraction of the full view height (not the safe area). */
 internal const val NOVA_HALO_CIRCLE_CENTER_FRACTION = 0.36f
 
+/**
+ * Circle center in window pixels. [topInsetPx] and [bottomInsetPx] pad the wordmark and the card.
+ * They are not removed from [windowHeightPx] first, so a 2400 px window with a 128 px status bar
+ * is still centered at 864 px.
+ */
+@Suppress("UNUSED_PARAMETER", "UnusedParameter")
+internal fun novaHaloCircleCenterPx(windowHeightPx: Int, topInsetPx: Int, bottomInsetPx: Int): Float {
+    if (windowHeightPx <= 0) return 0f
+    return windowHeightPx * NOVA_HALO_CIRCLE_CENTER_FRACTION
+}
+
 /** Circle diameter is 40% of the shorter side. On a tablet it is 40% of the width. */
 internal const val NOVA_HALO_CIRCLE_SIZE_FRACTION = 0.40f
 
@@ -42,6 +53,15 @@ internal const val NOVA_HALO_ACCENT_TO_STATUS_DP = 10f
 
 /** Status must stay at least this far above the glass card. This wins over the 36% center. */
 internal const val NOVA_HALO_STATUS_TO_CARD_DP = 16f
+
+/** Below this diameter the circle is omitted so the name and status can stay. */
+internal const val NOVA_HALO_CIRCLE_MIN_DP = 48f
+
+/** One name line at the phone size, before font scale. Matches the 36 sp line height. */
+internal const val NOVA_HALO_NAME_LINE_DP = 36f
+
+/** One status line at the phone size, before font scale. */
+internal const val NOVA_HALO_STATUS_LINE_DP = 20f
 
 internal const val NOVA_HALO_CENTER_TOLERANCE = 0.01f
 
@@ -75,9 +95,12 @@ internal fun novaHaloCircleDiameterDp(viewWidthDp: Float, viewHeightDp: Float, w
  * [textBelowCircleDp] is the measured block from the top of the name through the status.
  * The 24 dp gap from the circle edge is added here. [cardTopDp] and [topLimitDp] use the
  * same top-of-view coordinates as the center. [topLimitDp] is the bottom of the wordmark.
- * On a short view the center leaves the 36% band. The 16 dp gap wins: the circle shrinks,
- * down to nothing, and then the text block is capped. The returned gap is never under 16 dp.
+ * [wantedCenterDp] is that 36% point, from [novaHaloCircleCenterPx], in the same coordinates.
+ * On a short view the center leaves the 36% band. The 16 dp gap wins: the circle shrinks
+ * down to [NOVA_HALO_CIRCLE_MIN_DP], then it is omitted and the text block is capped.
+ * The returned gap is never under 16 dp.
  */
+@Suppress("LongParameterList")
 internal fun novaHaloPlaceCircle(
     viewWidthDp: Float,
     viewHeightDp: Float,
@@ -85,6 +108,7 @@ internal fun novaHaloPlaceCircle(
     textBelowCircleDp: Float,
     cardTopDp: Float,
     topLimitDp: Float = 0f,
+    wantedCenterDp: Float = Float.NaN,
 ): NovaHaloCirclePlacement {
     if (viewHeightDp <= 0f) {
         return NovaHaloCirclePlacement(0f, 0f, 0f, NOVA_HALO_STATUS_TO_CARD_DP, textLimitDp = 0f)
@@ -96,24 +120,59 @@ internal fun novaHaloPlaceCircle(
     val ceiling = cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - tail
     val low = floorTop + natural / 2f
     val high = ceiling - natural / 2f
-    val wanted = viewHeightDp * NOVA_HALO_CIRCLE_CENTER_FRACTION
+    val wanted = if (wantedCenterDp.isFinite()) {
+        wantedCenterDp
+    } else {
+        viewHeightDp * NOVA_HALO_CIRCLE_CENTER_FRACTION
+    }
     if (high >= low) {
         val center = wanted.coerceIn(low, high)
         val gap = cardTopDp - (center + natural / 2f + tail)
         return placement(viewHeightDp, natural, center, gap, text)
     }
-    if (ceiling >= floorTop) {
-        val diameter = min(natural, ceiling - floorTop)
+    val fitted = (ceiling - floorTop).coerceAtLeast(0f)
+    val diameter = min(natural, fitted)
+    if (diameter >= NOVA_HALO_CIRCLE_MIN_DP && ceiling >= floorTop) {
         val center = floorTop + diameter / 2f
         val gap = cardTopDp - (center + diameter / 2f + tail)
         return placement(viewHeightDp, diameter, center, gap, text)
     }
-    // Even a point-sized circle leaves the text across the card. Draw no circle and
-    // keep only the text that still ends 16 dp above the card.
+    // A circle under 48 dp would crowd the name. Omit it and keep the text that
+    // still ends 16 dp above the card.
     val center = floorTop
     val nameTop = center + NOVA_HALO_CIRCLE_TO_NAME_DP
     val textLimit = (cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - nameTop).coerceAtLeast(0f)
     return placement(viewHeightDp, 0f, center, NOVA_HALO_STATUS_TO_CARD_DP, textLimit)
+}
+
+/** One name line, the accent, and one status line. Grows with [fontScale]. */
+internal fun novaHaloIdentityFloorDp(fontScale: Float): Float {
+    val scale = when {
+        fontScale.isNaN() || fontScale < 1f -> 1f
+        else -> fontScale
+    }
+    return (NOVA_HALO_NAME_LINE_DP + NOVA_HALO_STATUS_LINE_DP) * scale +
+        NOVA_HALO_NAME_TO_ACCENT_DP +
+        NOVA_HALO_ACCENT_HEIGHT_DP +
+        NOVA_HALO_ACCENT_TO_STATUS_DP
+}
+
+/**
+ * Height the glass card may use after the system bars and the wordmark.
+ * The remainder keeps one name line, the accent, one status line, and the 16 dp gap.
+ */
+internal fun novaHaloCardViewportDp(
+    viewHeightDp: Float,
+    topChromeDp: Float,
+    bottomChromeDp: Float,
+    wordmarkDp: Float,
+    fontScale: Float,
+): Float {
+    if (viewHeightDp <= 0f) return 0f
+    val open = (viewHeightDp - topChromeDp - bottomChromeDp - wordmarkDp).coerceAtLeast(0f)
+    val lead = NOVA_HALO_CIRCLE_PAD_DP + NOVA_HALO_CIRCLE_TO_NAME_DP
+    val reserved = lead + novaHaloIdentityFloorDp(fontScale) + NOVA_HALO_STATUS_TO_CARD_DP
+    return (open - reserved).coerceAtLeast(0f)
 }
 
 private fun placement(
@@ -190,12 +249,15 @@ internal data class NovaHaloButtonFit(
     val primaryDp: Float,
     val gapDp: Float,
     val scrolls: Boolean,
+    val hideLabels: Boolean = false,
 )
 
 /**
  * One row of buttons. Five buttons start at the compact sizes (64 / 76).
- * The gap shrinks down to 4 dp before the diameters shrink. Nothing goes under 48 dp.
- * If 48 dp and a 4 dp gap still do not fit, [scrolls] is true and the row scrolls.
+ * The gap shrinks down to 4 dp, then the diameters shrink down to 44 dp.
+ * Below that the labels are hidden and the circles shrink further so the row,
+ * including hang-up at the end, stays on screen. A width of 0 still reports
+ * the 48 dp floor and scrolls, because nothing can be shown.
  */
 internal fun novaHaloFitButtons(
     contentWidthDp: Float,
@@ -211,26 +273,46 @@ internal fun novaHaloFitButtons(
     val gaps = (count - 1).coerceAtLeast(0)
     val designSum = designRegular * regulars + designPrimary * primaries
     val gapAtDesign = if (gaps == 0) 0f else (contentWidthDp - designSum) / gaps.toFloat()
-    val room = contentWidthDp - NOVA_HALO_ROW_GUTTER_DP * gaps
-    val minSum = NOVA_HALO_BUTTON_MIN_DP * count
-    val scaled = novaHaloScaleButtons(room, regulars, primaries, designPrimary / designRegular)
+    val gutter = NOVA_HALO_ROW_GUTTER_DP
+    val floor = NOVA_HALO_BUTTON_FLOOR_DP
+    val room = contentWidthDp - gutter * gaps
+    val minSum = floor * count
+    val scaled = novaHaloScaleButtons(room, regulars, primaries, designPrimary / designRegular, floor)
     val lone = if (primaries > 0) designPrimary else designRegular
-    val loneSize = min(lone, contentWidthDp).coerceAtLeast(NOVA_HALO_BUTTON_MIN_DP)
     return when {
         count == 0 -> NovaHaloButtonFit(0f, 0f, 0f, scrolls = false)
-        gaps == 0 -> NovaHaloButtonFit(loneSize, loneSize, 0f, scrolls = contentWidthDp < NOVA_HALO_BUTTON_MIN_DP)
-        gapAtDesign >= NOVA_HALO_ROW_GUTTER_DP ->
-            NovaHaloButtonFit(designRegular, designPrimary, gapAtDesign, scrolls = false)
-        room < minSum -> NovaHaloButtonFit(
+        contentWidthDp <= 0f -> NovaHaloButtonFit(
             regularDp = NOVA_HALO_BUTTON_MIN_DP,
             primaryDp = NOVA_HALO_BUTTON_MIN_DP,
-            gapDp = NOVA_HALO_ROW_GUTTER_DP,
+            gapDp = gutter,
             scrolls = true,
+            hideLabels = true,
         )
+        gaps == 0 && contentWidthDp < floor -> NovaHaloButtonFit(
+            regularDp = contentWidthDp,
+            primaryDp = contentWidthDp,
+            gapDp = 0f,
+            scrolls = false,
+            hideLabels = true,
+        )
+        gaps == 0 -> NovaHaloButtonFit(
+            regularDp = min(lone, contentWidthDp),
+            primaryDp = min(lone, contentWidthDp),
+            gapDp = 0f,
+            scrolls = false,
+        )
+        gapAtDesign >= gutter ->
+            NovaHaloButtonFit(designRegular, designPrimary, gapAtDesign, scrolls = false)
+        room < minSum -> {
+            val gap = if (contentWidthDp >= gutter * gaps) gutter else 0f
+            val usable = (contentWidthDp - gap * gaps).coerceAtLeast(0f)
+            val size = usable / count.toFloat()
+            NovaHaloButtonFit(size, size, gap, scrolls = false, hideLabels = true)
+        }
         else -> NovaHaloButtonFit(
-            regularDp = scaled.first.coerceAtLeast(NOVA_HALO_BUTTON_MIN_DP),
-            primaryDp = scaled.second.coerceAtLeast(NOVA_HALO_BUTTON_MIN_DP),
-            gapDp = NOVA_HALO_ROW_GUTTER_DP,
+            regularDp = scaled.first.coerceAtLeast(floor),
+            primaryDp = scaled.second.coerceAtLeast(floor),
+            gapDp = gutter,
             scrolls = false,
         )
     }
@@ -238,22 +320,23 @@ internal fun novaHaloFitButtons(
 
 private const val NOVA_HALO_FIVE_BUTTON_COUNT = 5
 
-/** Shrinks a row into [room] and keeps every circle at least 48 dp. */
+/** Shrinks a row into [room] and keeps every circle at least [floor]. */
 private fun novaHaloScaleButtons(
     room: Float,
     regulars: Int,
     primaries: Int,
     ratio: Float,
+    floor: Float,
 ): Pair<Float, Float> {
     val slots = regulars + ratio * primaries
-    var regular = if (slots <= 0f) NOVA_HALO_BUTTON_MIN_DP else room / slots
+    var regular = if (slots <= 0f) floor else room / slots
     var primary = regular * ratio
-    if (regular < NOVA_HALO_BUTTON_MIN_DP) {
-        regular = NOVA_HALO_BUTTON_MIN_DP
+    if (regular < floor) {
+        regular = floor
         primary = if (primaries > 0) (room - regular * regulars) / primaries else regular
     }
-    if (primary < NOVA_HALO_BUTTON_MIN_DP) {
-        primary = NOVA_HALO_BUTTON_MIN_DP
+    if (primary < floor) {
+        primary = floor
         regular = if (regulars > 0) (room - primary * primaries) / regulars else primary
     }
     return Pair(regular, primary)

@@ -25,10 +25,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,6 +37,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -215,15 +214,23 @@ abstract class CallActivity : BaseActivity() {
                         owner = sessionOwner,
                     )
                     WireTheme {
-                        Column(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+                        // Full window, including the status bar. The circle uses that height.
+                        // Status-bar insets stay available for the wordmark; they are not consumed here.
+                        // The connectivity line draws over the call instead of pushing the window down.
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .semantics { testTagsAsResourceId = true }
+                        ) {
+                            Content(request)
                             WireTopAppBar(
                                 commonTopAppBarState = commonTopAppBarViewModel.state,
                                 onRetrySyncClick = commonTopAppBarViewModel::retrySync,
                                 animateContentSize = false,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth(),
                             )
-                            Box(modifier = Modifier.consumeWindowInsets(WindowInsets.statusBars)) {
-                                Content(request)
-                            }
                         }
                     }
                 }

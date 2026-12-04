@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -204,7 +203,7 @@ internal fun OutgoingCallContent(
 /**
  * Outgoing video uses the same halo as audio. The camera fills the background only while it is on.
  * Snapshots skip the camera view. An audio call does not compose the preview, so it never clears one.
- * A preview this branch started is released when the branch leaves.
+ * Registering and clearing the preview stays inside [CallVideoPreview], as in 9f90d2e17.
  */
 @Composable
 private fun OutgoingCallBackdrop(
@@ -214,9 +213,6 @@ private fun OutgoingCallBackdrop(
 ) {
     val inspection = LocalInspectionMode.current
     if (novaHaloComposeOutgoingPreview(showCamera) && !inspection) {
-        DisposableEffect(Unit) {
-            onDispose { onSelfClearVideoPreview() }
-        }
         Box(modifier = Modifier.fillMaxSize()) {
             CallVideoPreview(
                 isCameraOn = true,

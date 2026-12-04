@@ -489,4 +489,101 @@ class NovaHaloFormatTest {
         assertTrue(nameTop + placed.textLimitDp <= cardTop - NOVA_HALO_STATUS_TO_CARD_DP + 0.01f)
         assertTrue(placed.textLimitDp > 0f)
     }
+
+    @Test
+    fun givenStatusAndNavigationInsets_thenTheCircleCenterIs36PercentOfTheWindow() {
+        val windowPx = 2400
+        val topPx = 128
+        val bottomPx = 63
+        val center = novaHaloCircleCenterPx(windowPx, topPx, bottomPx)
+        assertEquals(864f, center, windowPx * NOVA_HALO_CENTER_TOLERANCE)
+        val measuredFromBelowTheStatusBar = topPx + (windowPx - topPx) * NOVA_HALO_CIRCLE_CENTER_FRACTION
+        assertTrue(center < measuredFromBelowTheStatusBar - windowPx * NOVA_HALO_CENTER_TOLERANCE)
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 1080f,
+            viewHeightDp = windowPx.toFloat(),
+            wide = false,
+            textBelowCircleDp = 76f,
+            cardTopDp = windowPx - bottomPx - 180f,
+            topLimitDp = topPx + 48f,
+            wantedCenterDp = center,
+        )
+        assertEquals(864f, placed.centerYDp, windowPx * NOVA_HALO_CENTER_TOLERANCE)
+        assertEquals(NOVA_HALO_CIRCLE_CENTER_FRACTION, placed.centerFraction, NOVA_HALO_CENTER_TOLERANCE)
+        assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP)
+    }
+
+    @Test
+    fun givenAShortWindowAfterSystemBars_thenTheNameAndStatusKeepALine() {
+        val fontScale = 2f
+        val viewHeight = 360f
+        val topChrome = 24f
+        val bottomChrome = 48f
+        val wordmark = 32f
+        val floor = novaHaloIdentityFloorDp(fontScale)
+        val viewport = novaHaloCardViewportDp(viewHeight, topChrome, bottomChrome, wordmark, fontScale)
+        assertEquals(132f, floor, 0.01f)
+        assertTrue(viewport > 0f)
+        val cardTop = viewHeight - bottomChrome - viewport
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 640f,
+            viewHeightDp = viewHeight,
+            wide = false,
+            textBelowCircleDp = floor + 80f,
+            cardTopDp = cardTop,
+            topLimitDp = topChrome + wordmark,
+        )
+        assertTrue(placed.diameterDp == 0f || placed.diameterDp + 0.01f >= NOVA_HALO_CIRCLE_MIN_DP)
+        assertTrue(placed.statusToCardDp + 0.01f >= NOVA_HALO_STATUS_TO_CARD_DP)
+        assertTrue(placed.textLimitDp + 0.01f >= floor)
+        val nameTop = placed.centerYDp + if (placed.diameterDp == 0f) {
+            NOVA_HALO_CIRCLE_TO_NAME_DP
+        } else {
+            placed.diameterDp / 2f + NOVA_HALO_CIRCLE_TO_NAME_DP
+        }
+        assertTrue(nameTop + floor <= cardTop - NOVA_HALO_STATUS_TO_CARD_DP + 0.05f)
+    }
+
+    @Test
+    fun givenFiveButtonsAt300And320Dp_thenTheRowDoesNotScrollAndHangUpStaysVisible() {
+        listOf(300f, 320f).forEach { window ->
+            val content = novaHaloStageContentWidthDp(window)
+            listOf(1, 2).forEach { primaries ->
+                val fit = novaHaloFitButtons(content, buttonCount = 5, primaryCount = primaries)
+                assertFalse(fit.scrolls)
+                assertFalse(fit.hideLabels)
+                assertEquals(NOVA_HALO_ROW_GUTTER_DP, fit.gapDp)
+                assertTrue(fit.regularDp + 0.01f >= NOVA_HALO_BUTTON_FLOOR_DP)
+                assertTrue(fit.primaryDp + 0.01f >= NOVA_HALO_BUTTON_FLOOR_DP)
+                val row = (5 - primaries) * fit.regularDp + primaries * fit.primaryDp + 4f * fit.gapDp
+                assertTrue(row <= content + 0.05f)
+                val plan = novaHaloResolveCard(
+                    controlsWidthDp = content,
+                    viewportHeightDp = 640f,
+                    fontScale = 1f,
+                    buttonCount = 5,
+                    primaryCount = primaries,
+                )
+                assertFalse(plan.scrolls)
+                assertTrue(plan.showLabels)
+            }
+        }
+        assertEquals(44f, novaHaloFitButtons(novaHaloStageContentWidthDp(300f), 5, 1).regularDp, 0.01f)
+        val tight = novaHaloStageContentWidthDp(240f)
+        val squeezed = novaHaloFitButtons(tight, buttonCount = 5, primaryCount = 1)
+        assertFalse(squeezed.scrolls)
+        assertTrue(squeezed.hideLabels)
+        assertTrue(squeezed.regularDp > 0f)
+        val squeezedRow = 4f * squeezed.regularDp + squeezed.primaryDp + 4f * squeezed.gapDp
+        assertTrue(squeezedRow <= tight + 0.05f)
+        val tightPlan = novaHaloResolveCard(
+            controlsWidthDp = tight,
+            viewportHeightDp = 640f,
+            fontScale = 1f,
+            buttonCount = 5,
+            primaryCount = 1,
+        )
+        assertFalse(tightPlan.scrolls)
+        assertFalse(tightPlan.showLabels)
+    }
 }
