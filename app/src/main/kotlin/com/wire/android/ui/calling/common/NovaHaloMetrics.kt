@@ -50,6 +50,8 @@ internal data class NovaHaloCirclePlacement(
     val centerYDp: Float,
     val centerFraction: Float,
     val statusToCardDp: Float,
+    /** How much of the measured text block may be drawn. The rest is clipped so the card stays clear. */
+    val textLimitDp: Float = Float.POSITIVE_INFINITY,
 )
 
 /**
@@ -73,8 +75,8 @@ internal fun novaHaloCircleDiameterDp(viewWidthDp: Float, viewHeightDp: Float, w
  * [textBelowCircleDp] is the measured block from the top of the name through the status.
  * The 24 dp gap from the circle edge is added here. [cardTopDp] and [topLimitDp] use the
  * same top-of-view coordinates as the center. [topLimitDp] is the bottom of the wordmark.
- * On a short view the center leaves the 36% band. The 16 dp gap wins, and the circle shrinks
- * if moving it would cover the wordmark.
+ * On a short view the center leaves the 36% band. The 16 dp gap wins: the circle shrinks,
+ * down to nothing, and then the text block is capped. The returned gap is never under 16 dp.
  */
 internal fun novaHaloPlaceCircle(
     viewWidthDp: Float,
@@ -85,21 +87,33 @@ internal fun novaHaloPlaceCircle(
     topLimitDp: Float = 0f,
 ): NovaHaloCirclePlacement {
     if (viewHeightDp <= 0f) {
-        return NovaHaloCirclePlacement(0f, 0f, 0f, 0f)
+        return NovaHaloCirclePlacement(0f, 0f, 0f, NOVA_HALO_STATUS_TO_CARD_DP, textLimitDp = 0f)
     }
     val natural = novaHaloCircleDiameterDp(viewWidthDp, viewHeightDp, wide)
-    val tail = NOVA_HALO_CIRCLE_TO_NAME_DP + textBelowCircleDp.coerceAtLeast(0f)
+    val text = textBelowCircleDp.coerceAtLeast(0f)
+    val tail = NOVA_HALO_CIRCLE_TO_NAME_DP + text
     val floorTop = topLimitDp + NOVA_HALO_CIRCLE_PAD_DP
     val ceiling = cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - tail
     val low = floorTop + natural / 2f
     val high = ceiling - natural / 2f
     val wanted = viewHeightDp * NOVA_HALO_CIRCLE_CENTER_FRACTION
-    val fits = high >= low
-    val room = (ceiling - floorTop).coerceAtLeast(0f)
-    val diameter = if (fits) natural else min(natural, room)
-    val center = if (fits) wanted.coerceIn(low, high) else floorTop + diameter / 2f
-    val gap = cardTopDp - (center + diameter / 2f + tail)
-    return placement(viewHeightDp, diameter, center, gap)
+    if (high >= low) {
+        val center = wanted.coerceIn(low, high)
+        val gap = cardTopDp - (center + natural / 2f + tail)
+        return placement(viewHeightDp, natural, center, gap, text)
+    }
+    if (ceiling >= floorTop) {
+        val diameter = min(natural, ceiling - floorTop)
+        val center = floorTop + diameter / 2f
+        val gap = cardTopDp - (center + diameter / 2f + tail)
+        return placement(viewHeightDp, diameter, center, gap, text)
+    }
+    // Even a point-sized circle leaves the text across the card. Draw no circle and
+    // keep only the text that still ends 16 dp above the card.
+    val center = floorTop
+    val nameTop = center + NOVA_HALO_CIRCLE_TO_NAME_DP
+    val textLimit = (cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - nameTop).coerceAtLeast(0f)
+    return placement(viewHeightDp, 0f, center, NOVA_HALO_STATUS_TO_CARD_DP, textLimit)
 }
 
 private fun placement(
@@ -107,11 +121,13 @@ private fun placement(
     diameterDp: Float,
     centerYDp: Float,
     statusToCardDp: Float,
+    textLimitDp: Float,
 ): NovaHaloCirclePlacement = NovaHaloCirclePlacement(
     diameterDp = diameterDp,
     centerYDp = centerYDp,
-    centerFraction = centerYDp / viewHeightDp,
-    statusToCardDp = statusToCardDp,
+    centerFraction = if (viewHeightDp == 0f) 0f else centerYDp / viewHeightDp,
+    statusToCardDp = statusToCardDp.coerceAtLeast(NOVA_HALO_STATUS_TO_CARD_DP),
+    textLimitDp = textLimitDp,
 )
 
 /**
@@ -121,6 +137,19 @@ private fun placement(
  */
 internal fun novaHaloMayStartSelfPreview(outgoing: Boolean, cameraOn: Boolean): Boolean =
     outgoing && cameraOn
+
+/**
+ * Incoming video must not hand the portrait a contact photo.
+ * 58761 hid that photo whenever the camera status was set. The initials circle stays.
+ */
+internal fun novaHaloPassContactPhoto(cameraOn: Boolean): Boolean =
+    novaHaloMayLoadProfilePicture(cameraPreview = cameraOn)
+
+/**
+ * The outgoing screen composes the camera preview only while the camera is on.
+ * Composing it with the camera off clears a preview during composition, which an audio call never did.
+ */
+internal fun novaHaloComposeOutgoingPreview(cameraOn: Boolean): Boolean = cameraOn
 
 /**
  * Ongoing self tile. The camera preview view is built only after the call is established.

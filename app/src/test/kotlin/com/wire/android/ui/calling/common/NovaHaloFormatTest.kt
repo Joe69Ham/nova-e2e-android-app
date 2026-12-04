@@ -421,4 +421,72 @@ class NovaHaloFormatTest {
         assertTrue(blurOff.opaque)
         assertFalse(blurOff.blur)
     }
+
+    @Test
+    fun givenIncomingVideo_thenTheContactPhotoIsNotPassed() {
+        assertFalse(novaHaloPassContactPhoto(cameraOn = true))
+        assertTrue(novaHaloPassContactPhoto(cameraOn = false))
+    }
+
+    @Test
+    fun givenOutgoingAudio_thenTheCameraPreviewIsNotComposed() {
+        assertFalse(novaHaloComposeOutgoingPreview(cameraOn = false))
+        assertTrue(novaHaloComposeOutgoingPreview(cameraOn = true))
+    }
+
+    @Test
+    fun givenSixVideoButtonsAt320Dp_thenTheRowFitsAndHangUpStaysVisible() {
+        val row = novaHaloCompactRow(availableWidthDp = 320f, buttonCount = 6)
+        assertEquals(50f, row.buttonDp)
+        assertEquals(NOVA_HALO_ROW_GUTTER_DP, row.gapDp)
+        assertFalse(row.scrolls)
+        assertTrue(row.buttonDp >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(6f * row.buttonDp + 5f * row.gapDp <= 320f)
+        assertTrue(novaHaloCompactHangUpVisible(availableWidthDp = 320f, buttonCount = 6))
+
+        val five = novaHaloCompactRow(availableWidthDp = 360f, buttonCount = 5)
+        assertEquals(NOVA_HALO_VIDEO_BUTTON_DP, five.buttonDp)
+        assertEquals(NOVA_HALO_VIDEO_GAP_DP, five.gapDp)
+        assertFalse(five.scrolls)
+
+        val narrow = novaHaloCompactRow(availableWidthDp = 240f, buttonCount = 5)
+        assertEquals(NOVA_HALO_BUTTON_MIN_DP, narrow.buttonDp)
+        assertEquals(NOVA_HALO_ROW_GUTTER_DP, narrow.gapDp)
+        assertTrue(narrow.scrolls)
+        assertFalse(novaHaloCompactHangUpVisible(availableWidthDp = 240f, buttonCount = 5))
+    }
+
+    @Test
+    fun givenNoViewHeight_thenTheStatusGapStaysAt16() {
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 360f,
+            viewHeightDp = 0f,
+            wide = false,
+            textBelowCircleDp = 80f,
+            cardTopDp = 100f,
+            topLimitDp = 20f,
+        )
+        assertEquals(NOVA_HALO_STATUS_TO_CARD_DP, placed.statusToCardDp)
+        assertEquals(0f, placed.diameterDp)
+        assertEquals(0f, placed.textLimitDp)
+        assertEquals(0f, placed.centerFraction)
+    }
+
+    @Test
+    fun givenTextThatStillCrossesTheCard_thenTheCircleGoesAndTheTextIsCapped() {
+        val cardTop = 160f
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 400f,
+            viewHeightDp = 300f,
+            wide = false,
+            textBelowCircleDp = 200f,
+            cardTopDp = cardTop,
+            topLimitDp = 40f,
+        )
+        assertEquals(0f, placed.diameterDp)
+        assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP)
+        val nameTop = placed.centerYDp + NOVA_HALO_CIRCLE_TO_NAME_DP
+        assertTrue(nameTop + placed.textLimitDp <= cardTop - NOVA_HALO_STATUS_TO_CARD_DP + 0.01f)
+        assertTrue(placed.textLimitDp > 0f)
+    }
 }

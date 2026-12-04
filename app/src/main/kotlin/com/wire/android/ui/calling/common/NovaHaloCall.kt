@@ -84,6 +84,7 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
@@ -242,6 +243,7 @@ fun NovaHaloPortrait(
     maxSize: Dp = Dp.Unspecified,
     diameter: Dp? = null,
     drawInitials: Boolean = true,
+    allowProfilePicture: Boolean = true,
 ) {
     val config = LocalConfiguration.current
     val wide = isCallWideLayout()
@@ -273,7 +275,11 @@ fun NovaHaloPortrait(
                 modifier = Modifier.alpha(dimAlpha),
             )
         }
-        val painter = rememberCallAvatarPainter(avatarAsset, showPictureInPreview)
+        // A set camera status passes allowProfilePicture false, so this does not load the contact photo.
+        val painter = rememberCallAvatarPainter(
+            avatarAsset = avatarAsset.takeIf { allowProfilePicture },
+            showPictureInPreview = showPictureInPreview && allowProfilePicture,
+        )
         val desaturate = if (phase == NovaHaloPhase.Dimmed) {
             ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.35f) })
         } else {
@@ -709,23 +715,21 @@ fun NovaHaloCompactControlBar(
         // Receiver only. A lambda parameter is a second argument and does not match this overload.
         val boxMaxWidth = maxWidth
         val count = buttons.size
-        val sizeDp = novaHaloCompactButtonDp(boxMaxWidth.value, count)
-        val gaps = NOVA_HALO_VIDEO_GAP_DP * (count - 1).coerceAtLeast(0)
-        val scrolls = boxMaxWidth.value < sizeDp * count + gaps
+        val row = novaHaloCompactRow(boxMaxWidth.value, count)
         val glass = rememberNovaHaloGlassFlags()
         Row(
-            modifier = if (scrolls) {
+            modifier = if (row.scrolls) {
                 Modifier.horizontalScroll(rememberScrollState())
             } else {
                 Modifier.fillMaxWidth()
             },
-            horizontalArrangement = Arrangement.spacedBy(NOVA_HALO_VIDEO_GAP_DP.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(row.gapDp.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             buttons.forEach { button ->
                 NovaHaloRoundButton(
                     button = button,
-                    size = sizeDp.dp,
+                    size = row.buttonDp.dp,
                     showLabel = false,
                     labelLines = 0,
                     glass = glass,
@@ -778,17 +782,16 @@ private fun NovaHaloRoundButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val strongAlpha = if (glass.opaque) {
-        1f
-    } else {
-        NOVA_HALO_STRONG_BUTTON_ALPHA + if (pressed) NOVA_HALO_PRESS_ALPHA else 0f
-    }
+    val press = if (pressed && !glass.opaque) NOVA_HALO_PRESS_ALPHA else 0f
+    val strongAlpha = if (glass.opaque) 1f else (NOVA_HALO_STRONG_BUTTON_ALPHA + press).coerceAtMost(1f)
+    val neutralAlpha = (NOVA_HALO_NEUTRAL_BUTTON_ALPHA + press).coerceAtMost(1f)
     val fill = when (button.style) {
-        NovaHaloButtonStyle.Neutral -> if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.NeutralButton
+        NovaHaloButtonStyle.Neutral -> if (glass.opaque) NovaHalo.OpaqueCard else Color.White.copy(alpha = neutralAlpha)
         NovaHaloButtonStyle.Active -> Color.White
         NovaHaloButtonStyle.Accept -> NovaHalo.AcceptBlue.copy(alpha = strongAlpha)
         NovaHaloButtonStyle.Danger -> NovaHalo.Red.copy(alpha = strongAlpha)
     }
+    val veil = if (glass.opaque) Color.Transparent else NovaHalo.Veil.copy(alpha = NOVA_HALO_BUTTON_VEIL_ALPHA)
     val iconTint = if (button.style == NovaHaloButtonStyle.Active) NovaHalo.ActiveIcon else Color.White
     val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.NeutralBorder
     Column(
@@ -814,6 +817,7 @@ private fun NovaHaloRoundButton(
             modifier = Modifier
                 .requiredSize(size)
                 .clip(CircleShape)
+                .background(veil)
                 .background(fill)
                 .border(1.dp, borderColor, CircleShape)
                 .novaHaloGloss()
@@ -861,6 +865,7 @@ fun NovaHaloStage(
     statusColor: Color = NovaHalo.TextSecondary,
     liveDot: Boolean = false,
     showPictureInPreview: Boolean = false,
+    allowProfilePicture: Boolean = true,
     topStart: @Composable () -> Unit = {},
     nameTrailing: @Composable RowScope.() -> Unit = {},
     belowTitle: @Composable () -> Unit = {},
@@ -887,6 +892,7 @@ fun NovaHaloStage(
                 statusColor = statusColor,
                 liveDot = liveDot,
                 showPictureInPreview = showPictureInPreview,
+                allowProfilePicture = allowProfilePicture,
                 nameTrailing = nameTrailing,
                 belowTitle = belowTitle,
                 blurBackdrop = blurBackdrop,
@@ -920,6 +926,7 @@ internal fun NovaHaloAnchoredIdentity(
     statusColor: Color = NovaHalo.TextSecondary,
     liveDot: Boolean = false,
     showPictureInPreview: Boolean = false,
+    allowProfilePicture: Boolean = true,
     nameTrailing: @Composable RowScope.() -> Unit = {},
     belowTitle: @Composable () -> Unit = {},
     viewHeight: Dp? = null,
@@ -938,6 +945,18 @@ internal fun NovaHaloAnchoredIdentity(
     } else {
         0.dp
     }
+    val titleBlock: @Composable () -> Unit = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            NovaHaloTitle(
+                name = name,
+                status = status,
+                statusColor = statusColor,
+                liveDot = liveDot,
+                nameTrailing = nameTrailing,
+            )
+            belowTitle()
+        }
+    }
     SubcomposeLayout(modifier) { constraints ->
         val boxWidth = constraints.maxWidth
         val boxHeight = constraints.maxHeight
@@ -955,18 +974,9 @@ internal fun NovaHaloAnchoredIdentity(
         val wordmark = subcompose("wordmark") { NovaHaloWordmark() }
             .first()
             .measure(loose.copy(maxWidth = boxWidth))
-        val title = subcompose("title") {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                NovaHaloTitle(
-                    name = name,
-                    status = status,
-                    statusColor = statusColor,
-                    liveDot = liveDot,
-                    nameTrailing = nameTrailing,
-                )
-                belowTitle()
-            }
-        }.first().measure(loose.copy(maxWidth = boxWidth - sideInsetPx * 2))
+        val title = subcompose("title") { titleBlock() }
+            .first()
+            .measure(loose.copy(maxWidth = boxWidth - sideInsetPx * 2))
         val controlsWidth = novaHaloCardInnerWidthDp(with(this) { cardMaxPx.toDp().value }, wide)
         val plan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
@@ -996,6 +1006,29 @@ internal fun NovaHaloAnchoredIdentity(
             topLimitDp = topLimitInView,
         )
         val diameterPx = placed.diameterDp.dp.roundToPx()
+        val measuredTextDp = title.height.toDp().value
+        val limitText = placed.textLimitDp + 0.5f < measuredTextDp
+        val shownTitle = when {
+            placed.textLimitDp <= 0f -> null
+            limitText -> {
+                val limitDp = placed.textLimitDp.dp
+                val limitPx = limitDp.roundToPx()
+                subcompose("title-limited") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(limitDp)
+                            .clipToBounds()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        titleBlock()
+                    }
+                }.first().measure(
+                    loose.copy(maxWidth = boxWidth - sideInsetPx * 2, maxHeight = limitPx.coerceAtLeast(0))
+                )
+            }
+            else -> title
+        }
         val portrait = if (diameterPx > 0) {
             subcompose("portrait") {
                 NovaHaloPortrait(
@@ -1004,6 +1037,7 @@ internal fun NovaHaloAnchoredIdentity(
                     accentId = accentId,
                     phase = phase,
                     showPictureInPreview = showPictureInPreview,
+                    allowProfilePicture = allowProfilePicture,
                     diameter = placed.diameterDp.dp,
                 )
             }.first().measure(loose)
@@ -1020,8 +1054,10 @@ internal fun NovaHaloAnchoredIdentity(
                 picture.place(pictureX, pictureY)
             }
             val nameTop = centerInBox + diameterPx / 2 + NOVA_HALO_CIRCLE_TO_NAME_DP.dp.roundToPx()
-            val titleX = (boxWidth - title.width) / 2
-            title.place(titleX, nameTop)
+            shownTitle?.let { block ->
+                val titleX = (boxWidth - block.width) / 2
+                block.place(titleX, nameTop)
+            }
             card?.let { controlCard ->
                 val cardX = (boxWidth - controlCard.width) / 2
                 // A card taller than the view keeps its bottom on screen, so the buttons stay tappable.
@@ -1499,6 +1535,10 @@ internal const val NOVA_HALO_BLUR_RADIUS_DP = 20f
 
 internal const val NOVA_HALO_STRONG_BUTTON_ALPHA = 0.70f
 
+internal const val NOVA_HALO_NEUTRAL_BUTTON_ALPHA = 0.40f
+
+internal const val NOVA_HALO_BUTTON_VEIL_ALPHA = 0.40f
+
 internal const val NOVA_HALO_PRESS_ALPHA = 0.12f
 
 internal const val NOVA_HALO_DISABLED_ALPHA = 0.4f
@@ -1700,17 +1740,48 @@ fun novaHaloOngoingActionsVisible(
 fun novaHaloCompactBarHeightDp(availableWidthDp: Float, buttonCount: Int): Float =
     NOVA_HALO_VIDEO_PAD_TOP_DP + novaHaloCompactButtonDp(availableWidthDp, buttonCount) + NOVA_HALO_VIDEO_PAD_BOTTOM_DP
 
-fun novaHaloCompactButtonDp(availableWidthDp: Float, buttonCount: Int): Float {
-    if (buttonCount <= 0) return 0f
-    val gaps = NOVA_HALO_VIDEO_GAP_DP * (buttonCount - 1).toFloat()
-    val fitted = if (availableWidthDp <= 0f) {
-        0f
-    } else {
-        (availableWidthDp - gaps) / buttonCount.toFloat()
+internal data class NovaHaloCompactRow(
+    val buttonDp: Float,
+    val gapDp: Float,
+    val scrolls: Boolean,
+)
+
+/**
+ * One video-bar row. The gap shrinks to 4 dp before the circles shrink, and nothing goes under 48 dp.
+ * The row scrolls only when even that floor is wider than [availableWidthDp]. Hang-up is last,
+ * so a row that does not scroll keeps it on screen.
+ */
+internal fun novaHaloCompactRow(availableWidthDp: Float, buttonCount: Int): NovaHaloCompactRow {
+    if (buttonCount <= 0) return NovaHaloCompactRow(0f, 0f, scrolls = false)
+    val gaps = buttonCount - 1
+    if (gaps == 0) {
+        val size = availableWidthDp.coerceAtMost(NOVA_HALO_VIDEO_BUTTON_DP).coerceAtLeast(NOVA_HALO_BUTTON_MIN_DP)
+        return NovaHaloCompactRow(size, 0f, scrolls = availableWidthDp < NOVA_HALO_BUTTON_MIN_DP)
     }
-    // Never hand the row a circle smaller than 48 dp. A short width scrolls instead.
-    return minOf(NOVA_HALO_VIDEO_BUTTON_DP, fitted).coerceAtLeast(NOVA_HALO_BUTTON_MIN_DP)
+    val designSum = NOVA_HALO_VIDEO_BUTTON_DP * buttonCount
+    val gapAtDesign = (availableWidthDp - designSum) / gaps.toFloat()
+    if (gapAtDesign >= NOVA_HALO_VIDEO_GAP_DP) {
+        return NovaHaloCompactRow(NOVA_HALO_VIDEO_BUTTON_DP, NOVA_HALO_VIDEO_GAP_DP, scrolls = false)
+    }
+    val minGaps = NOVA_HALO_ROW_GUTTER_DP * gaps
+    if (availableWidthDp >= designSum + minGaps) {
+        val gap = (availableWidthDp - designSum) / gaps.toFloat()
+        return NovaHaloCompactRow(NOVA_HALO_VIDEO_BUTTON_DP, gap, scrolls = false)
+    }
+    val minSum = NOVA_HALO_BUTTON_MIN_DP * buttonCount + minGaps
+    if (availableWidthDp >= minSum && availableWidthDp > 0f) {
+        val size = (availableWidthDp - minGaps) / buttonCount.toFloat()
+        return NovaHaloCompactRow(size, NOVA_HALO_ROW_GUTTER_DP, scrolls = false)
+    }
+    return NovaHaloCompactRow(NOVA_HALO_BUTTON_MIN_DP, NOVA_HALO_ROW_GUTTER_DP, scrolls = true)
 }
+
+/** Hang-up is the last button. It stays on screen when the row does not have to scroll. */
+internal fun novaHaloCompactHangUpVisible(availableWidthDp: Float, buttonCount: Int): Boolean =
+    !novaHaloCompactRow(availableWidthDp, buttonCount).scrolls
+
+fun novaHaloCompactButtonDp(availableWidthDp: Float, buttonCount: Int): Float =
+    novaHaloCompactRow(availableWidthDp, buttonCount).buttonDp
 
 /** Motion only while ringing, and only when the system has not switched animations off. */
 fun novaHaloRingAnimates(phase: NovaHaloPhase, systemAnimationsEnabled: Boolean): Boolean =

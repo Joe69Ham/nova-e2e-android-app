@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -42,6 +43,7 @@ import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.novaHaloComposeOutgoingPreview
 import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
@@ -201,7 +203,8 @@ internal fun OutgoingCallContent(
 
 /**
  * Outgoing video uses the same halo as audio. The camera fills the background only while it is on.
- * Snapshots skip the camera view. Turning the camera off still clears a preview that was started.
+ * Snapshots skip the camera view. An audio call does not compose the preview, so it never clears one.
+ * A preview this branch started is released when the branch leaves.
  */
 @Composable
 private fun OutgoingCallBackdrop(
@@ -210,7 +213,10 @@ private fun OutgoingCallBackdrop(
     onSelfClearVideoPreview: () -> Unit,
 ) {
     val inspection = LocalInspectionMode.current
-    if (showCamera && !inspection) {
+    if (novaHaloComposeOutgoingPreview(showCamera) && !inspection) {
+        DisposableEffect(Unit) {
+            onDispose { onSelfClearVideoPreview() }
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             CallVideoPreview(
                 isCameraOn = true,
@@ -224,13 +230,6 @@ private fun OutgoingCallBackdrop(
         NovaHaloBackdrop()
         if (showCamera) {
             Box(modifier = Modifier.fillMaxSize().background(NovaHalo.CameraVeil))
-        }
-        if (!inspection) {
-            CallVideoPreview(
-                isCameraOn = false,
-                onVideoPreviewCreated = onVideoPreviewCreated,
-                onSelfClearVideoPreview = onSelfClearVideoPreview,
-            )
         }
     }
 }

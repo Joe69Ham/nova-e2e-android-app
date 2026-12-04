@@ -98,7 +98,6 @@ import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloCompactControlBar
-import com.wire.android.ui.calling.common.NovaHaloEncryptionLine
 import com.wire.android.ui.calling.common.NovaHaloFittingControls
 import com.wire.android.ui.calling.common.NovaHaloStageFrame
 import com.wire.android.ui.calling.common.ObserveRotation
@@ -419,7 +418,6 @@ private fun OngoingCallContent(
             OngoingCallTopBar(
                 conversationName = callDisplayName(callState.conversationName),
                 isCbrEnabled = callState.isCbrEnabled,
-                showEncryption = !audioOnly,
                 onCollapse = onCollapse,
                 protocolInfo = callState.protocolInfo,
                 mlsVerificationStatus = callState.mlsVerificationStatus,
@@ -471,8 +469,6 @@ private fun OngoingCallContent(
                 isGroupCall = isGroupCall,
                 compactBar = !audioOnly,
                 topBarHeightPx = topBarHeight,
-                isOnFrontCamera = callState.isOnFrontCamera,
-                flipCamera = flipCamera,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
                 onHangUpCall = hangUpCall,
@@ -680,7 +676,6 @@ private fun OngoingCallContent(
 private fun OngoingCallTopBar(
     conversationName: String,
     isCbrEnabled: Boolean,
-    showEncryption: Boolean,
     protocolInfo: Conversation.ProtocolInfo?,
     mlsVerificationStatus: Conversation.VerificationStatus?,
     proteusVerificationStatus: Conversation.VerificationStatus?,
@@ -739,10 +734,6 @@ private fun OngoingCallTopBar(
                 style = MaterialTheme.wireTypography.title03,
             )
         }
-        // Video and group video keep the old top bar. The encryption line is said once, here.
-        if (showEncryption) {
-            NovaHaloEncryptionLine(modifier = Modifier.padding(bottom = dimensions().spacing4x))
-        }
     }
 }
 
@@ -763,8 +754,6 @@ private fun CallingControls(
     onToggleVideo: () -> Unit,
     onCallReactionsClick: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
-    flipCamera: () -> Unit,
-    isOnFrontCamera: Boolean,
     topBarHeightPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
@@ -794,26 +783,9 @@ private fun CallingControls(
     } else {
         null
     }
-    val switch = NovaHaloButton(
-        icon = R.drawable.ic_flip_camera,
-        label = stringResource(R.string.calling_halo_switch),
-        contentDescription = stringResource(
-            if (isOnFrontCamera) {
-                R.string.content_description_calling_flip_camera_off
-            } else {
-                R.string.content_description_calling_flip_camera_on
-            }
-        ),
-        style = NovaHaloButtonStyle.Neutral,
-        onClick = flipCamera,
-    )
-    // Group keeps microphone, speaker, camera, leave. One-to-one video adds switch.
-    // Audio keeps the 58761 order: microphone, camera, speaker, end.
-    val buttons = when {
-        isGroupCall -> listOfNotNull(mic, speaker, camera, reactions, end)
-        compactBar -> listOfNotNull(mic, camera, switch, speaker, reactions, end)
-        else -> listOfNotNull(mic, camera, speaker, reactions, end)
-    }
+    // 58761 order for every call: microphone, camera, speaker, reactions, hang up.
+    // The camera switch stays on the self tile. Group does not swap speaker and camera.
+    val buttons = listOfNotNull(mic, camera, speaker, reactions, end)
     val density = LocalDensity.current
     val topBarDp = with(density) { topBarHeightPx.toDp().value }
     val navigationDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
@@ -973,7 +945,6 @@ fun PreviewOngoingCallTopBar() = WireTheme {
     OngoingCallTopBar(
         conversationName = "Default",
         isCbrEnabled = true,
-        showEncryption = false,
         protocolInfo = null,
         mlsVerificationStatus = null,
         proteusVerificationStatus = null,
@@ -989,7 +960,6 @@ fun PreviewOngoingCallTopBarWithPoorQuality() = WireTheme {
     OngoingCallTopBar(
         conversationName = "Default",
         isCbrEnabled = true,
-        showEncryption = false,
         protocolInfo = null,
         mlsVerificationStatus = null,
         proteusVerificationStatus = null,

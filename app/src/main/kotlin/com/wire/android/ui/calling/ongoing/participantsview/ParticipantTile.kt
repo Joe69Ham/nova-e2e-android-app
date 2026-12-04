@@ -244,12 +244,12 @@ private val activeSpeakerBorderModifier
         .border(
             width = dimensions().spacing3x,
             shape = RoundedCornerShape(dimensions().corner8x),
-            color = com.wire.android.ui.calling.common.NovaHalo.Teal
+            color = colorsScheme().primary
         )
         .border(
             width = dimensions().spacing6x,
             shape = RoundedCornerShape(dimensions().corner9x),
-            color = Color.Transparent
+            color = colorsScheme().background
         )
 
 @Composable
@@ -431,10 +431,10 @@ private fun UsernameTile(
     modifier: Modifier = Modifier,
 ) {
     val color =
-        if (isSpeaking) com.wire.android.ui.calling.common.NovaHalo.Teal else darkColorsScheme().inverseOnSurface
+        if (isSpeaking) colorsScheme().primary else darkColorsScheme().inverseOnSurface
     val nameLabelColor =
         when {
-            isSpeaking -> Color(0xFF0B1A24)
+            isSpeaking -> colorsScheme().onPrimary
             hasEstablishedAudio -> darkColorsScheme().onSurface
             else -> darkColorsScheme().secondaryText
         }
@@ -485,7 +485,7 @@ private fun MicrophoneTile(
                     .padding(dimensions().spacing3x)
                     .size(dimensions().spacing16x),
                 imageVector = ImageVector.vectorResource(id = R.drawable.ic_participant_muted),
-                tint = com.wire.android.ui.calling.common.NovaHalo.Red,
+                tint = darkColorsScheme().error,
                 contentDescription = stringResource(R.string.content_description_calling_participant_muted)
             )
         }

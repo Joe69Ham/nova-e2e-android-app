@@ -56,6 +56,7 @@ import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
+import com.wire.android.ui.calling.common.novaHaloPassContactPhoto
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloMicButton
@@ -394,14 +395,17 @@ internal fun IncomingCallContent(
             onSelfClearVideoPreview = onSelfClearVideoPreview,
         )
     }
+    // 58761 hid the contact photo whenever the camera status was set. The initials circle stays.
+    val passContactPhoto = novaHaloPassContactPhoto(callState.isCameraOn)
     NovaHaloStage(
         name = callDisplayName(callState.conversationName),
         status = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
-        avatarAsset = callState.avatarAssetId,
+        avatarAsset = callState.avatarAssetId.takeIf { passContactPhoto },
         accentId = callState.accentId,
         phase = NovaHaloPhase.Ringing,
         buttons = buttons,
-        showPictureInPreview = previewShowsAvatarPicture,
+        showPictureInPreview = previewShowsAvatarPicture && passContactPhoto,
+        allowProfilePicture = passContactPhoto,
         topStart = { NovaHaloMinimiseButton(onMinimiseScreen) },
         nameTrailing = {
             ConversationVerificationIcons(
