@@ -97,8 +97,12 @@ import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
-import com.wire.android.ui.calling.common.NovaHaloCompactControlBar
 import com.wire.android.ui.calling.common.NovaHaloFittingControls
+import com.wire.android.ui.calling.common.NovaHaloFixedControlRow
+import com.wire.android.ui.calling.common.isCallWideLayout
+import com.wire.android.ui.calling.common.novaHaloButtonChrome
+import com.wire.android.ui.calling.common.novaHaloOngoingUsesDesignD
+import com.wire.android.ui.calling.common.novaHaloPrimaryCount
 import com.wire.android.ui.calling.common.NovaHaloStageFrame
 import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
@@ -466,8 +470,7 @@ private fun OngoingCallContent(
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
-                isGroupCall = isGroupCall,
-                compactBar = !audioOnly,
+                designDSheet = novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall),
                 topBarHeightPx = topBarHeight,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
@@ -746,8 +749,7 @@ private fun CallingControls(
     isShowingCallReactions: Boolean,
     isConnecting: Boolean,
     inCallReactionsEnabled: Boolean,
-    isGroupCall: Boolean,
-    compactBar: Boolean,
+    designDSheet: Boolean,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
     onHangUpCall: () -> Unit,
@@ -761,10 +763,12 @@ private fun CallingControls(
         onCameraButtonClicked = onToggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
-    val mic = novaHaloMicButton(isMuted = isMuted, onClick = toggleMute, muteLabel = !isGroupCall)
+    // 58761 order: microphone, camera, speaker, reactions, hang up.
+    // The camera switch stays on the self tile. Group does not swap speaker and camera.
+    val mic = novaHaloMicButton(isMuted = isMuted, onClick = toggleMute, muteLabel = true)
     val speaker = novaHaloSpeakerButton(isSpeakerOn = isSpeakerOn, onClick = toggleSpeaker)
     val camera = novaHaloCameraButton(isCameraOn = isCameraOn, onClick = cameraClick)
-    val end = novaHaloEndButton(onClick = onHangUpCall, leave = isGroupCall)
+    val end = novaHaloEndButton(onClick = onHangUpCall, leave = false)
     val reactions = if (inCallReactionsEnabled) {
         NovaHaloButton(
             icon = R.drawable.ic_incall_reactions,
@@ -783,9 +787,15 @@ private fun CallingControls(
     } else {
         null
     }
-    // 58761 order for every call: microphone, camera, speaker, reactions, hang up.
-    // The camera switch stays on the self tile. Group does not swap speaker and camera.
     val buttons = listOfNotNull(mic, camera, speaker, reactions, end)
+    if (!designDSheet) {
+        // Video and group calls: the 58761 row. Glass colors stay. No scroll, no Design D card.
+        Column(modifier = modifier) {
+            NovaHaloFixedControlRow(buttons = buttons)
+            SecurityClassificationBannerForConversation(conversationId = conversationId)
+        }
+        return
+    }
     val density = LocalDensity.current
     val topBarDp = with(density) { topBarHeightPx.toDp().value }
     val navigationDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
@@ -794,26 +804,36 @@ private fun CallingControls(
         screenHeightDp = LocalConfiguration.current.screenHeightDp.toFloat(),
         topBarDp = topBarDp,
         navigationBarDp = navigationDp,
-        bannerDp = if (compactBar) 0f else bannerHeightDp,
+        bannerDp = bannerHeightDp,
     ).coerceAtLeast(1f)
-    Column(modifier = if (compactBar) modifier else modifier.padding(horizontal = dimensions().spacing16x)) {
-        if (compactBar) {
-            NovaHaloCompactControlBar(buttons = buttons)
-        } else {
+    BoxWithConstraints(modifier = modifier) {
+        val chrome = novaHaloButtonChrome(
+            windowWidthDp = maxWidth.value,
+            buttonCount = buttons.size,
+            primaryCount = novaHaloPrimaryCount(buttons),
+            wide = isCallWideLayout(),
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = chrome.outerInsetDp.dp),
+        ) {
             NovaHaloFittingControls(
                 buttons = buttons,
                 availableHeightDp = available,
                 requireEncryption = true,
+                cardPadHDp = chrome.cardPadHDp,
+                forceHideLabels = chrome.fit.hideLabels,
             )
-        }
-        // The banner emits nothing when classification is NONE. The box still measures,
-        // so the card plan drops the reserve instead of keeping the first-frame guess.
-        Box(
-            modifier = Modifier.onSizeChanged { size ->
-                bannerHeightDp = with(density) { size.height.toDp().value }
+            // The banner emits nothing when classification is NONE. The box still measures,
+            // so the card plan drops the reserve instead of keeping the first-frame guess.
+            Box(
+                modifier = Modifier.onSizeChanged { size ->
+                    bannerHeightDp = with(density) { size.height.toDp().value }
+                }
+            ) {
+                SecurityClassificationBannerForConversation(conversationId = conversationId)
             }
-        ) {
-            SecurityClassificationBannerForConversation(conversationId = conversationId)
         }
     }
 }

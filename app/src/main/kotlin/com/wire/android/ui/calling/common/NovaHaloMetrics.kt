@@ -173,11 +173,13 @@ internal fun novaHaloCardViewportDp(
     bottomChromeDp: Float,
     wordmarkDp: Float,
     fontScale: Float,
+    extraReserveDp: Float = 0f,
 ): Float {
     if (viewHeightDp <= 0f) return 0f
     val open = (viewHeightDp - topChromeDp - bottomChromeDp - wordmarkDp).coerceAtLeast(0f)
     val lead = NOVA_HALO_CIRCLE_PAD_DP + NOVA_HALO_CIRCLE_TO_NAME_DP
-    val reserved = lead + novaHaloIdentityFloorDp(fontScale) + NOVA_HALO_STATUS_TO_CARD_DP
+    val reserved = lead + novaHaloIdentityFloorDp(fontScale) +
+        extraReserveDp.coerceAtLeast(0f) + NOVA_HALO_STATUS_TO_CARD_DP
     return (open - reserved).coerceAtLeast(0f)
 }
 
@@ -260,10 +262,9 @@ internal data class NovaHaloButtonFit(
 
 /**
  * One row of buttons. Five buttons start at the compact sizes (64 / 76).
- * The gap shrinks down to 4 dp, then the diameters shrink down to 44 dp.
- * Below that the labels are hidden and the circles shrink further so the row,
- * including hang-up at the end, stays on screen. A width of 0 still reports
- * the 48 dp floor and scrolls, because nothing can be shown.
+ * The gap shrinks down to 4 dp, then the diameters shrink down to 48 dp.
+ * Nothing goes under 48 dp, and the row does not scroll. Hang-up stays in the row.
+ * When 48 dp does not fit, [novaHaloButtonChrome] hides the labels and shrinks the insets.
  */
 internal fun novaHaloFitButtons(
     contentWidthDp: Float,
@@ -288,33 +289,34 @@ internal fun novaHaloFitButtons(
     return when {
         count == 0 -> NovaHaloButtonFit(0f, 0f, 0f, scrolls = false)
         contentWidthDp <= 0f -> NovaHaloButtonFit(
-            regularDp = NOVA_HALO_BUTTON_MIN_DP,
-            primaryDp = NOVA_HALO_BUTTON_MIN_DP,
+            regularDp = floor,
+            primaryDp = floor,
             gapDp = gutter,
-            scrolls = true,
+            scrolls = false,
             hideLabels = true,
         )
         gaps == 0 && contentWidthDp < floor -> NovaHaloButtonFit(
-            regularDp = contentWidthDp,
-            primaryDp = contentWidthDp,
+            regularDp = floor,
+            primaryDp = floor,
             gapDp = 0f,
             scrolls = false,
             hideLabels = true,
         )
         gaps == 0 -> NovaHaloButtonFit(
-            regularDp = min(lone, contentWidthDp),
-            primaryDp = min(lone, contentWidthDp),
+            regularDp = min(lone, contentWidthDp).coerceAtLeast(floor),
+            primaryDp = min(lone, contentWidthDp).coerceAtLeast(floor),
             gapDp = 0f,
             scrolls = false,
         )
         gapAtDesign >= gutter ->
             NovaHaloButtonFit(designRegular, designPrimary, gapAtDesign, scrolls = false)
-        room < minSum -> {
-            val gap = if (contentWidthDp >= gutter * gaps) gutter else 0f
-            val usable = (contentWidthDp - gap * gaps).coerceAtLeast(0f)
-            val size = usable / count.toFloat()
-            NovaHaloButtonFit(size, size, gap, scrolls = false, hideLabels = true)
-        }
+        room < minSum -> NovaHaloButtonFit(
+            regularDp = floor,
+            primaryDp = floor,
+            gapDp = gutter,
+            scrolls = false,
+            hideLabels = true,
+        )
         else -> NovaHaloButtonFit(
             regularDp = scaled.first.coerceAtLeast(floor),
             primaryDp = scaled.second.coerceAtLeast(floor),
@@ -323,6 +325,115 @@ internal fun novaHaloFitButtons(
         )
     }
 }
+
+internal data class NovaHaloButtonChrome(
+    val outerInsetDp: Float,
+    val cardPadHDp: Float,
+    val contentWidthDp: Float,
+    val fit: NovaHaloButtonFit,
+)
+
+/**
+ * Fits one button row into [windowWidthDp].
+ * Order when the row is short: gap down to 4 dp, diameter down to 48 dp,
+ * then hide the labels, then the card inset from 16 dp to 8 dp and a smaller screen inset.
+ * Five buttons need 5 × 48 + 4 × 4 = 256 dp. A 300 dp window reaches that with an 8 dp
+ * card inset and a 14 dp screen inset. The row does not scroll, so hang-up stays visible.
+ */
+internal fun novaHaloButtonChrome(
+    windowWidthDp: Float,
+    buttonCount: Int,
+    primaryCount: Int,
+    wide: Boolean = false,
+): NovaHaloButtonChrome {
+    val count = buttonCount.coerceAtLeast(0)
+    val primaries = primaryCount.coerceIn(0, count)
+    val gaps = (count - 1).coerceAtLeast(0)
+    val needed = NOVA_HALO_BUTTON_MIN_DP * count + NOVA_HALO_ROW_GUTTER_DP * gaps
+    val fullOuter = NOVA_HALO_STAGE_HORIZONTAL_INSET_DP
+    val fullPad = NOVA_HALO_CARD_PAD_H_DP
+    val fullContent = novaHaloChromeContentDp(windowWidthDp, fullOuter, fullPad, wide)
+    val fullFit = novaHaloFitButtons(fullContent, count, primaries)
+    if (count == 0 || fullContent + 0.05f >= needed) {
+        return NovaHaloButtonChrome(
+            outerInsetDp = fullOuter,
+            cardPadHDp = fullPad,
+            contentWidthDp = fullContent,
+            fit = fullFit.copy(scrolls = false),
+        )
+    }
+    val tightPad = NOVA_HALO_CARD_PAD_H_MIN_DP
+    val rawOuter = (windowWidthDp - needed - NOVA_HALO_BOTH_EDGES * tightPad) / NOVA_HALO_BOTH_EDGES
+    val tightOuter = rawOuter.coerceIn(0f, fullOuter)
+    val tightContent = novaHaloChromeContentDp(windowWidthDp, tightOuter, tightPad, wide)
+    val tightFit = novaHaloFitButtons(tightContent, count, primaries).copy(
+        scrolls = false,
+        hideLabels = true,
+    )
+    return NovaHaloButtonChrome(
+        outerInsetDp = tightOuter,
+        cardPadHDp = tightPad,
+        contentWidthDp = tightContent,
+        fit = tightFit,
+    )
+}
+
+private fun novaHaloChromeContentDp(
+    windowWidthDp: Float,
+    outerInsetDp: Float,
+    cardPadHDp: Float,
+    wide: Boolean,
+): Float {
+    val column = (windowWidthDp - NOVA_HALO_BOTH_EDGES * outerInsetDp).coerceAtLeast(0f)
+    val card = if (wide) min(column, NOVA_HALO_CARD_MAX_WIDTH_DP) else column
+    return (card - NOVA_HALO_BOTH_EDGES * cardPadHDp).coerceAtLeast(0f)
+}
+
+/**
+ * Guest, external, classification and the CBR line stay in the block.
+ * [compactName] is the one-line name, used only when the two-line block does not fit
+ * after the circle has already shrunk. [drawnDp] always includes [securityDp].
+ */
+internal data class NovaHaloIdentityChoice(
+    val compactName: Boolean,
+    val securityDp: Float,
+    val drawnDp: Float,
+)
+
+internal fun novaHaloChooseIdentity(
+    fullBlockDp: Float,
+    compactBlockDp: Float,
+    securityDp: Float,
+    textLimitDp: Float,
+): NovaHaloIdentityChoice {
+    val security = securityDp.coerceAtLeast(0f)
+    val full = fullBlockDp.coerceAtLeast(security)
+    val compact = compactBlockDp.coerceAtLeast(security)
+    val useCompact = textLimitDp + 0.5f < full
+    return NovaHaloIdentityChoice(
+        compactName = useCompact,
+        securityDp = security,
+        drawnDp = if (useCompact) compact else full,
+    )
+}
+
+/**
+ * Top of the name block in the same coordinates as [cardTopDp].
+ * The block ends at least 16 dp above the card, so the security lines stay clear of it.
+ * A short stage moves the block up. The circle is omitted by the caller when that overlaps it.
+ */
+internal fun novaHaloIdentityNameTopDp(
+    preferredNameTopDp: Float,
+    titleHeightDp: Float,
+    cardTopDp: Float,
+): Float {
+    val clearTop = cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - titleHeightDp.coerceAtLeast(0f)
+    return min(preferredNameTopDp, clearTop)
+}
+
+/** Ongoing one-to-one audio keeps the Design D card. Video and group calls keep the 58761 row. */
+internal fun novaHaloOngoingUsesDesignD(audioOnly: Boolean, groupCall: Boolean): Boolean =
+    audioOnly && !groupCall
 
 private const val NOVA_HALO_FIVE_BUTTON_COUNT = 5
 

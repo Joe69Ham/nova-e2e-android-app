@@ -312,7 +312,7 @@ class NovaHaloFormatTest {
     }
 
     @Test
-    fun givenTheCodexShortCard_thenButtonsStayAtLeast48AndScrollInsteadOfVanishing() {
+    fun givenTheCodexShortCard_thenButtonsStayAtLeast48AndDoNotScroll() {
         val plan = novaHaloResolveCard(
             controlsWidthDp = 272f,
             viewportHeightDp = 112f,
@@ -325,7 +325,8 @@ class NovaHaloFormatTest {
         assertTrue(plan.buttonSizeDp >= NOVA_HALO_BUTTON_MIN_DP)
         assertTrue(plan.primarySizeDp >= NOVA_HALO_BUTTON_MIN_DP)
         val crushed = novaHaloFitButtons(contentWidthDp = 0f, buttonCount = 4, primaryCount = 2)
-        assertTrue(crushed.scrolls)
+        assertFalse(crushed.scrolls)
+        assertTrue(crushed.hideLabels)
         assertTrue(crushed.regularDp >= NOVA_HALO_BUTTON_MIN_DP)
         assertTrue(crushed.primaryDp >= NOVA_HALO_BUTTON_MIN_DP)
         val five = novaHaloFitButtons(contentWidthDp = 600f, buttonCount = 5, primaryCount = 1)
@@ -552,45 +553,133 @@ class NovaHaloFormatTest {
     }
 
     @Test
-    fun givenFiveButtonsAt300And320Dp_thenTheRowDoesNotScrollAndHangUpStaysVisible() {
-        listOf(300f, 320f).forEach { window ->
-            val content = novaHaloStageContentWidthDp(window)
-            listOf(1, 2).forEach { primaries ->
-                val fit = novaHaloFitButtons(content, buttonCount = 5, primaryCount = primaries)
-                assertFalse(fit.scrolls)
-                assertFalse(fit.hideLabels)
-                assertEquals(NOVA_HALO_ROW_GUTTER_DP, fit.gapDp)
-                assertTrue(fit.regularDp + 0.01f >= NOVA_HALO_BUTTON_FLOOR_DP)
-                assertTrue(fit.primaryDp + 0.01f >= NOVA_HALO_BUTTON_FLOOR_DP)
-                val row = (5 - primaries) * fit.regularDp + primaries * fit.primaryDp + 4f * fit.gapDp
-                assertTrue(row <= content + 0.05f)
+    fun givenFiveButtonsAt300_320And360Dp_thenEachTargetStaysAtLeast48AndHangUpStaysOnScreen() {
+        val rowAtFloor = 5f * NOVA_HALO_BUTTON_MIN_DP + 4f * NOVA_HALO_ROW_GUTTER_DP
+        assertEquals(256f, rowAtFloor, 0.01f)
+        listOf(1, 2).forEach { primaries ->
+            val narrow = novaHaloButtonChrome(300f, buttonCount = 5, primaryCount = primaries)
+            assertFalse(narrow.fit.scrolls)
+            assertTrue(narrow.fit.hideLabels)
+            assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, narrow.cardPadHDp)
+            assertEquals(14f, narrow.outerInsetDp, 0.01f)
+            assertEquals(NOVA_HALO_BUTTON_MIN_DP, narrow.fit.regularDp, 0.01f)
+            assertEquals(NOVA_HALO_BUTTON_MIN_DP, narrow.fit.primaryDp, 0.01f)
+            assertEquals(NOVA_HALO_ROW_GUTTER_DP, narrow.fit.gapDp)
+            assertTrue(rowAtFloor <= narrow.contentWidthDp + 0.05f)
+            val used = rowAtFloor + 2f * narrow.cardPadHDp + 2f * narrow.outerInsetDp
+            assertTrue(used <= 300.05f)
+            val narrowPlan = novaHaloResolveCard(
+                controlsWidthDp = narrow.contentWidthDp,
+                viewportHeightDp = 640f,
+                fontScale = 1f,
+                buttonCount = 5,
+                primaryCount = primaries,
+                cardPadHDp = narrow.cardPadHDp,
+                forceHideLabels = narrow.fit.hideLabels,
+            )
+            assertFalse(narrowPlan.scrolls)
+            assertFalse(narrowPlan.showLabels)
+            assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, narrowPlan.cardPadHDp)
+            assertTrue(narrowPlan.buttonSizeDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+            assertTrue(narrowPlan.primarySizeDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+
+            listOf(320f, 360f).forEach { window ->
+                val chrome = novaHaloButtonChrome(window, buttonCount = 5, primaryCount = primaries)
+                assertFalse(chrome.fit.scrolls)
+                assertFalse(chrome.fit.hideLabels)
+                assertEquals(NOVA_HALO_CARD_PAD_H_DP, chrome.cardPadHDp)
+                assertEquals(NOVA_HALO_STAGE_HORIZONTAL_INSET_DP, chrome.outerInsetDp)
+                assertTrue(chrome.fit.regularDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+                assertTrue(chrome.fit.primaryDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+                assertTrue(chrome.fit.gapDp + 0.01f >= NOVA_HALO_ROW_GUTTER_DP)
+                val width = (5 - primaries) * chrome.fit.regularDp +
+                    primaries * chrome.fit.primaryDp + 4f * chrome.fit.gapDp
+                assertTrue(width <= chrome.contentWidthDp + 0.05f)
                 val plan = novaHaloResolveCard(
-                    controlsWidthDp = content,
+                    controlsWidthDp = chrome.contentWidthDp,
                     viewportHeightDp = 640f,
                     fontScale = 1f,
                     buttonCount = 5,
                     primaryCount = primaries,
+                    cardPadHDp = chrome.cardPadHDp,
+                    forceHideLabels = chrome.fit.hideLabels,
                 )
                 assertFalse(plan.scrolls)
                 assertTrue(plan.showLabels)
+                assertTrue(plan.buttonSizeDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+                assertTrue(plan.primarySizeDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
             }
         }
-        assertEquals(44f, novaHaloFitButtons(novaHaloStageContentWidthDp(300f), 5, 1).regularDp, 0.01f)
-        val tight = novaHaloStageContentWidthDp(240f)
-        val squeezed = novaHaloFitButtons(tight, buttonCount = 5, primaryCount = 1)
-        assertFalse(squeezed.scrolls)
-        assertTrue(squeezed.hideLabels)
-        assertTrue(squeezed.regularDp > 0f)
-        val squeezedRow = 4f * squeezed.regularDp + squeezed.primaryDp + 4f * squeezed.gapDp
-        assertTrue(squeezedRow <= tight + 0.05f)
-        val tightPlan = novaHaloResolveCard(
-            controlsWidthDp = tight,
-            viewportHeightDp = 640f,
-            fontScale = 1f,
-            buttonCount = 5,
-            primaryCount = 1,
+        assertTrue(novaHaloButtonChrome(360f, buttonCount = 5, primaryCount = 1).fit.regularDp > NOVA_HALO_BUTTON_MIN_DP)
+        val crushed = novaHaloButtonChrome(240f, buttonCount = 5, primaryCount = 1)
+        assertFalse(crushed.fit.scrolls)
+        assertTrue(crushed.fit.hideLabels)
+        assertTrue(crushed.fit.regularDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+        assertEquals(0f, crushed.outerInsetDp, 0.01f)
+        assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, crushed.cardPadHDp)
+    }
+
+    @Test
+    fun givenAShortWindow_thenSecurityStaysAndTheNameGoesToOneLine() {
+        val security = 72f
+        val full = 180f
+        val compact = 90f
+        val tight = novaHaloChooseIdentity(
+            fullBlockDp = full,
+            compactBlockDp = compact,
+            securityDp = security,
+            textLimitDp = 40f,
         )
-        assertFalse(tightPlan.scrolls)
-        assertFalse(tightPlan.showLabels)
+        assertTrue(tight.compactName)
+        assertEquals(security, tight.securityDp)
+        assertEquals(compact, tight.drawnDp, 0.01f)
+        assertTrue(tight.drawnDp + 0.01f >= tight.securityDp)
+
+        val roomy = novaHaloChooseIdentity(full, compact, security, textLimitDp = 400f)
+        assertFalse(roomy.compactName)
+        assertEquals(full, roomy.drawnDp, 0.01f)
+        assertEquals(security, roomy.securityDp)
+
+        val floor = novaHaloIdentityFloorDp(2f)
+        val scaledSecurity = 64f
+        val landscape = novaHaloChooseIdentity(
+            fullBlockDp = floor + 48f + scaledSecurity,
+            compactBlockDp = floor + scaledSecurity,
+            securityDp = scaledSecurity,
+            textLimitDp = floor,
+        )
+        assertTrue(landscape.compactName)
+        assertEquals(floor + scaledSecurity, landscape.drawnDp, 0.01f)
+
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = 640f,
+            viewHeightDp = 320f,
+            wide = false,
+            textBelowCircleDp = full,
+            cardTopDp = 220f,
+            topLimitDp = 48f,
+        )
+        assertTrue(placed.diameterDp == 0f || placed.diameterDp + 0.01f >= NOVA_HALO_CIRCLE_MIN_DP)
+        val afterCircle = novaHaloChooseIdentity(full, compact, security, placed.textLimitDp)
+        assertEquals(security, afterCircle.securityDp)
+        assertTrue(afterCircle.drawnDp + 0.01f >= afterCircle.securityDp)
+
+        val preferred = 180f
+        val cardTop = 220f
+        val shifted = novaHaloIdentityNameTopDp(preferred, compact, cardTop)
+        assertEquals(cardTop - NOVA_HALO_STATUS_TO_CARD_DP - compact, shifted, 0.01f)
+        assertTrue(shifted + compact <= cardTop - NOVA_HALO_STATUS_TO_CARD_DP + 0.01f)
+        val roomyTop = novaHaloIdentityNameTopDp(preferredNameTopDp = 40f, titleHeightDp = compact, cardTopDp = cardTop)
+        assertEquals(40f, roomyTop, 0.01f)
+    }
+
+    @Test
+    fun givenOngoingVideoOrAGroup_thenTheDesignDCardIsNotUsed() {
+        assertTrue(novaHaloOngoingUsesDesignD(audioOnly = true, groupCall = false))
+        assertFalse(novaHaloOngoingUsesDesignD(audioOnly = true, groupCall = true))
+        assertFalse(novaHaloOngoingUsesDesignD(audioOnly = false, groupCall = false))
+        assertFalse(novaHaloOngoingUsesDesignD(audioOnly = false, groupCall = true))
+        assertTrue(NOVA_HALO_VIDEO_BUTTON_DP >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(5f * NOVA_HALO_VIDEO_BUTTON_DP <= 300f)
     }
 }
