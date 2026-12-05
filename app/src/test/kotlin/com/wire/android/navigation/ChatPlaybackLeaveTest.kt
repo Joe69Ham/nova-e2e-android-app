@@ -1,0 +1,93 @@
+/*
+ * Wire
+ * Copyright (C) 2026 Wire Swiss GmbH
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+package com.wire.android.navigation
+
+import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.ui.home.conversations.ConversationRoute
+import com.wire.android.ui.home.conversations.ConversationRouteId
+import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
+import com.wire.navigation.WireNavEntryId
+import com.wire.navigation.WireSessionId
+import io.mockk.mockk
+import io.mockk.verify
+import org.junit.jupiter.api.Test
+
+class ChatPlaybackLeaveTest {
+
+    private val session = WireSessionId("user", "wire.example")
+    private val account = UserId("user", "wire.example")
+    private val chatA = ConversationId("chat-a", "wire.example")
+    private val player = mockk<ConversationAudioMessagePlayer>(relaxed = true)
+    private val leave = ChatPlaybackLeave(player)
+    private val host1 = Any()
+    private val host2 = Any()
+
+    private fun routeA(entry: String = "a", searched: String? = null) = ConversationRoute(
+        sessionId = session,
+        conversationId = ConversationRouteId("chat-a", "wire.example"),
+        searchedMessageId = searched,
+        entryId = WireNavEntryId(entry),
+    )
+
+    @Test
+    fun givenChatOnStack_whenBackRemovesIt_thenItIsLeft() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), emptyList())
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenSearchReplacesItWithTheSameChat_thenItIsNotLeft() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(entry = "a2", searched = "message")))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOpenInTwoHosts_whenOneHostLeavesIt_thenItIsLeftOnlyWhenTheLastHostLeaves() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host2, emptyList(), listOf(routeA("b")))
+
+        leave.onBackStackChanged(host1, listOf(routeA()), emptyList())
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+
+        leave.onBackStackChanged(host2, listOf(routeA("b")), emptyList())
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenRotation_whenHostDetachesAndRegistersAgain_thenChatIsNotLeft() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onHostDetached(host1)
+        leave.onBackStackChanged(host2, emptyList(), listOf(routeA()))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenHostFinishes_thenItIsLeft() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onHostFinished(host1)
+        leave.onHostFinished(host1) // releasing twice does nothing more
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+}

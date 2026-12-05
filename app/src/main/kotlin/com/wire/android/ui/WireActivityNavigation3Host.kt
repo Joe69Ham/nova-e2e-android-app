@@ -176,14 +176,30 @@ private fun WireActivityNavigation3ThemedHost(
             viewModel.globalAppState.currentUserId?.toWireSessionId()
         }
     }
+    // Voice messages stop when their chat leaves the back stack (back, replace, new root), not on rotation, lock or HOME.
+    val playbackHost = dependencies.activity
+    val chatPlaybackLeave = dependencies.appGraph.chatPlaybackLeave
     val runtime = rememberWireNavigation3Runtime(
         startRoute = startDestination,
         resultTypes = WireNavigation3Contributions.resultTypes(),
         canNavigate = { command ->
             command.destination !is NewLoginRoute || viewModel.checkNumberOfSessions()
         },
-        onNavigationChanged = WireNavigationDiagnostics::navigation,
+        onNavigationChanged = { previous, current, change ->
+            WireNavigationDiagnostics.navigation(previous, current, change)
+            chatPlaybackLeave.onBackStackChanged(playbackHost, previous, current)
+        },
     )
+    DisposableEffect(playbackHost) {
+        chatPlaybackLeave.onBackStackChanged(playbackHost, emptyList(), runtime.backStack.filterIsInstance<WireRoute>())
+        onDispose {
+            if (playbackHost.isFinishing && !playbackHost.isChangingConfigurations) {
+                chatPlaybackLeave.onHostFinished(playbackHost)
+            } else {
+                chatPlaybackLeave.onHostDetached(playbackHost)
+            }
+        }
+    }
     val authenticationRouter = remember(runtime) {
         AuthenticationNavigation3Router(runtime)
     }

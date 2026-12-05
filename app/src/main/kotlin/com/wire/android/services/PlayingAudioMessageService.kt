@@ -157,6 +157,13 @@ class PlayingAudioMessageService : Service() {
             .build()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // the app was swiped away from recents: the chat is gone, so is its voice message
+        audioMessagePlayer.stopAll()
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         scope.cancel("$TAG was destroyed")

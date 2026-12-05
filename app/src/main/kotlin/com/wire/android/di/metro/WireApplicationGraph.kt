@@ -78,6 +78,7 @@ interface WireApplicationGraph : ViewModelGraph {
     val coreLogic: CoreLogic
     val networkUtil: NetworkUtil
     val dispatcherProvider: DispatcherProvider
+    val chatPlaybackLeave: com.wire.android.navigation.ChatPlaybackLeave
 
     fun inject(application: WireApplication)
     fun inject(activity: WireActivity)
