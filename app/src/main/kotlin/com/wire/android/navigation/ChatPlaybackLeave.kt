@@ -18,7 +18,17 @@
 package com.wire.android.navigation
 
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.navigation.routes.media.ConversationMediaRoute
+import com.wire.android.navigation.routes.media.ImagesPreviewRoute
+import com.wire.android.navigation.routes.media.MediaGalleryRoute
+import com.wire.android.navigation.routes.media.MessageDetailsRoute
+import com.wire.android.ui.home.conversations.AddMembersSearchRoute
+import com.wire.android.ui.home.conversations.ConversationFoldersRoute
 import com.wire.android.ui.home.conversations.ConversationRoute
+import com.wire.android.ui.home.conversations.DebugConversationRoute
+import com.wire.android.ui.home.conversations.PromoteAdminRoute
+import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
+import com.wire.android.ui.home.conversations.details.ConversationDetailsRoute
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.navigation.WireRoute
@@ -35,7 +45,33 @@ private fun ConversationRoute.toOpenChat() = OpenChat(
     conversationId = ConversationId(conversationId.value, conversationId.domain),
 )
 
-internal fun List<WireRoute>.openChats(): Set<OpenChat> = mapNotNull { (it as? ConversationRoute)?.toOpenChat() }.toSet()
+/** The chat a screen belongs to: the chat itself, its media, message details, search and group details. */
+internal fun WireRoute.chatScope(): ConversationId? = when (this) {
+    is ConversationRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is ConversationMediaRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is ImagesPreviewRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is MediaGalleryRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is MessageDetailsRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is SearchConversationMessagesRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is ConversationFoldersRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is PromoteAdminRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is AddMembersSearchRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is DebugConversationRoute -> ConversationId(conversationId.value, conversationId.domain)
+    is ConversationDetailsRoute -> ConversationId(conversationId.value, conversationId.domain)
+    else -> null
+}
+
+/**
+ * Chats that are open on this stack. A chat stays open while the screens above it belong to it or to no chat
+ * (profile, settings). A screen of another chat on top (e.g. a link to the files of chat B) leaves it.
+ */
+internal fun List<WireRoute>.openChats(): Set<OpenChat> = mapIndexedNotNull { index, route ->
+    val chat = (route as? ConversationRoute)?.toOpenChat() ?: return@mapIndexedNotNull null
+    val coveredByOtherChat = subList(index + 1, size).any { above ->
+        above.chatScope().let { it != null && it != chat.conversationId }
+    }
+    chat.takeUnless { coveredByOtherChat }
+}.toSet()
 
 /**
  * Open chats per navigation host, updated on every confirmed back stack change.

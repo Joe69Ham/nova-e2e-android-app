@@ -18,6 +18,7 @@
 package com.wire.android.media.audiomessage
 
 import android.media.MediaPlayer
+import com.wire.kalium.common.error.NetworkFailure
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.asset.MessageAssetResult
@@ -28,7 +29,6 @@ import io.mockk.every
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -61,15 +61,41 @@ class ConversationAudioMessagePlayerLeaveTest {
         val (arrangement, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
             .withAudioMediaPlayerReturningTotalTime(1000).arrange()
 
+        val shown = mutableListOf<PlayingAudioMessage>()
+        val display = launch { player.playingAudioMessageFlow.collect { shown += it } }
+
         player.playAudio(chatA, "a1")
+        assert(shown.last() is PlayingAudioMessage.Some)
         player.onChatLeft(account, chatA)
+        display.cancel()
 
         with(arrangement) {
             verify(exactly = 2) { mediaPlayer.reset() } // before playing, and the stop
             verify(exactly = 1) { servicesManager.stopPlayingAudioMessageService() }
             verify(exactly = 1) { audioFocusHelper.abandon() }
         }
-        assertEquals(PlayingAudioMessage.None, player.playingAudioMessageFlow.first())
+        assertEquals(PlayingAudioMessage.None, shown.last())
+    }
+
+    @Test
+    fun givenAutoplayOfNextMessageFails_thenServiceAndFocusAreReleased() = runTest(UnconfinedTestDispatcher()) {
+        val (arrangement, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
+            .withAudioMediaPlayerReturningTotalTime(1000).arrange()
+        val completion = slot<MediaPlayer.OnCompletionListener>()
+        verify { arrangement.mediaPlayer.setOnCompletionListener(capture(completion)) }
+        coEvery {
+            arrangement.coreLogic.getSessionScope(any()).messages.getNextAudioMessageInConversation(any(), any())
+        } returns GetNextAudioMessageInConversationUseCase.Result.Success("a2", "")
+        coEvery { arrangement.getAssetMessage.invoke(chatA, "a2") } returns CompletableDeferred(
+            MessageAssetResult.Failure(NetworkFailure.NoNetworkConnection(null), false)
+        )
+
+        player.playAudio(chatA, "a1")
+        completion.captured.onCompletion(arrangement.mediaPlayer)
+
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 1) { arrangement.audioFocusHelper.abandon() }
     }
 
     @Test

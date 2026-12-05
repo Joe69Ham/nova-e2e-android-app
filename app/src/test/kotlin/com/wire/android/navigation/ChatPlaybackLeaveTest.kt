@@ -18,6 +18,10 @@
 package com.wire.android.navigation
 
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.navigation.routes.media.ConversationMediaRoute
+import com.wire.android.navigation.routes.media.MediaConversationId
+import com.wire.android.ui.home.conversations.ConversationAuxId
+import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
 import com.wire.android.ui.home.conversations.ConversationRoute
 import com.wire.android.ui.home.conversations.ConversationRouteId
 import com.wire.kalium.logic.data.id.ConversationId
@@ -57,6 +61,26 @@ class ChatPlaybackLeaveTest {
     fun givenChatOnStack_whenSearchReplacesItWithTheSameChat_thenItIsNotLeft() {
         leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
         leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(entry = "a2", searched = "message")))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenFilesOfAnotherChatOpenOnTop_thenItIsLeft() {
+        val filesOfB = ConversationMediaRoute(session, MediaConversationId("chat-b", "wire.example"))
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), filesOfB))
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenItsOwnFilesOrSearchOpenOnTop_thenItStaysOpen() {
+        val filesOfA = ConversationMediaRoute(session, MediaConversationId("chat-a", "wire.example"))
+        val searchInA = SearchConversationMessagesRoute(session, ConversationAuxId("chat-a", "wire.example"))
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), filesOfA))
+        leave.onBackStackChanged(host1, listOf(routeA(), filesOfA), listOf(routeA(), filesOfA, searchInA))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }

@@ -88,7 +88,7 @@ class ConversationAudioMessagePlayer
     init {
         audioMediaPlayer.setOnCompletionListener {
             val completedGeneration = startedGeneration
-            control { onPlaybackCompletedLocked(completedGeneration) }
+            scope.launch { onPlaybackCompleted(completedGeneration) }
         }
 
         audioFocusHelper.setListener(
@@ -408,7 +408,12 @@ class ConversationAudioMessagePlayer
                             AudioMediaPlayingState.Failed
                         )
                     )
+                    // nothing plays any more (e.g. the next message of an autoplay failed): drop service and focus too
+                    generation++
                     currentAudioMessageId = null
+                    deletionObserverJob?.cancel()
+                    servicesManager.value.stopPlayingAudioMessageService()
+                    audioFocusHelper.abandon()
                 }
             }
         }
@@ -624,20 +629,27 @@ class ConversationAudioMessagePlayer
         _audioSpeed.emit(currentSpeed)
     }
 
-    /** Completion of the playback started for [completedGeneration]: plays the next audio message or stops. */
-    private suspend fun onPlaybackCompletedLocked(completedGeneration: Long) {
-        val completed = currentAudioMessageId ?: return
-        if (completedGeneration != generation || startedGeneration != generation) return
-        if (audioMediaPlayer.isPlaying) return
+    /**
+     * Completion of the playback started for [completedGeneration]: plays the next audio message or stops.
+     * The lookup of the next message runs outside of the lock; its result is applied only if nothing changed meanwhile.
+     */
+    private suspend fun onPlaybackCompleted(completedGeneration: Long) {
+        fun stillCompleted(id: MessageIdWrapper) = completedGeneration == generation &&
+            startedGeneration == generation && currentAudioMessageId == id
 
+        val completed = controlMutex.withLock {
+            currentAudioMessageId?.takeIf { stillCompleted(it) && !audioMediaPlayer.isPlaying }
+        } ?: return
         val nextMessageId = nextAudioMessageId(completed)
-        if (nextMessageId == null) {
-            forceToStopCurrentAudioMessageLocked()
-            return
-        }
-        val request = beginPlayRequestLocked(completed.conversationId, nextMessageId) ?: return
-        // the fetch waits outside of the lock, the start is checked against the generation again
-        scope.launch { finishPlayRequest(request) }
+        val request = controlMutex.withLock {
+            if (!stillCompleted(completed)) return
+            if (nextMessageId == null) {
+                forceToStopCurrentAudioMessageLocked()
+                return
+            }
+            beginPlayRequestLocked(completed.conversationId, nextMessageId)
+        } ?: return
+        finishPlayRequest(request)
     }
 
     private suspend fun nextAudioMessageId(current: MessageIdWrapper): String? {
