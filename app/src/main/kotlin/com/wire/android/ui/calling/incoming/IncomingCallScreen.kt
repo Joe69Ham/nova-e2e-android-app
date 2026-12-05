@@ -144,6 +144,8 @@ fun IncomingCallScreen(
 
     lateinit var launchAudioPermission: () -> Unit
     lateinit var launchCameraPermission: () -> Unit
+    // unlockForCameraOnly is declared below continueAcceptAfterKeyguard and calls that step back.
+    lateinit var unlockForCameraOnlyAction: () -> Unit
 
     fun deliverPermission(permission: PendingPermission, granted: Boolean): PermissionDelivery {
         val ticket = incomingCallViewModel.ticket(permission) ?: return PermissionDelivery.Ignored
@@ -205,12 +207,14 @@ fun IncomingCallScreen(
         },
     )
     launchAudioPermission = {
-        if (incomingCallViewModel.noteLaunch(PendingPermission.MIC) == null) return
-        audioPermissionCheck.launch()
+        if (incomingCallViewModel.noteLaunch(PendingPermission.MIC) != null) {
+            audioPermissionCheck.launch()
+        }
     }
     launchCameraPermission = {
-        if (incomingCallViewModel.noteLaunch(PendingPermission.CAMERA) == null) return
-        cameraForVideoAccept.launch()
+        if (incomingCallViewModel.noteLaunch(PendingPermission.CAMERA) != null) {
+            cameraForVideoAccept.launch()
+        }
     }
 
     fun continueAcceptAfterKeyguard() {
@@ -233,7 +237,7 @@ fun IncomingCallScreen(
                     launchAudioPermission()
                 }
             }
-            IncomingVideoAcceptStep.UnlockBeforeCameraDialog -> unlockForCameraOnly()
+            IncomingVideoAcceptStep.UnlockBeforeCameraDialog -> unlockForCameraOnlyAction()
             IncomingVideoAcceptStep.AskCamera -> launchCameraPermission()
         }
     }
@@ -251,6 +255,7 @@ fun IncomingCallScreen(
             },
         )
     }
+    unlockForCameraOnlyAction = { unlockForCameraOnly() }
 
     fun beginStandardAttempt() {
         val type = novaHaloStandardAnswerType(

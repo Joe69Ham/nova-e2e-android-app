@@ -80,7 +80,7 @@ class IncomingCallViewModel @AssistedInject constructor(
         private set
 
     /** The one open attempt. Null after cancel, decline, the call ending, or a new call instance. */
-    var acceptAttempt by mutableStateOf<AcceptAttempt?>(null)
+    internal var acceptAttempt by mutableStateOf<AcceptAttempt?>(null)
         private set
 
     init {
@@ -149,7 +149,7 @@ class IncomingCallViewModel @AssistedInject constructor(
      * Opens the one attempt. A new choice replaces the previous one completely.
      * [explicit] false is the four-button accept: audio keeps the one-argument use case.
      */
-    fun beginAttempt(
+    internal fun beginAttempt(
         callInstanceId: String,
         media: AcceptMedia,
         explicit: Boolean,
@@ -184,7 +184,7 @@ class IncomingCallViewModel @AssistedInject constructor(
      * The previous dialog of another permission keeps its own ticket, so its callback still
      * carries the attempt that launched it.
      */
-    fun noteLaunch(permission: PendingPermission): AcceptAttempt? {
+    internal fun noteLaunch(permission: PendingPermission): AcceptAttempt? {
         if (permission == PendingPermission.NONE) return null
         val current = acceptAttempt ?: return null
         val launched = current.copy(pendingPermission = permission)
@@ -194,13 +194,13 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     /** The attempt a callback for [permission] must present. Null when that dialog was never launched. */
-    fun ticket(permission: PendingPermission): AcceptAttempt? = permissionTickets[permission]
+    internal fun ticket(permission: PendingPermission): AcceptAttempt? = permissionTickets[permission]
 
     /**
      * Applies a permission or unlock result only when [callInstanceId] and [attemptId] are the open attempt
      * and [permission] is the step that attempt is waiting for.
      */
-    fun onPermissionResult(
+    internal fun onPermissionResult(
         callInstanceId: String,
         attemptId: Long,
         permission: PendingPermission,
