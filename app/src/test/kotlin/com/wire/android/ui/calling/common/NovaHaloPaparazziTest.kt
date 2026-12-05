@@ -48,6 +48,7 @@ import com.wire.android.ui.calling.ongoing.PreviewOngoingCallAudio
 import com.wire.android.ui.calling.ongoing.PreviewOngoingCallScreenConnecting
 import com.wire.android.ui.calling.outgoing.OutgoingCallContent
 import com.wire.android.ui.theme.WireTheme
+import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import com.wire.kalium.logic.data.id.ConversationId
 import org.junit.Rule
 import org.junit.Test
@@ -84,8 +85,13 @@ class NovaHaloPaparazziTest {
 
     @Test
     fun incomingVideo() = shoot("incoming-video") {
+        // A real incoming 1:1 video call. isIncomingVideo selects Ablehnen · Nur Audio · Mit Video.
         IncomingCallContent(
-            callState = callState(cameraOn = true),
+            callState = callState(cameraOn = false).copy(
+                isIncoming = true,
+                isIncomingVideo = true,
+                conversationTypeForCall = ConversationTypeForCall.OneOnOne,
+            ),
             toggleMute = {},
             toggleVideo = {},
             declineCall = {},

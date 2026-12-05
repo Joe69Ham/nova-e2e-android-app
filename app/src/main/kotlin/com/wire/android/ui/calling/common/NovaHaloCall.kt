@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -59,7 +58,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
@@ -122,7 +120,6 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
@@ -958,19 +955,11 @@ fun NovaHaloStage(
 }
 
 /**
- * Status-bar height above this stage. [WindowInsets.statusBars] can already have been
- * consumed; this still reports the bar. The getter is composable, so the opt-in stays here.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun novaHaloStatusBarTopPx(density: Density): Int =
-    WindowInsets.statusBarsIgnoringVisibility.getTop(density)
-
-/**
  * Circle, name and card in one view.
  * [viewHeight] and [topInset] are set when this box is only the area above the ongoing
- * sheet. The 36% is taken from the window: this view is the area under the status bar,
- * and the status-bar height shifts the center up inside that view.
+ * sheet. The circle center is 36% of the window height, including the status bar,
+ * converted from the window origin of this surface. Ringing, outgoing and ongoing
+ * screens share this calculation.
  */
 @Composable
 internal fun NovaHaloAnchoredIdentity(
@@ -997,7 +986,7 @@ internal fun NovaHaloAnchoredIdentity(
     val fontScale = density.fontScale
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigationBar = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val topOffsetPx = novaHaloStatusBarTopPx(density)
+    val stageOriginYPx = LocalNovaHaloStageFrame.current?.inWindow?.y?.roundToInt() ?: 0
     // Ongoing audio already sits under the call top bar, so do not pad for the status bar again.
     val wordmarkTop = if (viewHeight == null) statusBar else 0.dp
     val cardBottom = if (viewHeight == null) {
@@ -1097,8 +1086,8 @@ internal fun NovaHaloAnchoredIdentity(
         val cardTopInView = with(this) { (topInsetPx + boxHeight - cardBottomPx - cardHeightPx).toDp().value }
         val topLimitInView = with(this) { (topInsetPx + wordmarkTopPx + wordmark.height).toDp().value }
         val centerPx = novaHaloCircleCenterPx(
-            stageHeightPx = viewHeightPx,
-            topOffsetPx = topOffsetPx,
+            windowHeightPx = novaHaloWindowHeightPx(viewHeightPx, stageOriginYPx),
+            originYPx = stageOriginYPx,
         )
         val fullDp = with(this) { title.height.toDp().value }
         var placed = novaHaloPlaceCircle(

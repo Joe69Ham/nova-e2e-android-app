@@ -70,8 +70,10 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
-    /** Set by “Nur Audio” or “Mit Video”. Null keeps the camera-flag answer. */
+    /** Set by “Nur Audio”, “Mit Video”, or the camera wish. Null keeps the standard answer. */
     private var pendingAnswerType: AnswerCallType? = null
+    private var currentAttempt: Long? = null
+    private val retiredAttempts = mutableSetOf<Long>()
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -104,6 +106,7 @@ class IncomingCallViewModel @AssistedInject constructor(
         incomingCalls().distinctUntilChanged().collect { calls ->
             calls.find { call -> call.conversationId == conversationId }.also {
                 if (it == null) {
+                    retireCurrentAttempt()
                     incomingCallState =
                         incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
                 }
@@ -112,6 +115,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     fun declineCall() {
+        retireCurrentAttempt()
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -129,6 +133,26 @@ class IncomingCallViewModel @AssistedInject constructor(
         incomingCallState = incomingCallState.copy(shouldShowJoinCallAnywayDialog = false)
     }
 
+    /** The user left “Trotzdem beitreten”. The choice does not apply to a later accept. */
+    fun cancelJoinCallAnyway() {
+        retireCurrentAttempt()
+        dismissJoinCallAnywayDialog()
+    }
+
+    fun retireAttempt(attemptId: Long) {
+        retiredAttempts.add(attemptId)
+        if (currentAttempt == attemptId) {
+            currentAttempt = null
+            pendingAnswerType = null
+        }
+    }
+
+    private fun retireCurrentAttempt() {
+        currentAttempt?.let { retiredAttempts.add(it) }
+        currentAttempt = null
+        pendingAnswerType = null
+    }
+
     fun acceptCallAnyway() {
         viewModelScope.launch {
             observeEstablishedCallSharedFlow.firstOrNull()?.let {
@@ -141,12 +165,16 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
-    fun acceptCall(type: AnswerCallType? = null) {
+    fun acceptCall(type: AnswerCallType? = null, attemptId: Long? = null) {
+        if (attemptId != null && attemptId in retiredAttempts) return
         if (type != null) pendingAnswerType = type
+        if (attemptId != null) currentAttempt = attemptId
         viewModelScope.launch {
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            if (attemptId != null && attemptId in retiredAttempts) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            if (attemptId != null && attemptId in retiredAttempts) return@launch
             if (establishedCall != null) {
                 showJoinCallAnywayDialog()
             } else {

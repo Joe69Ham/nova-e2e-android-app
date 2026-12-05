@@ -493,32 +493,43 @@ class NovaHaloFormatTest {
     }
 
     @Test
-    fun givenAStageBelowTheStatusBar_thenTheCircleCenterIs36PercentOfTheWindow() {
-        val stagePx = 2272
-        val topOffsetPx = 128
-        val windowPx = stagePx + topOffsetPx
-        val center = novaHaloCircleCenterPx(stagePx, topOffsetPx)
-        assertEquals(736f, center, 0.5f)
-        assertEquals(864f, center + topOffsetPx, 0.5f)
+    fun givenEdgeToEdgeWindows_thenTheCircleCenterIs36PercentOfTheWindowIncludingTheStatusBar() {
+        // Ringing, outgoing and ongoing all use this window center. The status bar is already
+        // inside the window height. Adding it again pulls the center out of the 1% band.
+        assertWindowCenter(windowDp = 640, statusBarDp = 24)
+        assertWindowCenter(windowDp = 800, statusBarDp = 48)
+    }
+
+    private fun assertWindowCenter(windowDp: Int, statusBarDp: Int) {
+        val window = windowDp.toFloat()
+        val status = statusBarDp.toFloat()
+        val edgeToEdge = novaHaloCircleCenterPx(windowHeightPx = windowDp, originYPx = 0)
+        assertEquals(window * NOVA_HALO_CIRCLE_CENTER_FRACTION, edgeToEdge, 0.01f)
         assertEquals(
             NOVA_HALO_CIRCLE_CENTER_FRACTION,
-            (center + topOffsetPx) / windowPx,
+            edgeToEdge / window,
             NOVA_HALO_CENTER_TOLERANCE,
         )
-        val measuredFromBelowTheStatusBar = topOffsetPx + stagePx * NOVA_HALO_CIRCLE_CENTER_FRACTION
-        assertTrue(center + topOffsetPx < measuredFromBelowTheStatusBar - windowPx * NOVA_HALO_CENTER_TOLERANCE)
-        val paparazzi = novaHaloCircleCenterPx(stagePx, 0)
-        assertEquals(stagePx * NOVA_HALO_CIRCLE_CENTER_FRACTION, paparazzi, 0.01f)
+        val countedTwice = (window + status) * NOVA_HALO_CIRCLE_CENTER_FRACTION - status
+        assertTrue(edgeToEdge - countedTwice > window * NOVA_HALO_CENTER_TOLERANCE)
+
+        val surfaceBelowStatusBar = windowDp - statusBarDp
+        val measuredWindow = novaHaloWindowHeightPx(surfaceBelowStatusBar, statusBarDp)
+        assertEquals(windowDp, measuredWindow)
+        val centerInSurface = novaHaloCircleCenterPx(measuredWindow, statusBarDp)
+        assertEquals(edgeToEdge, centerInSurface + status, 0.01f)
+
         val placed = novaHaloPlaceCircle(
-            viewWidthDp = 1080f,
-            viewHeightDp = stagePx.toFloat(),
+            viewWidthDp = 360f,
+            viewHeightDp = window,
             wide = false,
             textBelowCircleDp = 76f,
-            cardTopDp = stagePx - 63f - 180f,
-            topLimitDp = 48f,
-            wantedCenterDp = center,
+            cardTopDp = window - 160f,
+            topLimitDp = 72f,
+            wantedCenterDp = edgeToEdge,
         )
-        assertEquals(736f, placed.centerYDp, 0.5f)
+        assertEquals(NOVA_HALO_CIRCLE_CENTER_FRACTION, placed.centerFraction, NOVA_HALO_CENTER_TOLERANCE)
+        assertEquals(edgeToEdge, placed.centerYDp, window * NOVA_HALO_CENTER_TOLERANCE)
         assertTrue(placed.statusToCardDp >= NOVA_HALO_STATUS_TO_CARD_DP)
     }
 

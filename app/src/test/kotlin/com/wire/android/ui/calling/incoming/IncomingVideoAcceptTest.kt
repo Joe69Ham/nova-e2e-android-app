@@ -17,8 +17,10 @@
  */
 package com.wire.android.ui.calling.incoming
 
+import com.wire.android.util.permission.MicrophoneStoredResult
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallType
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 
 class IncomingVideoAcceptTest {
@@ -65,5 +67,48 @@ class IncomingVideoAcceptTest {
     fun `a denied camera still answers, as audio`() {
         assertEquals(AnswerCallType.AUDIO, answerTypeForCameraPrompt(granted = false))
         assertEquals(AnswerCallType.VIDEO, answerTypeForCameraPrompt(granted = true))
+    }
+
+    @Test
+    fun `a camera wish on a ringing audio call answers as video while capture is still off`() {
+        assertEquals(AnswerCallType.VIDEO, novaHaloStandardAnswerType(isCameraOn = false, cameraRequested = true))
+        assertEquals(AnswerCallType.VIDEO, novaHaloStandardAnswerType(isCameraOn = true, cameraRequested = false))
+        assertEquals(null, novaHaloStandardAnswerType(isCameraOn = false, cameraRequested = false))
+    }
+
+    @Test
+    fun `microphone already granted on the lock screen unlocks for the camera and does not store a microphone denial`() {
+        val action = lockedAcceptAction(
+            videoPending = true,
+            microphoneGranted = true,
+            microphonePermanentlyDenied = false,
+            microphoneStored = MicrophoneStoredResult.Granted,
+            cameraGranted = false,
+            keyguardLocked = true,
+        )
+        assertEquals(LockedAcceptAction.UnlockForCamera, action)
+        assertFalse(storesMicrophoneDenial(action))
+        assertFalse(failedCameraUnlockAcceptsCall())
+    }
+
+    @Test
+    fun `a missing microphone on the lock screen still uses the microphone dialog`() {
+        val action = lockedAcceptAction(
+            videoPending = true,
+            microphoneGranted = false,
+            microphonePermanentlyDenied = false,
+            microphoneStored = MicrophoneStoredResult.Undecided,
+            cameraGranted = false,
+            keyguardLocked = true,
+        )
+        assertEquals(LockedAcceptAction.MicrophoneDialog, action)
+        assertEquals(true, storesMicrophoneDenial(action))
+    }
+
+    @Test
+    fun `the ringing camera button unlocks before asking when the camera is missing and the device is locked`() {
+        assertEquals(RingingCameraGate.UnlockThenAsk, ringingCameraGate(cameraGranted = false, keyguardLocked = true))
+        assertEquals(RingingCameraGate.ToggleNow, ringingCameraGate(cameraGranted = true, keyguardLocked = true))
+        assertEquals(RingingCameraGate.ToggleNow, ringingCameraGate(cameraGranted = false, keyguardLocked = false))
     }
 }

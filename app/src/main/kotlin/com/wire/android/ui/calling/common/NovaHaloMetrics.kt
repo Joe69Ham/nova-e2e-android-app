@@ -24,19 +24,29 @@ import kotlin.math.min
 internal const val NOVA_HALO_CIRCLE_CENTER_FRACTION = 0.36f
 
 /**
- * Circle center inside the halo stage, in pixels.
- *
- * [stageHeightPx] is the stage's own height H, the area under the status bar.
- * [topOffsetPx] is the status-bar height T. The center in the stage is
- * 0.36 × (H + T) − T, which is 36% of the full window. Paparazzi has no status
- * bar, so T is 0 and the center stays at 36% of H. A 2272 px stage under a
- * 128 px status bar is centered at 736 px in the stage, 864 px in the window.
+ * Window height for a surface that reaches the bottom of the window.
+ * [surfaceHeightPx] is that surface. [originYPx] is its top in the window.
+ * An edge-to-edge stage starts at 0, so the window height is the stage height
+ * and already includes the status bar.
  */
-internal fun novaHaloCircleCenterPx(stageHeightPx: Int, topOffsetPx: Int): Float {
-    if (stageHeightPx <= 0) return 0f
-    val offset = topOffsetPx.coerceAtLeast(0).toFloat()
-    val window = stageHeightPx.toFloat() + offset
-    return window * NOVA_HALO_CIRCLE_CENTER_FRACTION - offset
+internal fun novaHaloWindowHeightPx(surfaceHeightPx: Int, originYPx: Int): Int {
+    if (surfaceHeightPx <= 0) return 0
+    return originYPx.coerceAtLeast(0) + surfaceHeightPx
+}
+
+/**
+ * Circle center measured from the top of a surface, in pixels.
+ *
+ * The center in the window is 0.36 × [windowHeightPx]. [windowHeightPx] includes
+ * the status bar. [originYPx] is this surface's top in the window, so the same
+ * center is used for the ringing, outgoing and ongoing screens.
+ * Edge-to-edge content starts at 0. A 640 px window then centers at 230.4 px,
+ * not at 0.36 × (window + status bar) − status bar.
+ */
+internal fun novaHaloCircleCenterPx(windowHeightPx: Int, originYPx: Int): Float {
+    if (windowHeightPx <= 0) return 0f
+    val origin = originYPx.coerceAtLeast(0).toFloat()
+    return windowHeightPx * NOVA_HALO_CIRCLE_CENTER_FRACTION - origin
 }
 
 /** Circle diameter is 40% of the shorter side. On a tablet it is 40% of the width. */
@@ -102,7 +112,7 @@ internal fun novaHaloCircleDiameterDp(viewWidthDp: Float, viewHeightDp: Float, w
  * The 24 dp gap from the circle edge is added here. [cardTopDp] and [topLimitDp] use the
  * same top-of-view coordinates as the center. [topLimitDp] is the bottom of the wordmark.
  * [wantedCenterDp] is the center inside this view, from [novaHaloCircleCenterPx]:
- * 36% of the window, measured from the top of the stage.
+ * 36% of the window, including the status bar, minus this surface's origin.
  * On a short view the center leaves the 36% band. The 16 dp gap wins: the circle shrinks
  * down to [NOVA_HALO_CIRCLE_MIN_DP], then it is omitted and the text block is capped.
  * The returned gap is never under 16 dp.

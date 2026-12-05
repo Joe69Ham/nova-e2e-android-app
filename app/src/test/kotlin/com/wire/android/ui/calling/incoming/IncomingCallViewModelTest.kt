@@ -188,6 +188,77 @@ class IncomingCallViewModelTest {
         }
 
     @Test
+    fun `cancelling join anyway drops the video choice, ignores that attempt, and a later accept stays audio`() =
+        runTest {
+            val establishedCallsChannel = Channel<List<Call>>(capacity = Channel.UNLIMITED)
+                .also { it.send(listOf(provideCall(ConversationId("value", "Domain"), CallStatus.ESTABLISHED))) }
+            val (arrangement, viewModel) = Arrangement()
+                .withEstablishedCalls(establishedCallsChannel.consumeAsFlow())
+                .arrange()
+
+            viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 1L)
+            assertEquals(true, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+            coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+
+            viewModel.cancelJoinCallAnyway()
+            assertEquals(false, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
+
+            viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 1L)
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+            coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+
+            establishedCallsChannel.send(emptyList())
+            advanceUntilIdle()
+            viewModel.acceptCall(attemptId = 2L)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+            coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted }
+        }
+
+    @Test
+    fun `declining retires the open attempt so a late accept does not answer`() = runTest {
+        val (arrangement, viewModel) = Arrangement()
+            .withEstablishedCalls(flowOf(listOf(provideCall(ConversationId("value", "Domain"), CallStatus.ESTABLISHED))))
+            .arrange()
+
+        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 7L)
+        viewModel.declineCall()
+        advanceUntilIdle()
+        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 7L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+        coVerify(exactly = 1) { arrangement.rejectCall(conversationId = dummyConversationId) }
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+    }
+
+    @Test
+    fun `an ended call retires the open attempt so a late accept does not answer`() = runTest {
+        val arrangement = Arrangement()
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        coEvery { arrangement.observeEstablishedCalls.invoke() } returns flowOf(
+            listOf(provideCall(ConversationId("other", "domain"), CallStatus.ESTABLISHED)),
+        )
+        val (_, viewModel) = arrangement.arrange()
+
+        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 4L)
+        calls.value = emptyList()
+        advanceUntilIdle()
+        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 4L)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+        coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+    }
+
+    @Test
     fun `given join dialog displayed, when user dismisses it, then hide it`() = runTest {
         val (arrangement, viewModel) = Arrangement()
             .withEstablishedCalls(flowOf(listOf(provideCall(status = CallStatus.ESTABLISHED))))

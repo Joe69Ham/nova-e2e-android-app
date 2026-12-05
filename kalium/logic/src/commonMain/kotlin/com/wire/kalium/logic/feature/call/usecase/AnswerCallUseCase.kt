@@ -40,8 +40,9 @@ public enum class AnswerCallType {
  */
 public interface AnswerCallUseCase {
     /**
-     * Answers with the type implied by the call's camera flag.
-     * An incoming call keeps that flag off until the media is up, so the buttons pass [AnswerCallType].
+     * Answers from the call's camera flag or its incoming camera wish.
+     * An incoming call keeps the camera flag off until the media is up.
+     * The buttons pass [AnswerCallType] when the choice is explicit.
      */
     public suspend operator fun invoke(
         conversationId: ConversationId
@@ -85,10 +86,11 @@ internal class AnswerCallUseCaseImpl(
         type: AnswerCallType?,
     ) {
         val call = observeOngoingAndIncomingCalls().first().find { it.conversationId == conversationId }
+        // No explicit type: the camera flag, or an incoming camera wish that has not started capture yet.
         val isVideoCall = when (type) {
             AnswerCallType.VIDEO -> true
             AnswerCallType.AUDIO -> false
-            null -> call?.isCameraOn ?: false
+            null -> call?.isCameraOn == true || call?.cameraRequested == true
         }
         withContext(dispatchers.default) {
             callManager.value.answerCall(

@@ -28,6 +28,8 @@ import com.wire.android.framework.TestUser
 import com.wire.android.mapper.UserTypeMapper
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
+import com.wire.android.ui.calling.common.novaHaloCameraShown
+import com.wire.android.ui.calling.incoming.novaHaloStandardAnswerType
 import com.wire.android.ui.calling.usecase.HangUpCallUseCase
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
@@ -38,6 +40,7 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.type.UserType
 import com.wire.kalium.logic.data.user.type.UserTypeInfo
+import com.wire.kalium.logic.feature.call.usecase.AnswerCallType
 import com.wire.kalium.logic.feature.call.usecase.FlipToBackCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.FlipToFrontCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
@@ -450,6 +453,99 @@ class SharedCallingViewModelTest {
         }
 
     @Test
+    fun `given ringing audio with a camera wish, when it is accepted, then video starts only once established`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            val ringing = incomingAudio(CallStatus.INCOMING)
+
+            arrangement.callFlow.emit(ringing)
+            advanceUntilIdle()
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+            novaHaloCameraShown(
+                cameraOn = sharedCallingViewModel.callState.isCameraOn,
+                cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+                established = false,
+            ) shouldBeEqualTo true
+            novaHaloStandardAnswerType(
+                isCameraOn = sharedCallingViewModel.callState.isCameraOn,
+                cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+            ) shouldBeEqualTo AnswerCallType.VIDEO
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true) }
+
+            arrangement.callFlow.emit(ringing.copy(status = CallStatus.ANSWERED, cameraRequested = true))
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+
+            arrangement.callFlow.emit(ringing.copy(status = CallStatus.ESTABLISHED, cameraRequested = true))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+        }
+
+    @Test
+    fun `given a camera wish, when that attempt is discarded, then a later established emission does not start the camera`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            val ringing = incomingAudio(CallStatus.INCOMING)
+            arrangement.callFlow.emit(ringing)
+            advanceUntilIdle()
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.discardUnconfirmedCameraWish()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+            novaHaloStandardAnswerType(
+                isCameraOn = false,
+                cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+            ) shouldBeEqualTo null
+            arrangement.callFlow.emit(ringing.copy(status = CallStatus.ESTABLISHED, cameraRequested = true))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+        }
+
+    @Test
+    fun `given a camera wish, when a new call in the same conversation arrives, then the old wish is gone`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            val ringing = incomingAudio(CallStatus.INCOMING)
+            arrangement.callFlow.emit(ringing)
+            advanceUntilIdle()
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            arrangement.callFlow.emit(null)
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+
+            val next = ringing.copy(cameraRequested = true)
+            arrangement.callFlow.emit(next)
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+            novaHaloStandardAnswerType(
+                isCameraOn = sharedCallingViewModel.callState.isCameraOn,
+                cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+            ) shouldBeEqualTo null
+
+            arrangement.callFlow.emit(next.copy(status = CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+        }
+
+    @Test
     fun `given a call, when rotation changes, then set the new UI rotation`() = runTest(dispatchers.main()) {
         // given
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
@@ -554,6 +650,14 @@ class SharedCallingViewModelTest {
             callerName = "otherUsername",
             callerTeamName = "team_1",
         )
+        private fun incomingAudio(status: CallStatus) = call.copy(
+            status = status,
+            isIncoming = true,
+            isIncomingVideo = false,
+            cameraRequested = false,
+            isCameraOn = false,
+        )
+
         private fun incomingVideoWish(status: CallStatus) = call.copy(
             status = status,
             isIncoming = true,
