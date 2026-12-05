@@ -91,6 +91,17 @@ final enum class com.wire.kalium.logic.feature.backup/BackupFileFormat : kotlin/
     final fun values(): kotlin/Array<com.wire.kalium.logic.feature.backup/BackupFileFormat> // com.wire.kalium.logic.feature.backup/BackupFileFormat.values|values#static(){}[0]
 }
 
+final enum class com.wire.kalium.logic.feature.call.usecase/AnswerCallType : kotlin/Enum<com.wire.kalium.logic.feature.call.usecase/AnswerCallType> { // com.wire.kalium.logic.feature.call.usecase/AnswerCallType|null[0]
+    enum entry AUDIO // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.AUDIO|null[0]
+    enum entry VIDEO // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.VIDEO|null[0]
+
+    final val entries // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<com.wire.kalium.logic.feature.call.usecase/AnswerCallType> // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): com.wire.kalium.logic.feature.call.usecase/AnswerCallType // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<com.wire.kalium.logic.feature.call.usecase/AnswerCallType> // com.wire.kalium.logic.feature.call.usecase/AnswerCallType.values|values#static(){}[0]
+}
+
 final enum class com.wire.kalium.logic.feature.conversation/SecurityClassificationType : kotlin/Enum<com.wire.kalium.logic.feature.conversation/SecurityClassificationType> { // com.wire.kalium.logic.feature.conversation/SecurityClassificationType|null[0]
     enum entry CLASSIFIED // com.wire.kalium.logic.feature.conversation/SecurityClassificationType.CLASSIFIED|null[0]
     enum entry NONE // com.wire.kalium.logic.feature.conversation/SecurityClassificationType.NONE|null[0]
@@ -472,6 +483,7 @@ abstract interface com.wire.kalium.logic.feature.backup/VerifyBackupUseCase { //
 
 abstract interface com.wire.kalium.logic.feature.call.usecase/AnswerCallUseCase { // com.wire.kalium.logic.feature.call.usecase/AnswerCallUseCase|null[0]
     abstract suspend fun invoke(com.wire.kalium.logic.data.id/QualifiedID) // com.wire.kalium.logic.feature.call.usecase/AnswerCallUseCase.invoke|invoke(com.wire.kalium.logic.data.id.QualifiedID){}[0]
+    abstract suspend fun invoke(com.wire.kalium.logic.data.id/QualifiedID, com.wire.kalium.logic.feature.call.usecase/AnswerCallType) // com.wire.kalium.logic.feature.call.usecase/AnswerCallUseCase.invoke|invoke(com.wire.kalium.logic.data.id.QualifiedID;com.wire.kalium.logic.feature.call.usecase.AnswerCallType){}[0]
 }
 
 abstract interface com.wire.kalium.logic.feature.call.usecase/EndCallOnConversationChangeUseCase { // com.wire.kalium.logic.feature.call.usecase/EndCallOnConversationChangeUseCase|null[0]

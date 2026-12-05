@@ -27,11 +27,32 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
+ * AVS answer type. This chooses the call type only.
+ * It does not start the local camera.
+ */
+public enum class AnswerCallType {
+    AUDIO,
+    VIDEO,
+}
+
+/**
  * This use case is responsible for answering a call.
  */
 public interface AnswerCallUseCase {
+    /**
+     * Answers with the type implied by the call's camera flag.
+     * An incoming call keeps that flag off until the media is up, so the buttons pass [AnswerCallType].
+     */
     public suspend operator fun invoke(
         conversationId: ConversationId
+    )
+
+    /**
+     * Answers as [type] even when the local camera is still off.
+     */
+    public suspend operator fun invoke(
+        conversationId: ConversationId,
+        type: AnswerCallType,
     )
 }
 
@@ -49,8 +70,26 @@ internal class AnswerCallUseCaseImpl(
     override suspend fun invoke(
         conversationId: ConversationId
     ) {
+        answer(conversationId, type = null)
+    }
+
+    override suspend fun invoke(
+        conversationId: ConversationId,
+        type: AnswerCallType,
+    ) {
+        answer(conversationId, type)
+    }
+
+    private suspend fun answer(
+        conversationId: ConversationId,
+        type: AnswerCallType?,
+    ) {
         val call = observeOngoingAndIncomingCalls().first().find { it.conversationId == conversationId }
-        val isVideoCall = call?.isCameraOn ?: false
+        val isVideoCall = when (type) {
+            AnswerCallType.VIDEO -> true
+            AnswerCallType.AUDIO -> false
+            null -> call?.isCameraOn ?: false
+        }
         withContext(dispatchers.default) {
             callManager.value.answerCall(
                 conversationId = conversationId,

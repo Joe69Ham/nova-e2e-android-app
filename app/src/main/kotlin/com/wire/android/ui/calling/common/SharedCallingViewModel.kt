@@ -28,6 +28,7 @@ import com.wire.android.appLogger
 import com.wire.android.mapper.UserTypeMapper
 import com.wire.android.model.ImageAsset
 import com.wire.android.ui.calling.model.CallState
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.android.ui.calling.model.getConversationName
 import com.wire.android.ui.calling.usecase.HangUpCallUseCase
 import com.wire.android.ui.common.ActionsViewModel
@@ -95,8 +96,16 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     var callState by mutableStateOf(CallState(conversationId))
 
-    /** One apply per call. A later emission must not send STARTED again. */
+    /** One apply per call instance. A later emission must not send STARTED again. */
     private var appliedCameraRequest = false
+    private var callViewResumed = false
+    private var callViewKeyguardLocked = false
+    /** Hangup suppresses the wish until this call ends, so a stale emission cannot start the camera. */
+    private var blockWishUntilCallEnds = false
+    private var callGeneration = 0
+    private var wishGeneration: Int? = null
+    private var cameraWishActive = false
+    private var latestCall: Call? = null
 
     init {
         viewModelScope.launch {
@@ -174,18 +183,45 @@ class SharedCallingViewModel @AssistedInject constructor(
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
                     isIncoming = call.isIncoming,
                     isIncomingVideo = call.isIncomingVideo,
-                    cameraRequested = call.cameraRequested,
+                    cameraRequested = if (blockWishUntilCallEnds) false else call.cameraRequested,
                 )
-                applyCameraRequest(call)
+                latestCall = call
+                if (call.status.callInstanceEnded()) {
+                    onCallInstanceEnded(call.cameraRequested)
+                    return@collectLatest
+                }
+                if (blockWishUntilCallEnds) {
+                    if (call.cameraRequested) clearStoredCameraWish()
+                    return@collectLatest
+                }
+                if (call.cameraRequested && wishGeneration != callGeneration) {
+                    cameraWishActive = true
+                    wishGeneration = callGeneration
+                }
+                tryApplyCameraRequest(call)
             }
     }
 
     /**
-     * Incoming capture waits for ESTABLISHED.
+     * The ongoing screen reports this. Minimizing leaves the view below resumed.
+     * Locking keeps the keyguard up even when the incoming view stays resumed over it.
+     */
+    fun onCallViewForeground(resumed: Boolean, keyguardLocked: Boolean) {
+        callViewResumed = resumed
+        callViewKeyguardLocked = keyguardLocked
+        latestCall?.let { tryApplyCameraRequest(it) }
+    }
+
+    /**
+     * Incoming capture waits for ESTABLISHED, the same call, and a resumed unlocked view.
      * The launch is on viewModelScope: collectLatest would cancel a child when the next call arrives.
      */
-    private fun applyCameraRequest(call: Call) {
-        if (appliedCameraRequest || !novaHaloShouldStartRequestedCamera(
+    private fun tryApplyCameraRequest(call: Call) {
+        if (appliedCameraRequest || blockWishUntilCallEnds) return
+        if (!novaHaloMayApplyIncomingCamera(
+                sameCall = cameraWishActive && wishGeneration == callGeneration,
+                resumed = callViewResumed,
+                keyguardLocked = callViewKeyguardLocked,
                 isIncoming = call.isIncoming,
                 status = call.status,
                 cameraRequested = call.cameraRequested,
@@ -195,10 +231,56 @@ class SharedCallingViewModel @AssistedInject constructor(
             return
         }
         appliedCameraRequest = true
+        val generation = callGeneration
         viewModelScope.launch {
+            if (!cameraStartStillAllowed(generation)) {
+                appliedCameraRequest = false
+                return@launch
+            }
             updateVideoState(conversationId, VideoState.STARTED)
+            if (!cameraStartStillAllowed(generation)) {
+                updateVideoState(conversationId, VideoState.STOPPED)
+                appliedCameraRequest = false
+                return@launch
+            }
+            updateVideoState.rememberCameraRequest(conversationId, false)
+            cameraWishActive = false
+            callState = callState.copy(cameraRequested = false)
+        }
+    }
+
+    private fun cameraStartStillAllowed(generation: Int): Boolean =
+        generation == callGeneration &&
+            cameraWishActive &&
+            !blockWishUntilCallEnds &&
+            callViewResumed &&
+            !callViewKeyguardLocked
+
+    private fun onCallInstanceEnded(cameraStillRequested: Boolean) {
+        cameraWishActive = false
+        wishGeneration = null
+        appliedCameraRequest = false
+        blockWishUntilCallEnds = false
+        callGeneration += 1
+        if (cameraStillRequested) clearStoredCameraWish()
+    }
+
+    private fun clearStoredCameraWish() {
+        viewModelScope.launch {
             updateVideoState.rememberCameraRequest(conversationId, false)
         }
+    }
+
+    private fun discardCameraWish() {
+        val requested = cameraWishActive || callState.cameraRequested || latestCall?.cameraRequested == true
+        cameraWishActive = false
+        wishGeneration = null
+        appliedCameraRequest = false
+        blockWishUntilCallEnds = true
+        if (callState.cameraRequested) {
+            callState = callState.copy(cameraRequested = false)
+        }
+        if (requested) clearStoredCameraWish()
     }
 
     /** The incoming screen is this call. Set before the first call emission so a tap cannot start the camera. */
@@ -210,11 +292,21 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     /** Writes the wish and returns. The caller accepts only after this write. */
     suspend fun rememberIncomingCamera(requested: Boolean) {
+        if (blockWishUntilCallEnds && requested) {
+            callGeneration += 1
+            blockWishUntilCallEnds = false
+            appliedCameraRequest = false
+        }
+        cameraWishActive = requested
+        wishGeneration = callGeneration
+        if (!requested) appliedCameraRequest = false
         callState = callState.copy(cameraRequested = requested, isIncoming = true)
         updateVideoState.rememberCameraRequest(conversationId, requested)
+        if (requested) latestCall?.let { tryApplyCameraRequest(it) }
     }
 
     fun hangUpCall() {
+        discardCameraWish()
         hangUpCall(conversationId)
         sendAction(SharedCallingViewActions.HungUpCall(conversationId))
     }
@@ -310,3 +402,8 @@ class SharedCallingViewModel @AssistedInject constructor(
 sealed interface SharedCallingViewActions {
     data class HungUpCall(val conversationId: ConversationId) : SharedCallingViewActions
 }
+
+private fun CallStatus.callInstanceEnded(): Boolean = this == CallStatus.CLOSED ||
+    this == CallStatus.CLOSED_INTERNALLY ||
+    this == CallStatus.REJECTED ||
+    this == CallStatus.MISSED

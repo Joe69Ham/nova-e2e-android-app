@@ -28,6 +28,7 @@ import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.feature.call.usecase.AnswerCallType
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
@@ -90,6 +91,7 @@ class IncomingCallViewModelTest {
             // Default empty values
             coEvery { rejectCall(any()) } returns Unit
             coEvery { acceptCall(any()) } returns Unit
+            coEvery { acceptCall(any(), any()) } returns Unit
             coEvery { incomingCalls.invoke() } returns flowOf(listOf(provideCall()))
             coEvery { observeEstablishedCalls.invoke() } returns flowOf(emptyList())
             coEvery { muteCall(any(), any()) } returns Unit
@@ -308,6 +310,28 @@ class IncomingCallViewModelTest {
         coVerify(exactly = 0) { arrangement.acceptCall(any()) }
         verify(exactly = 0) { arrangement.callNotificationManager.bringBackIncomingCallNotification(any(), any()) }
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+    }
+
+    @Test
+    fun `Nur Audio passes AUDIO to the answer use case`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+
+        viewModel.acceptCall(AnswerCallType.AUDIO)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId, AnswerCallType.AUDIO) }
+        coVerify(exactly = 0) { arrangement.acceptCall(dummyConversationId) }
+    }
+
+    @Test
+    fun `Mit Video passes VIDEO to the answer use case`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+
+        viewModel.acceptCall(AnswerCallType.VIDEO)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId, AnswerCallType.VIDEO) }
+        coVerify(exactly = 0) { arrangement.acceptCall(dummyConversationId) }
     }
 
     companion object {

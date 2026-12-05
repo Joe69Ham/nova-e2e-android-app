@@ -2835,7 +2835,16 @@ public final class com/wire/kalium/logic/feature/call/CallsScope {
 	public final fun isLastCallClosed ()Lcom/wire/kalium/logic/feature/call/usecase/IsLastCallClosedUseCase;
 }
 
+public final class com/wire/kalium/logic/feature/call/usecase/AnswerCallType : java/lang/Enum {
+	public static final field AUDIO Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallType;
+	public static final field VIDEO Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallType;
+	public static fun values ()[Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallType;
+}
+
 public abstract interface class com/wire/kalium/logic/feature/call/usecase/AnswerCallUseCase {
+	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallType;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 

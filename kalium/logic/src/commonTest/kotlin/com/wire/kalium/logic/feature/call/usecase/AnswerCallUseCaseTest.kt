@@ -102,6 +102,32 @@ class AnswerCallUseCaseTest {
 
     }
 
+    @Test
+    fun givenCameraOff_whenAnsweringWithVideo_thenTheCallIsAnsweredAsVideo() = runTest(TestKaliumDispatcher.main) {
+        everySuspend {
+            observeOngoingAndIncomingCalls()
+        } returns flowOf(listOf(call.copy(isCameraOn = false)))
+
+        answerCall(conversationId, AnswerCallType.VIDEO)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            callManager.answerCall(conversationId, false, true)
+        }
+    }
+
+    @Test
+    fun givenCameraOn_whenAnsweringWithAudio_thenTheCallIsAnsweredAsAudio() = runTest(TestKaliumDispatcher.main) {
+        everySuspend {
+            observeOngoingAndIncomingCalls()
+        } returns flowOf(listOf(call.copy(isCameraOn = true)))
+
+        answerCall(conversationId, AnswerCallType.AUDIO)
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            callManager.answerCall(conversationId, false, false)
+        }
+    }
+
     companion object {
         val conversationId = ConversationId(
             value = "value1",

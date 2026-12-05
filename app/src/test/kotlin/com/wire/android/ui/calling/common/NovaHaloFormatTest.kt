@@ -751,6 +751,55 @@ class NovaHaloFormatTest {
         assertFalse(novaHaloCameraShown(cameraOn = false, cameraRequested = true, established = true))
         assertTrue(novaHaloCameraShown(cameraOn = true, cameraRequested = false, established = true))
 
+        assertFalse(
+            novaHaloMayApplyIncomingCamera(
+                sameCall = false,
+                resumed = true,
+                keyguardLocked = false,
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertFalse(
+            novaHaloMayApplyIncomingCamera(
+                sameCall = true,
+                resumed = false,
+                keyguardLocked = false,
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertFalse(
+            novaHaloMayApplyIncomingCamera(
+                sameCall = true,
+                resumed = true,
+                keyguardLocked = true,
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertTrue(
+            novaHaloMayApplyIncomingCamera(
+                sameCall = true,
+                resumed = true,
+                keyguardLocked = false,
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertFalse(novaHaloMaySendVideoFeed(established = true, cameraOn = true, resumed = false, keyguardLocked = false))
+        assertFalse(novaHaloMaySendVideoFeed(established = true, cameraOn = true, resumed = true, keyguardLocked = true))
+        assertFalse(novaHaloMaySendVideoFeed(established = true, cameraOn = false, resumed = true, keyguardLocked = false))
+        assertTrue(novaHaloMaySendVideoFeed(established = true, cameraOn = true, resumed = true, keyguardLocked = false))
+
         assertFalse(novaHaloMayClearSelfPreview(registeredByThisTile = false, showSelfCamera = false))
         assertFalse(novaHaloMayClearSelfPreview(registeredByThisTile = true, showSelfCamera = true))
         assertTrue(novaHaloMayClearSelfPreview(registeredByThisTile = true, showSelfCamera = false))

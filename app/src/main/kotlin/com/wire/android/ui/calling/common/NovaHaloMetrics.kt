@@ -250,6 +250,33 @@ internal fun novaHaloShouldStartRequestedCamera(
     cameraOn: Boolean,
 ): Boolean = isIncoming && status == CallStatus.ESTABLISHED && cameraRequested && !cameraOn
 
+/**
+ * The wish starts only for the call that stored it, and only while the call view is resumed
+ * with the keyguard down. ON_PAUSE leaves the view below resumed and already pauses sending.
+ */
+internal fun novaHaloMayApplyIncomingCamera(
+    sameCall: Boolean,
+    resumed: Boolean,
+    keyguardLocked: Boolean,
+    isIncoming: Boolean,
+    status: CallStatus,
+    cameraRequested: Boolean,
+    cameraOn: Boolean,
+): Boolean = sameCall && resumed && !keyguardLocked && novaHaloShouldStartRequestedCamera(
+    isIncoming = isIncoming,
+    status = status,
+    cameraRequested = cameraRequested,
+    cameraOn = cameraOn,
+)
+
+/** STARTED reaches the send path only while that same resumed, unlocked view is up. */
+internal fun novaHaloMaySendVideoFeed(
+    established: Boolean,
+    cameraOn: Boolean,
+    resumed: Boolean,
+    keyguardLocked: Boolean,
+): Boolean = established && cameraOn && resumed && !keyguardLocked
+
 /** The button shows the wish while an incoming call is still connecting, and the real capture after that. */
 internal fun novaHaloCameraShown(cameraOn: Boolean, cameraRequested: Boolean, established: Boolean): Boolean =
     cameraOn || (cameraRequested && !established)

@@ -228,6 +228,7 @@ class SharedCallingViewModelTest {
     fun `given incoming video with a camera wish, when the call connects, then start the camera only once established`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
             val wished = call.copy(
                 status = CallStatus.INCOMING,
                 isIncoming = true,
@@ -256,16 +257,19 @@ class SharedCallingViewModelTest {
     @Test
     fun `given an already established incoming video wish, when the ongoing screen opens, then start the camera once`() =
         runTest(dispatchers.main()) {
-            val (arrangement, _) = Arrangement().arrange()
-            arrangement.callFlow.emit(
-                call.copy(
-                    status = CallStatus.ESTABLISHED,
-                    isIncoming = true,
-                    isIncomingVideo = true,
-                    cameraRequested = true,
-                    isCameraOn = false,
-                )
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val established = call.copy(
+                status = CallStatus.ESTABLISHED,
+                isIncoming = true,
+                isIncomingVideo = true,
+                cameraRequested = true,
+                isCameraOn = false,
             )
+            arrangement.callFlow.emit(established)
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
             advanceUntilIdle()
 
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
@@ -276,6 +280,7 @@ class SharedCallingViewModelTest {
     fun `given incoming video answered as audio only, when the call connects, then the camera never starts`() =
         runTest(dispatchers.main()) {
             val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
             sharedCallingViewModel.rememberIncomingCamera(requested = false)
             val audioOnly = call.copy(
                 status = CallStatus.INCOMING,
@@ -358,6 +363,90 @@ class SharedCallingViewModelTest {
 
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
             coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+        }
+
+    @Test
+    fun `given a camera wish, when the call view is minimized, then the camera does not start`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = false, keyguardLocked = false)
+            val wished = incomingVideoWish(CallStatus.ESTABLISHED)
+
+            arrangement.callFlow.emit(wished)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+        }
+
+    @Test
+    fun `given a camera wish, when the call view is locked, then the camera does not start`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = true)
+
+            arrangement.callFlow.emit(incomingVideoWish(CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
+        }
+
+    @Test
+    fun `given a camera wish, when the user hangs up, then the wish is dropped and the camera never starts`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = false, keyguardLocked = false)
+            val wished = incomingVideoWish(CallStatus.ESTABLISHED)
+            arrangement.callFlow.emit(wished)
+            advanceUntilIdle()
+
+            sharedCallingViewModel.hangUpCall()
+            advanceUntilIdle()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            arrangement.callFlow.emit(wished)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            // Hang-up clears the wish, and the stale emission while the call is still ending clears it again.
+            coVerify(exactly = 2) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.hangUpCall(any()) }
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+        }
+
+    @Test
+    fun `given a minimized camera wish, when the call view returns, then the camera starts once`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = false, keyguardLocked = false)
+            arrangement.callFlow.emit(incomingVideoWish(CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+        }
+
+    @Test
+    fun `given a camera wish, when that call ends, then a later call does not reuse it`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            arrangement.callFlow.emit(incomingVideoWish(CallStatus.ANSWERED))
+            arrangement.callFlow.emit(incomingVideoWish(CallStatus.CLOSED))
+            advanceUntilIdle()
+            arrangement.callFlow.emit(incomingVideoWish(CallStatus.ESTABLISHED).copy(cameraRequested = false))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
         }
 
     @Test
@@ -465,6 +554,14 @@ class SharedCallingViewModelTest {
             callerName = "otherUsername",
             callerTeamName = "team_1",
         )
+        private fun incomingVideoWish(status: CallStatus) = call.copy(
+            status = status,
+            isIncoming = true,
+            isIncomingVideo = true,
+            cameraRequested = true,
+            isCameraOn = false,
+        )
+
         private val selfParticipant = Participant(
             id = TestUser.SELF_USER_ID,
             clientId = currentClientId.value,

@@ -20,6 +20,7 @@
 
 package com.wire.android.ui.calling.ongoing
 
+import android.app.KeyguardManager
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -72,6 +73,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -110,6 +112,7 @@ import com.wire.android.ui.calling.common.NOVA_HALO_CLASSIFICATION_BANNER_DP
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloCameraShown
 import com.wire.android.ui.calling.common.novaHaloEndButton
+import com.wire.android.ui.calling.common.novaHaloMaySendVideoFeed
 import com.wire.android.ui.calling.common.novaHaloMayStartEstablishedSelfPreview
 import com.wire.android.ui.calling.common.novaHaloMicButton
 import com.wire.android.ui.calling.common.novaHaloOngoingViewportDp
@@ -295,6 +298,7 @@ fun OngoingCallScreen(
         startSendingVideoFeed = ongoingCallViewModel::startSendingVideoFeed,
         stopSendingVideoFeed = ongoingCallViewModel::stopSendingVideoFeed,
         clearVideoPreview = sharedCallingViewModel::clearVideoPreview,
+        onCallViewForeground = sharedCallingViewModel::onCallViewForeground,
     )
 
     CallDetailsBottomSheet(
@@ -335,38 +339,72 @@ private fun HandleSendingVideoFeed(
     startSendingVideoFeed: () -> Unit,
     stopSendingVideoFeed: () -> Unit,
     clearVideoPreview: () -> Unit,
+    onCallViewForeground: (resumed: Boolean, keyguardLocked: Boolean) -> Unit,
 ) {
     // Pause the video feed when the lifecycle is paused and resume it when the lifecycle is resumed.
+    // A remembered camera wish may send STARTED only while this view is resumed and unlocked.
+    val context = LocalContext.current
     val lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current
     val currentCallState by rememberUpdatedState(callState)
+    var viewResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    var viewLocked by remember { mutableStateOf(context.keyguardLocked()) }
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
+        fun publish(source: LifecycleOwner) {
+            val resumed = source.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            val locked = context.keyguardLocked()
+            viewResumed = resumed
+            viewLocked = locked
+            onCallViewForeground(resumed, locked)
+        }
+        val observer = LifecycleEventObserver { source, event ->
+            publish(source)
             with(currentCallState) {
+                val maySend = novaHaloMaySendVideoFeed(
+                    established = callStatus == CallStatus.ESTABLISHED,
+                    cameraOn = isCameraOn,
+                    resumed = source.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+                    keyguardLocked = context.keyguardLocked(),
+                )
                 when {
-                    event == Lifecycle.Event.ON_PAUSE && callStatus == CallStatus.ESTABLISHED && isCameraOn -> pauseSendingVideoFeed()
-                    event == Lifecycle.Event.ON_RESUME && callStatus == CallStatus.ESTABLISHED && isCameraOn -> startSendingVideoFeed()
+                    event == Lifecycle.Event.ON_PAUSE && callStatus == CallStatus.ESTABLISHED && isCameraOn ->
+                        pauseSendingVideoFeed()
+                    event == Lifecycle.Event.ON_RESUME && maySend -> startSendingVideoFeed()
                     event == Lifecycle.Event.ON_DESTROY -> clearVideoPreview()
                 }
             }
         }
 
         lifecycleOwner.lifecycle.addObserver(observer)
+        publish(lifecycleOwner)
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            onCallViewForeground(false, false)
+            viewResumed = false
         }
     }
 
     // Start/stop sending video feed based on the camera state when the call is established.
-    LaunchedEffect(callState.callStatus, callState.isCameraOn) {
-        if (callState.callStatus == CallStatus.ESTABLISHED) {
-            when (callState.isCameraOn) {
-                true -> startSendingVideoFeed()
-                false -> stopSendingVideoFeed()
-            }
+    LaunchedEffect(callState.callStatus, callState.isCameraOn, viewResumed, viewLocked) {
+        if (
+            novaHaloMaySendVideoFeed(
+                established = callState.callStatus == CallStatus.ESTABLISHED,
+                cameraOn = callState.isCameraOn,
+                resumed = viewResumed,
+                keyguardLocked = viewLocked,
+            )
+        ) {
+            startSendingVideoFeed()
+        } else if (callState.callStatus == CallStatus.ESTABLISHED && !callState.isCameraOn) {
+            stopSendingVideoFeed()
         }
     }
 }
+
+private fun android.content.Context.keyguardLocked(): Boolean =
+    getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
 
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
 @Composable

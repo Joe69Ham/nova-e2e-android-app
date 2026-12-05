@@ -31,6 +31,7 @@ import com.wire.android.ui.common.ActionsViewModel
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.feature.call.usecase.AnswerCallType
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
@@ -69,6 +70,8 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
+    /** Set by “Nur Audio” or “Mit Video”. Null keeps the camera-flag answer. */
+    private var pendingAnswerType: AnswerCallType? = null
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -138,7 +141,8 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
-    fun acceptCall() {
+    fun acceptCall(type: AnswerCallType? = null) {
+        if (type != null) pendingAnswerType = type
         viewModelScope.launch {
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
@@ -154,7 +158,12 @@ class IncomingCallViewModel @AssistedInject constructor(
                 // Android silences the microphone when the user leaves the app during the first seconds.
                 servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
-                acceptCall(conversationId = conversationId)
+                val chosen = pendingAnswerType
+                if (chosen == null) {
+                    acceptCall(conversationId = conversationId)
+                } else {
+                    acceptCall(conversationId = conversationId, type = chosen)
+                }
                 incomingCallState = incomingCallState.copy(
                     flowState = IncomingCallState.FlowState.CallAccepted(conversationId)
                 )
