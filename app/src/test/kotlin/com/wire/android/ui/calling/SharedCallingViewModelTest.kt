@@ -225,6 +225,142 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given incoming video with a camera wish, when the call connects, then start the camera only once established`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val wished = call.copy(
+                status = CallStatus.INCOMING,
+                isIncoming = true,
+                isIncomingVideo = true,
+                cameraRequested = true,
+                isCameraOn = false,
+            )
+
+            arrangement.callFlow.emit(wished)
+            advanceUntilIdle()
+            arrangement.callFlow.emit(wished.copy(status = CallStatus.ANSWERED))
+            advanceUntilIdle()
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+
+            arrangement.callFlow.emit(wished.copy(status = CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+
+            arrangement.callFlow.emit(wished.copy(status = CallStatus.ESTABLISHED, isCameraOn = true, cameraRequested = false))
+            advanceUntilIdle()
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        }
+
+    @Test
+    fun `given an already established incoming video wish, when the ongoing screen opens, then start the camera once`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, _) = Arrangement().arrange()
+            arrangement.callFlow.emit(
+                call.copy(
+                    status = CallStatus.ESTABLISHED,
+                    isIncoming = true,
+                    isIncomingVideo = true,
+                    cameraRequested = true,
+                    isCameraOn = false,
+                )
+            )
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+        }
+
+    @Test
+    fun `given incoming video answered as audio only, when the call connects, then the camera never starts`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.rememberIncomingCamera(requested = false)
+            val audioOnly = call.copy(
+                status = CallStatus.INCOMING,
+                isIncoming = true,
+                isIncomingVideo = true,
+                cameraRequested = false,
+                isCameraOn = false,
+            )
+
+            arrangement.callFlow.emit(audioOnly)
+            advanceUntilIdle()
+            arrangement.callFlow.emit(audioOnly.copy(status = CallStatus.ANSWERED))
+            advanceUntilIdle()
+            arrangement.callFlow.emit(audioOnly.copy(status = CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+        }
+
+    @Test
+    fun `given an outgoing call that is still ringing, when toggling video, then start the camera immediately`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(
+                isCameraOn = false,
+                isIncoming = false,
+                callStatus = CallStatus.STARTED,
+            )
+
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+        }
+
+    @Test
+    fun `given an incoming call before it connects, when toggling video, then store the wish and do not start the camera`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(
+                isIncoming = true,
+                callStatus = CallStatus.INCOMING,
+                isCameraOn = false,
+                cameraRequested = false,
+            )
+
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
+            sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true) }
+
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(callStatus = CallStatus.ANSWERED)
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+        }
+
+    @Test
+    fun `given an established incoming call, when toggling video, then send the camera state`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(
+                isIncoming = true,
+                callStatus = CallStatus.ESTABLISHED,
+                isCameraOn = false,
+            )
+
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+        }
+
+    @Test
     fun `given a call, when rotation changes, then set the new UI rotation`() = runTest(dispatchers.main()) {
         // given
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()

@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.calling.common
 
+import com.wire.kalium.logic.data.call.CallStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertSame
@@ -681,5 +682,132 @@ class NovaHaloFormatTest {
         assertFalse(novaHaloOngoingUsesDesignD(audioOnly = false, groupCall = true))
         assertTrue(NOVA_HALO_VIDEO_BUTTON_DP >= NOVA_HALO_BUTTON_MIN_DP)
         assertTrue(5f * NOVA_HALO_VIDEO_BUTTON_DP <= 300f)
+    }
+
+    @Test
+    fun givenIncomingVideo_thenTheCameraWaitsUntilTheCallIsEstablished() {
+        assertTrue(novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = true))
+        assertFalse(novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = false))
+        assertFalse(novaHaloIncomingOneToOneVideo(isIncomingVideo = false, oneToOne = true))
+
+        assertTrue(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.INCOMING))
+        assertTrue(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.ANSWERED))
+        assertTrue(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.STILL_ONGOING))
+        assertFalse(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.ESTABLISHED))
+        assertFalse(novaHaloDeferIncomingCamera(isIncoming = false, status = CallStatus.STARTED))
+        assertFalse(novaHaloDeferIncomingCamera(isIncoming = false, status = CallStatus.ANSWERED))
+        assertFalse(novaHaloDeferIncomingCamera(isIncoming = false, status = CallStatus.CLOSED))
+
+        assertFalse(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = true,
+                status = CallStatus.INCOMING,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertFalse(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = true,
+                status = CallStatus.ANSWERED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertTrue(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+        assertFalse(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = false,
+                cameraOn = false,
+            )
+        )
+        assertFalse(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = true,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = true,
+            )
+        )
+        assertFalse(
+            novaHaloShouldStartRequestedCamera(
+                isIncoming = false,
+                status = CallStatus.ESTABLISHED,
+                cameraRequested = true,
+                cameraOn = false,
+            )
+        )
+
+        assertTrue(novaHaloCameraShown(cameraOn = false, cameraRequested = true, established = false))
+        assertFalse(novaHaloCameraShown(cameraOn = false, cameraRequested = true, established = true))
+        assertTrue(novaHaloCameraShown(cameraOn = true, cameraRequested = false, established = true))
+
+        assertFalse(novaHaloMayClearSelfPreview(registeredByThisTile = false, showSelfCamera = false))
+        assertFalse(novaHaloMayClearSelfPreview(registeredByThisTile = true, showSelfCamera = true))
+        assertTrue(novaHaloMayClearSelfPreview(registeredByThisTile = true, showSelfCamera = false))
+    }
+
+    @Test
+    fun given260_300And360Dp_thenHangUpStaysInTheVideoRowAndTheGlassCard() {
+        listOf(300f, 360f).forEach { width ->
+            val video = novaHaloFixedRow(availableWidthDp = width, buttonCount = 5)
+            assertTrue(video.even)
+            assertEquals(NOVA_HALO_VIDEO_BUTTON_DP, video.buttonDp)
+            assertTrue(5f * video.buttonDp <= width + 0.05f)
+        }
+        val videoAt260 = novaHaloFixedRow(availableWidthDp = 260f, buttonCount = 5)
+        assertFalse(videoAt260.even)
+        assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, videoAt260.buttonDp, 0.01f)
+        assertEquals(5f, videoAt260.gapDp, 0.01f)
+        assertTrue(videoAt260.gapDp + 0.01f >= NOVA_HALO_ROW_GUTTER_FLOOR_DP)
+        val videoUsed = 5f * videoAt260.buttonDp + 4f * videoAt260.gapDp
+        assertEquals(260f, videoUsed, 0.01f)
+        val fourAt260 = novaHaloFixedRow(availableWidthDp = 260f, buttonCount = 4)
+        assertTrue(fourAt260.even)
+        assertEquals(NOVA_HALO_VIDEO_BUTTON_DP, fourAt260.buttonDp)
+        val videoFloor = novaHaloFixedRow(availableWidthDp = 200f, buttonCount = 5)
+        assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, videoFloor.buttonDp, 0.01f)
+        assertEquals(NOVA_HALO_ROW_GUTTER_FLOOR_DP, videoFloor.gapDp, 0.01f)
+
+        listOf(1, 2).forEach { primaries ->
+            val glassAt260 = novaHaloButtonChrome(260f, buttonCount = 5, primaryCount = primaries)
+            assertFalse(glassAt260.fit.scrolls)
+            assertTrue(glassAt260.fit.hideLabels)
+            assertEquals(0f, glassAt260.outerInsetDp, 0.01f)
+            assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, glassAt260.cardPadHDp)
+            assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, glassAt260.fit.regularDp, 0.01f)
+            assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, glassAt260.fit.primaryDp, 0.01f)
+            assertEquals(NOVA_HALO_ROW_GUTTER_FLOOR_DP, glassAt260.fit.gapDp, 0.01f)
+            val inner = (5 - primaries) * glassAt260.fit.regularDp +
+                primaries * glassAt260.fit.primaryDp + 4f * glassAt260.fit.gapDp
+            assertTrue(inner <= glassAt260.contentWidthDp + 0.05f)
+            val used = inner + 2f * glassAt260.cardPadHDp + 2f * glassAt260.outerInsetDp
+            assertTrue(used <= 260.05f)
+
+            val glassAt300 = novaHaloButtonChrome(300f, buttonCount = 5, primaryCount = primaries)
+            assertFalse(glassAt300.fit.scrolls)
+            assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, glassAt300.fit.regularDp, 0.01f)
+            assertEquals(NOVA_HALO_ROW_GUTTER_DP, glassAt300.fit.gapDp, 0.01f)
+            assertEquals(14f, glassAt300.outerInsetDp, 0.01f)
+            assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, glassAt300.cardPadHDp)
+
+            val glassAt360 = novaHaloButtonChrome(360f, buttonCount = 5, primaryCount = primaries)
+            assertFalse(glassAt360.fit.scrolls)
+            assertFalse(glassAt360.fit.hideLabels)
+            assertEquals(NOVA_HALO_STAGE_HORIZONTAL_INSET_DP, glassAt360.outerInsetDp, 0.01f)
+            assertEquals(NOVA_HALO_CARD_PAD_H_DP, glassAt360.cardPadHDp)
+            assertTrue(glassAt360.fit.regularDp > NOVA_HALO_BUTTON_FLOOR_DP)
+            assertTrue(glassAt360.fit.primaryDp > NOVA_HALO_BUTTON_FLOOR_DP)
+            assertTrue(glassAt360.fit.gapDp + 0.01f >= NOVA_HALO_ROW_GUTTER_DP)
+        }
     }
 }

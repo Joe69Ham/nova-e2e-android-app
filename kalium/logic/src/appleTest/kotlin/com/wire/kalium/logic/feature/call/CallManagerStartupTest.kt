@@ -339,7 +339,7 @@ class CallManagerStartupTest {
             every { avs.answerCall(any(), any(), any(), any()) } returns 0
             every { avs.startCall(any(), any(), any(), any(), any(), any()) } returns 0
             every { repository.getCallMetadata(any()) } calls { metadata }
-            everySuspend { repository.createCall(any(), any(), any(), any(), any(), any(), any()) } calls {
+            everySuspend { repository.createCall(any(), any(), any(), any(), any(), any(), any(), any(), any()) } calls {
                 metadata = TestCall.oneOnOneCallMetadata().copy(
                     callStatus = it.arg(2),
                     protocol = if (mls) Conversation.ProtocolInfo.MLS(

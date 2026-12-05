@@ -95,6 +95,9 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     var callState by mutableStateOf(CallState(conversationId))
 
+    /** One apply per call. A later emission must not send STARTED again. */
+    private var appliedCameraRequest = false
+
     init {
         viewModelScope.launch {
             val callSharedFlow = observeLastActiveCallWithSortedParticipants(conversationId)
@@ -168,9 +171,47 @@ class SharedCallingViewModel @AssistedInject constructor(
                     callerName = call.callerName,
                     isMuted = call.isMuted,
                     isCameraOn = call.isCameraOn,
-                    isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne
+                    isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne,
+                    isIncoming = call.isIncoming,
+                    isIncomingVideo = call.isIncomingVideo,
+                    cameraRequested = call.cameraRequested,
                 )
+                applyCameraRequest(call)
             }
+    }
+
+    /**
+     * Incoming capture waits for ESTABLISHED.
+     * The launch is on viewModelScope: collectLatest would cancel a child when the next call arrives.
+     */
+    private fun applyCameraRequest(call: Call) {
+        if (appliedCameraRequest || !novaHaloShouldStartRequestedCamera(
+                isIncoming = call.isIncoming,
+                status = call.status,
+                cameraRequested = call.cameraRequested,
+                cameraOn = call.isCameraOn,
+            )
+        ) {
+            return
+        }
+        appliedCameraRequest = true
+        viewModelScope.launch {
+            updateVideoState(conversationId, VideoState.STARTED)
+            updateVideoState.rememberCameraRequest(conversationId, false)
+        }
+    }
+
+    /** The incoming screen is this call. Set before the first call emission so a tap cannot start the camera. */
+    fun noteIncomingCall() {
+        if (!callState.isIncoming) {
+            callState = callState.copy(isIncoming = true)
+        }
+    }
+
+    /** Writes the wish and returns. The caller accepts only after this write. */
+    suspend fun rememberIncomingCamera(requested: Boolean) {
+        callState = callState.copy(cameraRequested = requested, isIncoming = true)
+        updateVideoState.rememberCameraRequest(conversationId, requested)
     }
 
     fun hangUpCall() {
@@ -224,6 +265,13 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     fun toggleVideo() {
         viewModelScope.launch {
+            if (novaHaloDeferIncomingCamera(callState.isIncoming, callState.callStatus)) {
+                val requested = !callState.cameraRequested
+                appLogger.i("SharedCallingViewModel: remembering camera request $requested until the call connects")
+                callState = callState.copy(cameraRequested = requested)
+                updateVideoState.rememberCameraRequest(conversationId, requested)
+                return@launch
+            }
             appLogger.i("SharedCallingViewModel: toggling video to ${!callState.isCameraOn}..")
             callState = callState.copy(
                 isCameraOn = !callState.isCameraOn

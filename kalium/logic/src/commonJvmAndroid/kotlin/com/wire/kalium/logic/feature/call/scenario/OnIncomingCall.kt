@@ -66,7 +66,9 @@ internal class OnIncomingCall(
                 isMuted = isMuted,
                 isCameraOn = false,
                 type = mappedConversationType,
-                isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls
+                isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls,
+                isIncoming = true,
+                isIncomingVideo = isVideoCall,
             )
         }
     }

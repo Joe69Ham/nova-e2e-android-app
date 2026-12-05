@@ -62,7 +62,7 @@ class CallManagerIncomingLifecycleTest {
                         var metadata: CallMetadata? = null
                         every { repository.getCallMetadata(any()) } calls { metadata }
                         every { repository.establishedCallsFlow() } returns kotlinx.coroutines.flow.flowOf(emptyList())
-                        everySuspend { repository.createCall(any(), any(), any(), any(), any(), any(), any()) } calls {
+                        everySuspend { repository.createCall(any(), any(), any(), any(), any(), any(), any(), any(), any()) } calls {
                             metadata = TestCall.oneOnOneCallMetadata().copy(
                                 callerId = peer,
                                 callStatus = it.arg(2),

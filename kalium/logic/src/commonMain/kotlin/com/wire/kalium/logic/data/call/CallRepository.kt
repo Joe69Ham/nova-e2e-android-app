@@ -144,7 +144,9 @@ internal interface CallRepository {
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isIncoming: Boolean = false,
+        isIncomingVideo: Boolean = false,
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
@@ -152,6 +154,9 @@ internal interface CallRepository {
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
     fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean)
+
+    /** Stores the local camera wish. Does not start or stop capture. */
+    fun updateCameraRequestedById(conversationId: ConversationId, cameraRequested: Boolean)
     suspend fun updateCallParticipants(conversationId: ConversationId, participants: List<ParticipantMinimized>)
     fun updateParticipantsActiveSpeaker(conversationId: ConversationId, activeSpeakers: Map<UserId, List<String>>)
     fun getLastClosedCallCreatedByConversationId(conversationId: ConversationId): Flow<String?>
@@ -319,7 +324,9 @@ internal class CallDataSource(
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isIncoming: Boolean,
+        isIncomingVideo: Boolean,
     ) = mutexProvider.withLock(
         key = conversationId,
         onWaitingToUnlock = {
@@ -358,6 +365,9 @@ internal class CallDataSource(
             isMuted = isMuted,
             isCameraOn = isCameraOn,
             isCbrEnabled = isCbrEnabled,
+            isIncoming = isIncoming,
+            isIncomingVideo = isIncomingVideo,
+            cameraRequested = false,
             establishedTime = null,
             callStatus = status,
             callAnsweredElsewhere = false,
@@ -609,6 +619,12 @@ internal class CallDataSource(
     override fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean) {
         _callMetadataProfile.update(conversationId) { callMetadata ->
             callMetadata.copy(isCameraOn = isCameraOn)
+        }
+    }
+
+    override fun updateCameraRequestedById(conversationId: ConversationId, cameraRequested: Boolean) {
+        _callMetadataProfile.update(conversationId) { callMetadata ->
+            callMetadata.copy(cameraRequested = cameraRequested)
         }
     }
 
@@ -1007,7 +1023,10 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     participants = getFullParticipants(),
     maxParticipants = maxParticipants,
     raisedHands = handState?.raised.orEmpty(),
-    handRaiseGeneration = handState?.generation
+    handRaiseGeneration = handState?.generation,
+    isIncoming = isIncoming,
+    isIncomingVideo = isIncomingVideo,
+    cameraRequested = cameraRequested,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

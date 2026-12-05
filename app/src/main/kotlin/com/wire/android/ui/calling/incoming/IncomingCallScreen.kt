@@ -55,6 +55,8 @@ import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.ObserveRotation
+import com.wire.android.ui.calling.common.novaHaloCameraShown
+import com.wire.android.ui.calling.common.novaHaloIncomingOneToOneVideo
 import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
 import com.wire.android.ui.calling.common.novaHaloPassContactPhoto
 import com.wire.android.ui.calling.common.callDisplayName
@@ -231,6 +233,7 @@ fun IncomingCallScreen(
         }
     }
     LaunchedEffect(Unit) {
+        sharedCallingViewModel.noteIncomingCall()
         val store = context.microphonePromptStore()
         microphonePermanentlyDenied = store?.isMicrophonePromptPermanentlyDenied()?.first() == true
         microphoneStoredResult = store?.microphonePromptResult()?.first() ?: MicrophoneStoredResult.Undecided
@@ -265,6 +268,28 @@ fun IncomingCallScreen(
             toggleVideo = ::toggleVideo,
             declineCall = incomingCallViewModel::declineCall,
             acceptCall = ::beginAccept,
+            acceptAudioOnly = {
+                scope.launch {
+                    sharedCallingViewModel.rememberIncomingCamera(requested = false)
+                    beginAccept()
+                }
+            },
+            acceptWithVideo = rememberCallingCameraClick(
+                onCameraButtonClicked = {
+                    scope.launch {
+                        sharedCallingViewModel.rememberIncomingCamera(requested = true)
+                        beginAccept()
+                    }
+                },
+                onPermissionPermanentlyDenied = {
+                    permissionPermanentlyDeniedDialogState.show(
+                        PermissionPermanentlyDeniedDialogState.Visible(
+                            title = commonR.string.app_permission_dialog_title,
+                            description = R.string.camera_permission_dialog_description
+                        )
+                    )
+                },
+            ),
             onVideoPreviewCreated = ::setVideoPreview,
             onSelfClearVideoPreview = ::clearVideoPreview,
             onCameraPermissionPermanentlyDenied = {
@@ -327,6 +352,8 @@ internal fun IncomingCallContent(
     toggleVideo: () -> Unit,
     declineCall: () -> Unit,
     acceptCall: () -> Unit,
+    acceptAudioOnly: () -> Unit = acceptCall,
+    acceptWithVideo: () -> Unit = acceptCall,
     onVideoPreviewCreated: (view: View) -> Unit,
     onSelfClearVideoPreview: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
@@ -341,29 +368,62 @@ internal fun IncomingCallContent(
     } else {
         null
     }
-    // Same four actions as before: decline, microphone, camera, accept. No message and no split answer.
+    // Audio and group calls keep decline, microphone, camera, accept.
+    // A 1:1 video call rings with decline, audio only, with video.
     val cameraClick = rememberCallingCameraClick(
         onCameraButtonClicked = toggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
-    val buttons = listOf(
-        NovaHaloButton(
-            icon = R.drawable.ic_call_reject,
-            label = stringResource(R.string.calling_halo_decline),
-            contentDescription = stringResource(R.string.calling_halo_decline),
-            style = NovaHaloButtonStyle.Danger,
-            onClick = declineCall,
-        ),
-        novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
-        novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
-        NovaHaloButton(
-            icon = R.drawable.ic_call_accept,
-            label = stringResource(R.string.calling_halo_accept),
-            contentDescription = stringResource(R.string.calling_halo_accept),
-            style = NovaHaloButtonStyle.Accept,
-            onClick = acceptCall,
-        ),
+    val decline = NovaHaloButton(
+        icon = R.drawable.ic_call_reject,
+        label = stringResource(R.string.calling_halo_decline),
+        contentDescription = stringResource(R.string.calling_halo_decline),
+        style = NovaHaloButtonStyle.Danger,
+        onClick = declineCall,
     )
+    val oneToOneVideo = novaHaloIncomingOneToOneVideo(
+        isIncomingVideo = callState.isIncomingVideo,
+        oneToOne = callState.conversationTypeForCall == ConversationTypeForCall.OneOnOne,
+    )
+    val buttons = if (oneToOneVideo) {
+        listOf(
+            decline,
+            NovaHaloButton(
+                icon = R.drawable.ic_call_accept,
+                label = stringResource(R.string.calling_halo_audio_only),
+                contentDescription = stringResource(R.string.calling_halo_audio_only),
+                style = NovaHaloButtonStyle.Neutral,
+                onClick = acceptAudioOnly,
+            ),
+            NovaHaloButton(
+                icon = R.drawable.ic_camera_on,
+                label = stringResource(R.string.calling_halo_with_video),
+                contentDescription = stringResource(R.string.calling_halo_with_video),
+                style = NovaHaloButtonStyle.Accept,
+                onClick = acceptWithVideo,
+            ),
+        )
+    } else {
+        listOf(
+            decline,
+            novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
+            novaHaloCameraButton(
+                isCameraOn = novaHaloCameraShown(
+                    cameraOn = callState.isCameraOn,
+                    cameraRequested = callState.cameraRequested,
+                    established = false,
+                ),
+                onClick = cameraClick,
+            ),
+            NovaHaloButton(
+                icon = R.drawable.ic_call_accept,
+                label = stringResource(R.string.calling_halo_accept),
+                contentDescription = stringResource(R.string.calling_halo_accept),
+                style = NovaHaloButtonStyle.Accept,
+                onClick = acceptCall,
+            ),
+        )
+    }
     val belowTitle: @Composable () -> Unit = {
         if (callState.isCbrEnabled) {
             Text(

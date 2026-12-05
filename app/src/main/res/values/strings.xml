@@ -2100,6 +2100,8 @@ In group conversations, the group admin can overwrite this setting.</string>
     <!-- Nova E2E: call screen variant D, same words as the design -->
     <string name="calling_halo_decline">Decline</string>
     <string name="calling_halo_accept">Accept</string>
+    <string name="calling_halo_audio_only">Audio only</string>
+    <string name="calling_halo_with_video">With video</string>
     <string name="calling_halo_microphone">Microphone</string>
     <string name="calling_halo_mute">Mute</string>
     <string name="calling_halo_unmute">Unmute</string>

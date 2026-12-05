@@ -108,6 +108,7 @@ import com.wire.android.ui.calling.common.ObserveRotation
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.NOVA_HALO_CLASSIFICATION_BANNER_DP
 import com.wire.android.ui.calling.common.novaHaloCameraButton
+import com.wire.android.ui.calling.common.novaHaloCameraShown
 import com.wire.android.ui.calling.common.novaHaloEndButton
 import com.wire.android.ui.calling.common.novaHaloMayStartEstablishedSelfPreview
 import com.wire.android.ui.calling.common.novaHaloMicButton
@@ -465,7 +466,11 @@ private fun OngoingCallContent(
             CallingControls(
                 conversationId = callState.conversationId,
                 isMuted = callState.isMuted ?: true,
-                isCameraOn = callState.isCameraOn,
+                isCameraOn = novaHaloCameraShown(
+                    cameraOn = callState.isCameraOn,
+                    cameraRequested = callState.cameraRequested,
+                    established = callState.callStatus == CallStatus.ESTABLISHED,
+                ),
                 isSpeakerOn = callState.isSpeakerOn,
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,

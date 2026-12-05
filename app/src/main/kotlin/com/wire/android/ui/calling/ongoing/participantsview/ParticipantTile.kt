@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,7 @@ import com.wire.android.BuildConfig
 import com.wire.android.R
 import com.wire.android.model.NameBasedAvatar
 import com.wire.android.model.UserAvatarData
+import com.wire.android.ui.calling.common.novaHaloMayClearSelfPreview
 import com.wire.android.ui.calling.model.UICallParticipant
 import com.wire.android.ui.calling.ongoing.incallreactions.InCallReactions
 import com.wire.android.ui.common.R as commonR
@@ -130,8 +132,16 @@ fun ParticipantTile(
                 else -> false // otherwise do not render video
             }
 
-            LaunchedEffect(participantTitleState.isSelfUser, isSelfUserCameraOn) {
-                if (participantTitleState.isSelfUser && !isSelfUserCameraOn) {
+            // A self tile may clear a preview only after this tile composed it.
+            // Before the call connects the camera flag is off, and that must not wipe another owner's preview.
+            val showsSelfPreview = shouldRenderVideo && participantTitleState.isSelfUser
+            var registeredSelfPreview by remember { mutableStateOf(false) }
+            if (showsSelfPreview) {
+                SideEffect { registeredSelfPreview = true }
+            }
+            LaunchedEffect(showsSelfPreview, registeredSelfPreview) {
+                if (novaHaloMayClearSelfPreview(registeredSelfPreview, showsSelfPreview)) {
+                    registeredSelfPreview = false
                     onClearSelfUserVideoPreview()
                 }
             }

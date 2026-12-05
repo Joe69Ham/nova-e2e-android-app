@@ -69,7 +69,9 @@ class OnIncomingCallTest {
                 TestUser.USER_ID,
                 true,
                 false,
-                false
+                false,
+                true,
+                false,
             )
         }
     }
@@ -99,7 +101,41 @@ class OnIncomingCallTest {
                 TestUser.USER_ID,
                 true,
                 false,
-                false
+                false,
+                true,
+                false,
+            )
+        }
+    }
+
+    @Test
+    fun givenIncomingOneToOneVideo_whenIncomingCall_thenStoreTheOfferAndLeaveTheCameraOff() = testScope.runTest {
+        val (arrangement, callback) = Arrangement(testScope)
+            .arrange()
+
+        callback.onIncomingCall(
+            conversationId = TestConversation.CONVERSATION.id.toString(),
+            messageTime = Uint32_t(value = 1),
+            userId = TestUser.USER_ID.toString(),
+            clientId = TestClient.CLIENT_ID.value,
+            isVideoCall = true,
+            shouldRing = true,
+            conversationType = ConversationTypeCalling.OneOnOne.avsValue,
+            arg = null
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.createCall(
+                TestConversation.CONVERSATION.id,
+                ConversationTypeForCall.OneOnOne,
+                CallStatus.INCOMING,
+                TestUser.USER_ID,
+                false,
+                false,
+                false,
+                true,
+                true,
             )
         }
     }

@@ -187,7 +187,10 @@ internal class CallMapperImpl(
         callerTeamName = metadata?.callerTeamName,
         establishedTime = metadata?.establishedTime,
         participants = metadata?.getFullParticipants() ?: emptyList(),
-        maxParticipants = metadata?.maxParticipants ?: 0
+        maxParticipants = metadata?.maxParticipants ?: 0,
+        isIncoming = metadata?.isIncoming ?: false,
+        isIncomingVideo = metadata?.isIncomingVideo ?: false,
+        cameraRequested = metadata?.cameraRequested ?: false,
     )
 
     private fun toConversationEntityType(conversationType: Conversation.Type): ConversationEntity.Type = when (conversationType) {

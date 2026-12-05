@@ -51,7 +51,13 @@ data class CallMetadata(
     val activeSpeakers: Map<UserId, List<String>> = mapOf(),
     val users: List<OtherUserMinimized> = listOf(),
     val screenShareMetadata: CallScreenSharingMetadata = CallScreenSharingMetadata(),
-    val handState: CallHandState? = null
+    val handState: CallHandState? = null,
+    /** Created from an incoming offer. Outgoing calls stay false. */
+    val isIncoming: Boolean = false,
+    /** The caller offered video. This is not the local camera. */
+    val isIncomingVideo: Boolean = false,
+    /** Local camera wish. Incoming capture waits until the call is established. */
+    val cameraRequested: Boolean = false,
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }

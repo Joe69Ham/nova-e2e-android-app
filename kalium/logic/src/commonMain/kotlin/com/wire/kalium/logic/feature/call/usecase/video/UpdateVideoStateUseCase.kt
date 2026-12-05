@@ -41,4 +41,15 @@ public class UpdateVideoStateUseCase internal constructor(
         if (videoState != VideoState.PAUSED)
             callRepository.updateIsCameraOnById(conversationId, videoState == VideoState.STARTED)
     }
+
+    /**
+     * Remembers that the local user wants the camera.
+     * Does not send [VideoState] and does not open the camera.
+     */
+    public suspend fun rememberCameraRequest(
+        conversationId: ConversationId,
+        requested: Boolean,
+    ) {
+        callRepository.updateCameraRequestedById(conversationId, requested)
+    }
 }

@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.calling.common
 
+import com.wire.kalium.logic.data.call.CallStatus
 import kotlin.math.min
 
 /** Center of the portrait circle, as a fraction of the full view height (not the safe area). */
@@ -227,6 +228,36 @@ internal fun novaHaloComposeOutgoingPreview(cameraOn: Boolean): Boolean = camera
 internal fun novaHaloMayStartEstablishedSelfPreview(established: Boolean, cameraOn: Boolean): Boolean =
     established && cameraOn
 
+/** Three ringing buttons only for an incoming 1:1 video call. Audio and groups keep the four buttons. */
+internal fun novaHaloIncomingOneToOneVideo(isIncomingVideo: Boolean, oneToOne: Boolean): Boolean =
+    isIncomingVideo && oneToOne
+
+/**
+ * Incoming calls do not send a camera start before the media is up.
+ * Outgoing calls (STARTED, then ANSWERED) keep the immediate path.
+ */
+internal fun novaHaloDeferIncomingCamera(isIncoming: Boolean, status: CallStatus): Boolean = when (status) {
+    CallStatus.ESTABLISHED -> false
+    CallStatus.INCOMING, CallStatus.STILL_ONGOING -> true
+    else -> isIncoming
+}
+
+/** Apply a stored incoming wish once, when the call connects and capture has not started. */
+internal fun novaHaloShouldStartRequestedCamera(
+    isIncoming: Boolean,
+    status: CallStatus,
+    cameraRequested: Boolean,
+    cameraOn: Boolean,
+): Boolean = isIncoming && status == CallStatus.ESTABLISHED && cameraRequested && !cameraOn
+
+/** The button shows the wish while an incoming call is still connecting, and the real capture after that. */
+internal fun novaHaloCameraShown(cameraOn: Boolean, cameraRequested: Boolean, established: Boolean): Boolean =
+    cameraOn || (cameraRequested && !established)
+
+/** A self tile may clear a preview only after this tile registered that preview. */
+internal fun novaHaloMayClearSelfPreview(registeredByThisTile: Boolean, showSelfCamera: Boolean): Boolean =
+    registeredByThisTile && !showSelfCamera
+
 internal data class NovaHaloGlassFlags(
     val opaque: Boolean,
     val blur: Boolean,
@@ -264,6 +295,7 @@ internal data class NovaHaloButtonFit(
  * One row of buttons. Five buttons start at the compact sizes (64 / 76).
  * The gap shrinks down to 4 dp, then the diameters shrink down to 48 dp.
  * Nothing goes under 48 dp, and the row does not scroll. Hang-up stays in the row.
+ * When 48 dp and a 4 dp gap do not fit, the gap shrinks down to 1 dp and the diameters stay at 48 dp.
  * When 48 dp does not fit, [novaHaloButtonChrome] hides the labels and shrinks the insets.
  */
 internal fun novaHaloFitButtons(
@@ -310,13 +342,18 @@ internal fun novaHaloFitButtons(
         )
         gapAtDesign >= gutter ->
             NovaHaloButtonFit(designRegular, designPrimary, gapAtDesign, scrolls = false)
-        room < minSum -> NovaHaloButtonFit(
-            regularDp = floor,
-            primaryDp = floor,
-            gapDp = gutter,
-            scrolls = false,
-            hideLabels = true,
-        )
+        room < minSum -> {
+            // gaps is at least 1 here. The previous branches handle a single button.
+            val squeezedGap = ((contentWidthDp - minSum) / gaps.toFloat())
+                .coerceIn(NOVA_HALO_ROW_GUTTER_FLOOR_DP, gutter)
+            NovaHaloButtonFit(
+                regularDp = floor,
+                primaryDp = floor,
+                gapDp = squeezedGap,
+                scrolls = false,
+                hideLabels = true,
+            )
+        }
         else -> NovaHaloButtonFit(
             regularDp = scaled.first.coerceAtLeast(floor),
             primaryDp = scaled.second.coerceAtLeast(floor),
@@ -338,7 +375,9 @@ internal data class NovaHaloButtonChrome(
  * Order when the row is short: gap down to 4 dp, diameter down to 48 dp,
  * then hide the labels, then the card inset from 16 dp to 8 dp and a smaller screen inset.
  * Five buttons need 5 × 48 + 4 × 4 = 256 dp. A 300 dp window reaches that with an 8 dp
- * card inset and a 14 dp screen inset. The row does not scroll, so hang-up stays visible.
+ * card inset and a 14 dp screen inset. A 260 dp window has 244 dp left inside the 8 dp
+ * card inset, so the gap goes to 1 dp (5 × 48 + 4 × 1 = 244). The row does not scroll,
+ * so hang-up stays visible.
  */
 internal fun novaHaloButtonChrome(
     windowWidthDp: Float,

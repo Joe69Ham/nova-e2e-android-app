@@ -51,5 +51,14 @@ data class Call(
     val maxParticipants: Int = 0, // Was used for tracking
     val raisedHands: List<CallHandIdentity> = emptyList(),
     /** Local participation identity for discarding obsolete command presentation. */
-    val handRaiseGeneration: String? = null
+    val handRaiseGeneration: String? = null,
+    /** Created from an incoming offer. Outgoing calls stay false. */
+    val isIncoming: Boolean = false,
+    /** The caller offered video. This is not the local camera. */
+    val isIncomingVideo: Boolean = false,
+    /**
+     * Local user wants the camera.
+     * An incoming call keeps this wish until the call is established, and does not start capture before then.
+     */
+    val cameraRequested: Boolean = false,
 )

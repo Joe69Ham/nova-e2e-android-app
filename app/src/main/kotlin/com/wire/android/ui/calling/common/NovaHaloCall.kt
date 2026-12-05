@@ -747,9 +747,10 @@ fun NovaHaloCompactControlBar(
 }
 
 /**
- * Ongoing video and group calls. The 58761 row: one line, spaced evenly, no scroll.
- * Circles keep the Design D glass. Labels stay off, as on that row.
- * Hang-up is last and is in the row. Five circles of 56 dp fit in a 300 dp window.
+ * Ongoing video and group calls. The 58761 row: one line, no scroll.
+ * At 300 dp and wider, five circles stay 56 dp and the row spaces them evenly.
+ * Below 5 × 56 dp the circles are 48 dp and the leftover is the gap, never under 1 dp.
+ * Circles keep the Design D glass. Labels stay off. Hang-up is last and stays in the row.
  */
 @Composable
 internal fun NovaHaloFixedControlRow(
@@ -757,21 +758,30 @@ internal fun NovaHaloFixedControlRow(
     modifier: Modifier = Modifier,
 ) {
     val glass = rememberNovaHaloGlassFlags()
-    Row(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        buttons.forEach { button ->
-            NovaHaloRoundButton(
-                button = button,
-                size = NOVA_HALO_VIDEO_BUTTON_DP.dp,
-                showLabel = false,
-                labelLines = 0,
-                glass = glass,
-            )
+        val fit = novaHaloFixedRow(maxWidth.value, buttons.size)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (fit.even) {
+                Arrangement.SpaceEvenly
+            } else {
+                Arrangement.spacedBy(fit.gapDp.dp, Alignment.CenterHorizontally)
+            },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            buttons.forEach { button ->
+                NovaHaloRoundButton(
+                    button = button,
+                    size = fit.buttonDp.dp,
+                    showLabel = false,
+                    labelLines = 0,
+                    glass = glass,
+                )
+            }
         }
     }
 }
@@ -852,7 +862,8 @@ private fun NovaHaloRoundButton(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .requiredSize(size)
+                // Follows the measured column. requiredSize would draw past the click target.
+                .size(size)
                 .clip(CircleShape)
                 .background(veil)
                 .background(fill)
@@ -1711,6 +1722,9 @@ internal const val NOVA_HALO_BUTTON_FLOOR_DP = NOVA_HALO_BUTTON_MIN_DP
 
 internal const val NOVA_HALO_ROW_GUTTER_DP = 4f
 
+/** Narrowest gap once 48 dp circles no longer fit with a 4 dp gap. */
+internal const val NOVA_HALO_ROW_GUTTER_FLOOR_DP = 1f
+
 internal const val NOVA_HALO_COMPACT_PAD_V_DP = 8f
 
 internal const val NOVA_HALO_COMPACT_ROW_GAP_DP = 4f
@@ -1906,6 +1920,33 @@ internal fun novaHaloCompactRow(availableWidthDp: Float, buttonCount: Int): Nova
         return NovaHaloCompactRow(size, NOVA_HALO_ROW_GUTTER_DP, scrolls = false)
     }
     return NovaHaloCompactRow(NOVA_HALO_BUTTON_MIN_DP, NOVA_HALO_ROW_GUTTER_DP, scrolls = true)
+}
+
+internal data class NovaHaloFixedRowFit(
+    val buttonDp: Float,
+    val gapDp: Float,
+    /** True when the circles stay at 56 dp and the row uses [Arrangement.SpaceEvenly]. */
+    val even: Boolean,
+)
+
+/**
+ * Video and group row.
+ * At or above one 56 dp circle per button the row stays evenly spaced, as on a 300 dp window.
+ * Below that the circles are 48 dp and the leftover is the gap, never under 1 dp.
+ * Nothing is hidden and the row does not scroll.
+ */
+internal fun novaHaloFixedRow(availableWidthDp: Float, buttonCount: Int): NovaHaloFixedRowFit {
+    val count = buttonCount.coerceAtLeast(0)
+    if (count == 0) return NovaHaloFixedRowFit(0f, 0f, even = true)
+    val designWidth = NOVA_HALO_VIDEO_BUTTON_DP * count
+    if (availableWidthDp + 0.05f >= designWidth) {
+        return NovaHaloFixedRowFit(NOVA_HALO_VIDEO_BUTTON_DP, 0f, even = true)
+    }
+    val gaps = count - 1
+    if (gaps == 0) return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, 0f, even = false)
+    val gap = ((availableWidthDp - NOVA_HALO_BUTTON_FLOOR_DP * count) / gaps.toFloat())
+        .coerceAtLeast(NOVA_HALO_ROW_GUTTER_FLOOR_DP)
+    return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, gap, even = false)
 }
 
 /** Hang-up is the last button. It stays on screen when the row does not have to scroll. */

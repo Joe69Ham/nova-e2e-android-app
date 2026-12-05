@@ -43,5 +43,11 @@ data class CallState(
     val membership: Membership = Membership.None,
     val protocolInfo: Conversation.ProtocolInfo? = null,
     val mlsVerificationStatus: Conversation.VerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED,
-    val proteusVerificationStatus: Conversation.VerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED
+    val proteusVerificationStatus: Conversation.VerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED,
+    /** Created from an incoming offer. Outgoing calls stay false. */
+    val isIncoming: Boolean = false,
+    /** The caller offered video. The three-button row uses this only for a 1:1 call. */
+    val isIncomingVideo: Boolean = false,
+    /** Local camera wish. Incoming capture waits until the call is established. */
+    val cameraRequested: Boolean = false,
 )
