@@ -19,7 +19,6 @@ package com.wire.android.navigation
 
 import com.wire.android.feature.cells.navigation.ConversationFilesRoute
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
-import com.wire.android.navigation.routes.media.AuthenticatedImportMediaRoute
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.ImagesPreviewRoute
 import com.wire.android.navigation.routes.media.MediaGalleryRoute
@@ -64,9 +63,6 @@ internal fun WireRoute.chatScope(): ConversationId? = when (this) {
     else -> null
 }
 
-/** Full screen flows that take the user out of any chat below them (sharing into the app). */
-internal fun WireRoute.leavesEveryChatBelow(): Boolean = this is AuthenticatedImportMediaRoute
-
 /** Parses the "value@domain" form used by route arguments that carry a chat id as text. */
 private fun String.toConversationIdOrNull(): ConversationId? {
     val at = lastIndexOf('@')
@@ -81,7 +77,7 @@ private fun String.toConversationIdOrNull(): ConversationId? {
 internal fun List<WireRoute>.openChats(): Set<OpenChat> = mapIndexedNotNull { index, route ->
     val chat = (route as? ConversationRoute)?.toOpenChat() ?: return@mapIndexedNotNull null
     val coveredByOtherChat = subList(index + 1, size).any { above ->
-        above.leavesEveryChatBelow() || above.chatScope().let { it != null && it != chat.conversationId }
+        above.chatScope().let { it != null && it != chat.conversationId }
     }
     chat.takeUnless { coveredByOtherChat }
 }.toSet()

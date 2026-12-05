@@ -173,6 +173,7 @@ class ServicesManager @Inject constructor(
             appLogger.i("$TAG: PlayingAudioMessageService already started, not starting again")
         } else {
             PlayingAudioMessageService.isStartRequested = true
+            PlayingAudioMessageService.isStopRequested = false
             startService(PlayingAudioMessageService.newIntent(context))
         }
     }
@@ -180,9 +181,9 @@ class ServicesManager @Inject constructor(
     fun stopPlayingAudioMessageService() {
         if (PlayingAudioMessageService.isStartRequested && !PlayingAudioMessageService.isServiceStarted) {
             // The service was asked to start but has not called startForeground yet. Stopping it now could fail
-            // that start, so the stop is queued behind it: the service enters the foreground first, then stops itself.
-            PlayingAudioMessageService.isStartRequested = false
-            startService(PlayingAudioMessageService.stopIntent(context))
+            // that start, and a second start may be refused in the background. The service sees this flag once it
+            // is in the foreground and stops itself; a later start clears the flag again.
+            PlayingAudioMessageService.isStopRequested = true
             return
         }
         // a start right after this stop must reach the service even while it is still being destroyed

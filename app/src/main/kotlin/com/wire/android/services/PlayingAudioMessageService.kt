@@ -72,9 +72,10 @@ class PlayingAudioMessageService : Service() {
         wireApplicationGraph.inject(this)
         super.onCreate()
         appLogger.i("$TAG: starting foreground")
+        generateForegroundNotification(null)
+        // only now a plain stopService is safe; until here a stop waits in isStopRequested
         isServiceStarted = true
         isStartRequested = false
-        generateForegroundNotification(null)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,8 +89,10 @@ class PlayingAudioMessageService : Service() {
             isServiceStarted = true
             generateForegroundNotification(null)
         }
-        if (intent?.action == ACTION_STOP) {
-            // queued stop of a start that had not reached the foreground yet; a later start keeps the service
+        if (isStopRequested) {
+            // stopped while this start was still on its way; now that the service is in the foreground it can stop
+            isStopRequested = false
+            isStartRequested = false
             if (stopSelfResult(startId)) isServiceStarted = false
             return START_NOT_STICKY
         }
@@ -183,12 +186,8 @@ class PlayingAudioMessageService : Service() {
 
     companion object {
         private const val TAG = "PlayingAudioMessageService"
-        private const val ACTION_STOP = "com.wire.android.services.action.STOP_PLAYING_AUDIO_MESSAGE"
-
         fun newIntent(context: Context?): Intent =
             Intent(context, PlayingAudioMessageService::class.java)
-
-        fun stopIntent(context: Context?): Intent = newIntent(context).setAction(ACTION_STOP)
 
         @Volatile
         var isServiceStarted = false
@@ -196,6 +195,10 @@ class PlayingAudioMessageService : Service() {
         /** A start was sent and the service has not been created yet. */
         @Volatile
         var isStartRequested = false
+
+        /** A stop arrived while [isStartRequested]; the service stops itself once it is in the foreground. */
+        @Volatile
+        var isStopRequested = false
     }
 }
 

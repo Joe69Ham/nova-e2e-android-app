@@ -96,11 +96,13 @@ class ChatPlaybackLeaveTest {
     }
 
     @Test
-    fun givenChatOnStack_whenSharingIntoTheAppOpensOnTop_thenItIsLeft() {
+    fun givenChatOnStack_whenTheShareScreenOpensOnTopAndIsCancelled_thenItStaysOpen() {
+        val share = AuthenticatedImportMediaRoute(session)
         leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), AuthenticatedImportMediaRoute(session)))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), share))
+        leave.onBackStackChanged(host1, listOf(routeA(), share), listOf(routeA()))
 
-        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
 
     @Test
