@@ -24,6 +24,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
@@ -50,13 +54,14 @@ import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
+import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.ObserveRotation
-import com.wire.android.ui.calling.common.novaHaloMayStartSelfPreview
 import com.wire.android.ui.calling.common.novaHaloPassContactPhoto
+import com.wire.android.ui.calling.common.novaHaloSelfPreviewFollowsCamera
 import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloMicButton
@@ -384,19 +389,11 @@ internal fun IncomingCallContent(
         )
     }
 
-    // The self camera starts only when novaHaloMayStartSelfPreview is true.
-    // That is outgoing && cameraOn. Incoming (ringing, or accepted before connect) is never
-    // outgoing, so this branch does not run and CameraPreviewBuilder is not created.
-    // The callbacks stay here so this screen still wires setVideoPreview for the ViewModel.
-    if (novaHaloMayStartSelfPreview(outgoing = false, cameraOn = callState.isCameraOn)) {
-        CallVideoPreview(
-            isCameraOn = callState.isCameraOn,
-            onVideoPreviewCreated = onVideoPreviewCreated,
-            onSelfClearVideoPreview = onSelfClearVideoPreview,
-        )
-    }
     // 58761 hid the contact photo whenever the camera status was set. The initials circle stays.
     val passContactPhoto = novaHaloPassContactPhoto(callState.isCameraOn)
+    // Same as 9f90d2e17: the local preview is on while the camera flag is on, for 1:1 and groups.
+    // Design D draws it full-bleed under the 0.35 veil. The connect-time camera lock is a later build.
+    val showCamera = novaHaloSelfPreviewFollowsCamera(callState.isCameraOn)
     NovaHaloStage(
         name = callDisplayName(callState.conversationName),
         status = ringingSubtitle(groupCallerName, callState.conversationTypeForCall),
@@ -415,7 +412,45 @@ internal fun IncomingCallContent(
             )
         },
         belowTitle = belowTitle,
+        blurBackdrop = !showCamera,
+        backdrop = {
+            IncomingRingingBackdrop(
+                showCamera = showCamera,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview,
+            )
+        },
     )
+}
+
+/**
+ * Incoming video uses the same halo as audio. The camera fills the background only while it is on.
+ * Snapshots skip the camera view and keep the veil. An audio ring does not compose the preview,
+ * so it never clears one. Registering the preview stays inside [CallVideoPreview], as in 9f90d2e17.
+ */
+@Composable
+private fun IncomingRingingBackdrop(
+    showCamera: Boolean,
+    onVideoPreviewCreated: (View) -> Unit,
+    onSelfClearVideoPreview: () -> Unit,
+) {
+    val inspection = LocalInspectionMode.current
+    if (showCamera && !inspection) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            CallVideoPreview(
+                isCameraOn = true,
+                onVideoPreviewCreated = onVideoPreviewCreated,
+                onSelfClearVideoPreview = onSelfClearVideoPreview,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(modifier = Modifier.fillMaxSize().background(NovaHalo.CameraVeil))
+        }
+    } else {
+        NovaHaloBackdrop()
+        if (showCamera) {
+            Box(modifier = Modifier.fillMaxSize().background(NovaHalo.CameraVeil))
+        }
+    }
 }
 
 @Composable

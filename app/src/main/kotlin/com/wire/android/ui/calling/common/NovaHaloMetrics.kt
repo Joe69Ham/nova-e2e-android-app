@@ -198,9 +198,8 @@ private fun placement(
 )
 
 /**
- * Self camera before the call is connected.
- * Only an outgoing video call may start it. Incoming (ringing, or accepted before
- * the media is up) stays false, so that path never opens the camera.
+ * Outgoing video before the call connects. That screen calls this with outgoing = true.
+ * Incoming ringing does not use it. That preview follows [novaHaloSelfPreviewFollowsCamera].
  */
 internal fun novaHaloMayStartSelfPreview(outgoing: Boolean, cameraOn: Boolean): Boolean =
     outgoing && cameraOn
@@ -219,13 +218,11 @@ internal fun novaHaloPassContactPhoto(cameraOn: Boolean): Boolean =
 internal fun novaHaloComposeOutgoingPreview(cameraOn: Boolean): Boolean = cameraOn
 
 /**
- * Ongoing self tile. The camera preview view is built only after the call is established.
- * Accepting an incoming call opens the ongoing screen before the media connects, and
- * that window must not open the camera. The outgoing preview is a different path:
- * [novaHaloMayStartSelfPreview].
+ * Local preview follows the camera flag.
+ * At 9f90d2e17 an incoming ring and the self tile showed it whenever the camera was on,
+ * including before the call was established. Locking the camera until connect is a later build.
  */
-internal fun novaHaloMayStartEstablishedSelfPreview(established: Boolean, cameraOn: Boolean): Boolean =
-    established && cameraOn
+internal fun novaHaloSelfPreviewFollowsCamera(cameraOn: Boolean): Boolean = cameraOn
 
 internal data class NovaHaloGlassFlags(
     val opaque: Boolean,
@@ -264,6 +261,7 @@ internal data class NovaHaloButtonFit(
  * One row of buttons. Five buttons start at the compact sizes (64 / 76).
  * The gap shrinks down to 4 dp, then the diameters shrink down to 48 dp.
  * Nothing goes under 48 dp, and the row does not scroll. Hang-up stays in the row.
+ * When 48 dp and a 4 dp gap do not fit, the gap shrinks down to 1 dp and the diameters stay at 48 dp.
  * When 48 dp does not fit, [novaHaloButtonChrome] hides the labels and shrinks the insets.
  */
 internal fun novaHaloFitButtons(
@@ -310,13 +308,18 @@ internal fun novaHaloFitButtons(
         )
         gapAtDesign >= gutter ->
             NovaHaloButtonFit(designRegular, designPrimary, gapAtDesign, scrolls = false)
-        room < minSum -> NovaHaloButtonFit(
-            regularDp = floor,
-            primaryDp = floor,
-            gapDp = gutter,
-            scrolls = false,
-            hideLabels = true,
-        )
+        room < minSum -> {
+            // gaps is at least 1 here. The previous branches handle a single button.
+            val squeezedGap = ((contentWidthDp - minSum) / gaps.toFloat())
+                .coerceIn(NOVA_HALO_ROW_GUTTER_FLOOR_DP, gutter)
+            NovaHaloButtonFit(
+                regularDp = floor,
+                primaryDp = floor,
+                gapDp = squeezedGap,
+                scrolls = false,
+                hideLabels = true,
+            )
+        }
         else -> NovaHaloButtonFit(
             regularDp = scaled.first.coerceAtLeast(floor),
             primaryDp = scaled.second.coerceAtLeast(floor),
@@ -338,7 +341,9 @@ internal data class NovaHaloButtonChrome(
  * Order when the row is short: gap down to 4 dp, diameter down to 48 dp,
  * then hide the labels, then the card inset from 16 dp to 8 dp and a smaller screen inset.
  * Five buttons need 5 × 48 + 4 × 4 = 256 dp. A 300 dp window reaches that with an 8 dp
- * card inset and a 14 dp screen inset. The row does not scroll, so hang-up stays visible.
+ * card inset and a 14 dp screen inset. A 260 dp window has 244 dp left inside the 8 dp
+ * card inset, so the gap goes to 1 dp (5 × 48 + 4 × 1 = 244). The row does not scroll,
+ * so hang-up stays visible.
  */
 internal fun novaHaloButtonChrome(
     windowWidthDp: Float,
@@ -434,6 +439,41 @@ internal fun novaHaloIdentityNameTopDp(
 /** Ongoing one-to-one audio keeps the Design D card. Video and group calls keep the 58761 row. */
 internal fun novaHaloOngoingUsesDesignD(audioOnly: Boolean, groupCall: Boolean): Boolean =
     audioOnly && !groupCall
+
+/**
+ * A 1:1 call that has already been on video stays there when both cameras go off.
+ * A call that never showed video, and a group with no live video, keep the audio path.
+ */
+internal fun novaHaloOngoingAudioOnly(
+    groupCall: Boolean,
+    anyLiveVideo: Boolean,
+    videoLatched: Boolean,
+): Boolean = !anyLiveVideo && (groupCall || !videoLatched)
+
+internal enum class NovaHaloOneToOneVideoAction {
+    Mute,
+    Camera,
+    Switch,
+    Speaker,
+    HangUp,
+}
+
+internal data class NovaHaloOneToOneVideoSlot(
+    val action: NovaHaloOneToOneVideoAction,
+    val enabled: Boolean,
+)
+
+/**
+ * Five slots for a 1:1 video call: mute, camera, switch, speaker, hang up.
+ * Switch stays in place when the self camera is off, and is then disabled.
+ */
+internal fun novaHaloOneToOneVideoSlots(selfCameraOn: Boolean): List<NovaHaloOneToOneVideoSlot> = listOf(
+    NovaHaloOneToOneVideoSlot(NovaHaloOneToOneVideoAction.Mute, enabled = true),
+    NovaHaloOneToOneVideoSlot(NovaHaloOneToOneVideoAction.Camera, enabled = true),
+    NovaHaloOneToOneVideoSlot(NovaHaloOneToOneVideoAction.Switch, enabled = selfCameraOn),
+    NovaHaloOneToOneVideoSlot(NovaHaloOneToOneVideoAction.Speaker, enabled = true),
+    NovaHaloOneToOneVideoSlot(NovaHaloOneToOneVideoAction.HangUp, enabled = true),
+)
 
 private const val NOVA_HALO_FIVE_BUTTON_COUNT = 5
 

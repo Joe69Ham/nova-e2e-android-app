@@ -109,10 +109,14 @@ import com.wire.android.ui.calling.common.callDisplayName
 import com.wire.android.ui.calling.common.NOVA_HALO_CLASSIFICATION_BANNER_DP
 import com.wire.android.ui.calling.common.novaHaloCameraButton
 import com.wire.android.ui.calling.common.novaHaloEndButton
-import com.wire.android.ui.calling.common.novaHaloMayStartEstablishedSelfPreview
 import com.wire.android.ui.calling.common.novaHaloMicButton
+import com.wire.android.ui.calling.common.novaHaloOneToOneVideoSlots
+import com.wire.android.ui.calling.common.NovaHaloOneToOneVideoAction
+import com.wire.android.ui.calling.common.novaHaloOngoingAudioOnly
 import com.wire.android.ui.calling.common.novaHaloOngoingViewportDp
+import com.wire.android.ui.calling.common.novaHaloSelfPreviewFollowsCamera
 import com.wire.android.ui.calling.common.novaHaloSpeakerButton
+import com.wire.android.ui.calling.common.novaHaloSwitchButton
 import com.wire.android.ui.calling.common.rememberCallingCameraClick
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
@@ -395,6 +399,7 @@ private fun OngoingCallContent(
     onToastClick: (toastKey: InCallToast.Key) -> Unit,
     inCallReactionsEnabled: Boolean = BuildConfig.CALL_REACTIONS_ENABLED,
     initialShowInCallReactionsPanel: Boolean = false, // for preview purposes
+    startedAsVideo: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var sheetPeekHeight by remember { mutableStateOf(0f) }
@@ -402,8 +407,19 @@ private fun OngoingCallContent(
     var showInCallReactionsPanel by remember { mutableStateOf(initialShowInCallReactionsPanel && inCallReactionsEnabled) }
     val emojiPickerState = rememberWireModalSheetState<Unit>(skipPartiallyExpanded = false)
     val isConnecting = participants.isEmpty()
-    val audioOnly = !callState.isCameraOn && participants.none { it.isCameraOn || it.isSharingScreen }
     val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
+    val anyLiveVideo = callState.isCameraOn || participants.any { it.isCameraOn || it.isSharingScreen }
+    // Once a 1:1 call has shown video, both cameras off keeps the video screen.
+    // An audio call that never showed video stays on the audio card. Groups are unchanged.
+    var videoLatched by remember { mutableStateOf(startedAsVideo) }
+    if (!isGroupCall && anyLiveVideo && !videoLatched) {
+        videoLatched = true
+    }
+    val audioOnly = novaHaloOngoingAudioOnly(
+        groupCall = isGroupCall,
+        anyLiveVideo = anyLiveVideo,
+        videoLatched = videoLatched,
+    )
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
         modifier = Modifier
@@ -471,7 +487,9 @@ private fun OngoingCallContent(
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 designDSheet = novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall),
+                oneToOneVideo = !isGroupCall && !audioOnly,
                 topBarHeightPx = topBarHeight,
+                flipCamera = flipCamera,
                 toggleSpeaker = toggleSpeaker,
                 toggleMute = toggleMute,
                 onHangUpCall = hangUpCall,
@@ -612,12 +630,7 @@ private fun OngoingCallContent(
                         } ?: run {
                             VerticalCallingPager(
                                 participants = participants,
-                                // Incoming accept reaches this screen before the media is up.
-                                // The self tile must not build a camera preview until then.
-                                isSelfUserCameraOn = novaHaloMayStartEstablishedSelfPreview(
-                                    established = callState.callStatus == CallStatus.ESTABLISHED,
-                                    cameraOn = callState.isCameraOn,
-                                ),
+                                isSelfUserCameraOn = novaHaloSelfPreviewFollowsCamera(callState.isCameraOn),
                                 isSelfUserMuted = callState.isMuted ?: true,
                                 isOnFrontCamera = callState.isOnFrontCamera,
                                 contentHeight = this@BoxWithConstraints.maxHeight,
@@ -750,6 +763,8 @@ private fun CallingControls(
     isConnecting: Boolean,
     inCallReactionsEnabled: Boolean,
     designDSheet: Boolean,
+    oneToOneVideo: Boolean,
+    flipCamera: () -> Unit,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
     onHangUpCall: () -> Unit,
@@ -763,13 +778,14 @@ private fun CallingControls(
         onCameraButtonClicked = onToggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
-    // 58761 order: microphone, camera, speaker, reactions, hang up.
-    // The camera switch stays on the self tile. Group does not swap speaker and camera.
+    // Group and audio keep microphone, camera, speaker, reactions, hang up.
+    // 1:1 video keeps mute, camera, switch, speaker, hang up. Switch stays put and goes gray
+    // when the self camera is off, including when both cameras are off.
     val mic = novaHaloMicButton(isMuted = isMuted, onClick = toggleMute, muteLabel = true)
     val speaker = novaHaloSpeakerButton(isSpeakerOn = isSpeakerOn, onClick = toggleSpeaker)
     val camera = novaHaloCameraButton(isCameraOn = isCameraOn, onClick = cameraClick)
     val end = novaHaloEndButton(onClick = onHangUpCall, leave = false)
-    val reactions = if (inCallReactionsEnabled) {
+    val reactions = if (inCallReactionsEnabled && !oneToOneVideo) {
         NovaHaloButton(
             icon = R.drawable.ic_incall_reactions,
             label = stringResource(R.string.calling_halo_reactions),
@@ -787,7 +803,18 @@ private fun CallingControls(
     } else {
         null
     }
-    val buttons = listOfNotNull(mic, camera, speaker, reactions, end)
+    val buttons = if (oneToOneVideo) {
+        oneToOneVideoButtons(
+            mic = mic,
+            camera = camera,
+            speaker = speaker,
+            end = end,
+            selfCameraOn = isCameraOn,
+            flipCamera = flipCamera,
+        )
+    } else {
+        listOfNotNull(mic, camera, speaker, reactions, end)
+    }
     if (!designDSheet) {
         // Video and group calls: the 58761 row. Glass colors stay. No scroll, no Design D card.
         Column(modifier = modifier) {
@@ -838,6 +865,27 @@ private fun CallingControls(
     }
 }
 
+@Composable
+private fun oneToOneVideoButtons(
+    mic: NovaHaloButton,
+    camera: NovaHaloButton,
+    speaker: NovaHaloButton,
+    end: NovaHaloButton,
+    selfCameraOn: Boolean,
+    flipCamera: () -> Unit,
+): List<NovaHaloButton> = novaHaloOneToOneVideoSlots(selfCameraOn).map { slot ->
+    when (slot.action) {
+        NovaHaloOneToOneVideoAction.Mute -> mic
+        NovaHaloOneToOneVideoAction.Camera -> camera
+        NovaHaloOneToOneVideoAction.Switch -> novaHaloSwitchButton(
+            enabled = slot.enabled,
+            onClick = flipCamera,
+        )
+        NovaHaloOneToOneVideoAction.Speaker -> speaker
+        NovaHaloOneToOneVideoAction.HangUp -> end
+    }
+}
+
 @Suppress("EmptyFunctionBlock")
 @Composable
 fun PreviewOngoingCallContent(
@@ -845,6 +893,7 @@ fun PreviewOngoingCallContent(
     inCallReactionsPanelVisible: Boolean = false,
     toasts: Set<InCallToast> = emptySet(),
     sheetValue: SheetValue = SheetValue.PartiallyExpanded,
+    startedAsVideo: Boolean = false,
 ) {
     OngoingCallContent(
         callState = CallState(
@@ -878,6 +927,7 @@ fun PreviewOngoingCallContent(
         recentReactions = emptyMap(),
         inCallReactionsEnabled = true,
         initialShowInCallReactionsPanel = inCallReactionsPanelVisible,
+        startedAsVideo = startedAsVideo,
         callQuality = CallQualityState.Quality.GOOD,
         onOpenCallDetails = {},
         othersVideosDisabled = true,
@@ -925,6 +975,15 @@ fun PreviewOngoingCallScreenConnecting() = WireTheme {
 @Composable
 fun PreviewOngoingCallAudio() = WireTheme {
     PreviewOngoingCallContent(participants = buildPreviewParticipantsList(1))
+}
+
+@Preview(name = "Ongoing 1:1 video, cameras off", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingOneToOneVideoCamerasOff() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(1),
+        startedAsVideo = true,
+    )
 }
 
 @Preview(name = "Ongoing tablet", widthDp = 840, heightDp = 1200)

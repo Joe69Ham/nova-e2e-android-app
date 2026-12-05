@@ -46,8 +46,10 @@ import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.ConversationName
 import com.wire.android.ui.calling.ongoing.PreviewOngoingCallAudio
 import com.wire.android.ui.calling.ongoing.PreviewOngoingCallScreenConnecting
+import com.wire.android.ui.calling.ongoing.PreviewOngoingOneToOneVideoCamerasOff
 import com.wire.android.ui.calling.outgoing.OutgoingCallContent
 import com.wire.android.ui.theme.WireTheme
+import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import com.wire.kalium.logic.data.id.ConversationId
 import org.junit.Rule
 import org.junit.Test
@@ -84,8 +86,12 @@ class NovaHaloPaparazziTest {
 
     @Test
     fun incomingVideo() = shoot("incoming-video") {
+        // 1:1 video keeps the baseline buttons: decline, microphone, camera, accept.
         IncomingCallContent(
-            callState = callState(cameraOn = true),
+            callState = callState(
+                cameraOn = true,
+                conversationType = ConversationTypeForCall.OneOnOne,
+            ),
             toggleMute = {},
             toggleVideo = {},
             declineCall = {},
@@ -137,6 +143,11 @@ class NovaHaloPaparazziTest {
         PreviewOngoingCallAudio()
     }
 
+    @Test
+    fun ongoingOneToOneVideoCamerasOff() = shoot("ongoing-video-cameras-off") {
+        PreviewOngoingOneToOneVideoCamerasOff()
+    }
+
     private fun shoot(name: String, content: @Composable () -> Unit) {
         devices.forEach { (label, config) ->
             paparazzi.unsafeUpdateConfig(deviceConfig = config)
@@ -173,11 +184,15 @@ private fun phone(width: Int, height: Int, tablet: Boolean = false): DeviceConfi
     size = if (tablet) ScreenSize.XLARGE else ScreenSize.NORMAL,
 )
 
-private fun callState(cameraOn: Boolean) = CallState(
+private fun callState(
+    cameraOn: Boolean,
+    conversationType: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+) = CallState(
     conversationId = ConversationId("value", "domain"),
     conversationName = ConversationName.Known("Ada Lovelace"),
     isCameraOn = cameraOn,
     isMuted = false,
+    conversationTypeForCall = conversationType,
 )
 
 /**
