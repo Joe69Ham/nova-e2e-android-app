@@ -61,6 +61,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.wire.android.ui.calling.common.LocalNovaSelfTileSwitch
+import com.wire.android.ui.calling.common.NovaCallVideoLatch
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -412,12 +413,17 @@ private fun OngoingCallContent(
     val isConnecting = participants.isEmpty()
     val isGroupCall = callState.conversationTypeForCall == ConversationTypeForCall.Conference
     val anyLiveVideo = callState.isCameraOn || participants.any { it.isCameraOn || it.isSharingScreen }
-    // Once a 1:1 call has shown video, both cameras off keeps the video screen.
-    // An audio call that never showed video stays on the audio card. Groups are unchanged.
-    // Saveable: a rotation with both cameras off must not fall back to the audio card.
-    var videoLatched by rememberSaveable { mutableStateOf(startedAsVideo) }
-    if (!isGroupCall && anyLiveVideo && !videoLatched) {
-        SideEffect { videoLatched = true }
+    // A 1:1 video call stays on the video screen with both cameras off (Joe 05.12.). It is a video call once a camera
+    // was on, already while ringing or calling out. Screen sharing alone shows video but does not make it a video call.
+    val anyCamera = callState.isCameraOn || participants.any { it.isCameraOn }
+    var videoLatched by rememberSaveable {
+        mutableStateOf(startedAsVideo || NovaCallVideoLatch.isVideo(callState.conversationId))
+    }
+    if (!isGroupCall && anyCamera && !videoLatched) {
+        SideEffect {
+            NovaCallVideoLatch.markVideo(callState.conversationId)
+            videoLatched = true
+        }
     }
     val audioOnly = novaHaloOngoingAudioOnly(
         groupCall = isGroupCall,

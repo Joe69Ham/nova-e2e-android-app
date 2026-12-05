@@ -36,6 +36,7 @@ import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
+import com.wire.android.ui.calling.common.TrackCallVideoBeforeConnect
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
@@ -171,6 +172,7 @@ internal fun OutgoingCallContent(
         )
     }
 
+    TrackCallVideoBeforeConnect(callState.conversationId, callState.isCameraOn)
     val showCamera = novaHaloMayStartSelfPreview(outgoing = true, cameraOn = callState.isCameraOn)
     NovaHaloStage(
         name = callDisplayName(callState.conversationName),
