@@ -492,6 +492,7 @@ private fun OngoingCallContent(
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 designDSheet = novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall),
                 oneToOneVideo = !isGroupCall && !audioOnly,
+                groupCall = isGroupCall,
                 topBarHeightPx = topBarHeight,
                 flipCamera = flipCamera,
                 toggleSpeaker = toggleSpeaker,
@@ -616,8 +617,8 @@ private fun OngoingCallContent(
                             }
                         }
 
-                        // 1:1 video: "Switch" sits in the button row, so the self tile shows no second switch.
-                        CompositionLocalProvider(LocalNovaSelfTileSwitch provides isGroupCall) {
+                        // "Switch" sits in the button row (1:1 and group, as iOS), so the self tile shows no second switch.
+                        CompositionLocalProvider(LocalNovaSelfTileSwitch provides false) {
                             uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
                                 FullScreenTile(
                                     callState = callState,
@@ -771,6 +772,7 @@ private fun CallingControls(
     inCallReactionsEnabled: Boolean,
     designDSheet: Boolean,
     oneToOneVideo: Boolean,
+    groupCall: Boolean,
     flipCamera: () -> Unit,
     toggleSpeaker: () -> Unit,
     toggleMute: () -> Unit,
@@ -785,13 +787,15 @@ private fun CallingControls(
         onCameraButtonClicked = onToggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
-    // Group and audio keep microphone, camera, speaker, reactions, hang up.
-    // 1:1 video keeps mute, camera, switch, speaker, hang up. Switch stays put and goes gray
+    // 1:1 audio keeps microphone, camera, speaker, reactions, hang up.
+    // 1:1 video: mute, camera, switch, speaker, hang up. Switch stays put and goes gray
     // when the self camera is off, including when both cameras are off.
+    // Group (as iOS, Joe 06.12.): microphone, speaker, camera, switch only while the self camera is on,
+    // reactions, leave. Reactions is the first to go when a narrow window cannot hold all of them.
     val mic = novaHaloMicButton(isMuted = isMuted, onClick = toggleMute, muteLabel = true)
     val speaker = novaHaloSpeakerButton(isSpeakerOn = isSpeakerOn, onClick = toggleSpeaker)
     val camera = novaHaloCameraButton(isCameraOn = isCameraOn, onClick = cameraClick)
-    val end = novaHaloEndButton(onClick = onHangUpCall, leave = false)
+    val end = novaHaloEndButton(onClick = onHangUpCall, leave = groupCall)
     val reactions = if (inCallReactionsEnabled && !oneToOneVideo) {
         NovaHaloButton(
             icon = R.drawable.ic_incall_reactions,
@@ -819,13 +823,16 @@ private fun CallingControls(
             selfCameraOn = isCameraOn,
             flipCamera = flipCamera,
         )
+    } else if (groupCall) {
+        val switch = if (isCameraOn) novaHaloSwitchButton(enabled = true, onClick = flipCamera) else null
+        listOfNotNull(mic, speaker, camera, switch, reactions, end)
     } else {
         listOfNotNull(mic, camera, speaker, reactions, end)
     }
     if (!designDSheet) {
-        // Video and group calls: the 58761 row. Glass colors stay. No scroll, no Design D card.
+        // Video and group calls: one row of glass circles. No scroll, no Design D card.
         Column(modifier = modifier) {
-            NovaHaloFixedControlRow(buttons = buttons)
+            NovaHaloFixedControlRow(buttons = buttons, droppableWhenNarrow = reactions)
             SecurityClassificationBannerForConversation(conversationId = conversationId)
         }
         return

@@ -756,6 +756,8 @@ fun NovaHaloCompactControlBar(
 internal fun NovaHaloFixedControlRow(
     buttons: List<NovaHaloButton>,
     modifier: Modifier = Modifier,
+    /** An extra button (reactions) that is left out when the row cannot hold all circles at 48 dp. */
+    droppableWhenNarrow: NovaHaloButton? = null,
 ) {
     val glass = rememberNovaHaloGlassFlags()
     BoxWithConstraints(
@@ -763,7 +765,12 @@ internal fun NovaHaloFixedControlRow(
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
     ) {
-        val fit = novaHaloFixedRow(maxWidth.value, buttons.size)
+        val shown = if (droppableWhenNarrow != null && !novaHaloFixedRowFits(maxWidth.value, buttons.size)) {
+            buttons - droppableWhenNarrow
+        } else {
+            buttons
+        }
+        val fit = novaHaloFixedRow(maxWidth.value, shown.size)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = if (fit.even) {
@@ -773,7 +780,7 @@ internal fun NovaHaloFixedControlRow(
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            buttons.forEach { button ->
+            shown.forEach { button ->
                 NovaHaloRoundButton(
                     button = button,
                     size = fit.buttonDp.dp,
@@ -1963,6 +1970,13 @@ internal fun novaHaloFixedRow(availableWidthDp: Float, buttonCount: Int): NovaHa
     val gap = ((availableWidthDp - NOVA_HALO_BUTTON_FLOOR_DP * count) / gaps.toFloat())
         .coerceAtLeast(NOVA_HALO_ROW_GUTTER_FLOOR_DP)
     return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, gap, even = false)
+}
+
+/** True when [buttonCount] circles of 48 dp with at least 1 dp between them fit into [availableWidthDp]. */
+internal fun novaHaloFixedRowFits(availableWidthDp: Float, buttonCount: Int): Boolean {
+    if (buttonCount <= 0) return true
+    val needed = NOVA_HALO_BUTTON_FLOOR_DP * buttonCount + NOVA_HALO_ROW_GUTTER_FLOOR_DP * (buttonCount - 1)
+    return availableWidthDp + 0.05f >= needed
 }
 
 /** Hang-up is the last button. It stays on screen when the row does not have to scroll. */

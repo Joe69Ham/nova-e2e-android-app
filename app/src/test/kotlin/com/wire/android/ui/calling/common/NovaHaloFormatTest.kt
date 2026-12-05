@@ -26,6 +26,15 @@ import org.junit.jupiter.api.Test
 class NovaHaloFormatTest {
 
     @Test
+    fun givenGroupRowWithSixButtons_whenWindowIsNarrow_thenOnlyFiveFitAt48dp() {
+        // 6 × 48 + 5 × 1 = 293 dp
+        assertTrue(novaHaloFixedRowFits(availableWidthDp = 300f, buttonCount = 6))
+        assertFalse(novaHaloFixedRowFits(availableWidthDp = 260f, buttonCount = 6))
+        // without reactions five circles fit a 260 dp window: 5 × 48 + 4 × 1 = 244 dp
+        assertTrue(novaHaloFixedRowFits(availableWidthDp = 244f, buttonCount = 5))
+    }
+
+    @Test
     fun givenANarrowPhone_thenFewerButtonsShareTheRowAndTheLastOneStaysInTheCard() {
         val perRow = novaHaloButtonsPerRow(availableWidthDp = 280f, fontScale = 1f)
         val buttons = 6
