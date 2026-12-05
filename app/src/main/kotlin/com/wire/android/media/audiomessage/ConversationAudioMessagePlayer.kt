@@ -122,6 +122,9 @@ class ConversationAudioMessagePlayer
     @Volatile
     private var focusGeneration = -1L
 
+    /** Generation paused by a loss of audio focus; only this one is resumed when the focus comes back. */
+    private var pausedByFocusGeneration = -1L
+
     private var currentUserId: UserId? = null
 
     /** Runs [block] under the control lock without blocking the caller; commands keep the order of the calls. */
@@ -510,6 +513,7 @@ class ConversationAudioMessagePlayer
         if (!isStarted(MessageIdWrapper(conversationId, messageId))) return
         if (audioMediaPlayer.isPlaying) {
             pause(conversationId, messageId)
+            pausedByFocusGeneration = -1L
             audioFocusHelper.abandon()
         } else {
             focusGeneration = generation
@@ -522,13 +526,15 @@ class ConversationAudioMessagePlayer
         currentAudioMessageId?.let {
             if (isStarted(it) && audioMediaPlayer.isPlaying) {
                 pause(it.conversationId, it.messageId)
+                pausedByFocusGeneration = generation
             }
         }
     }
 
     private suspend fun resumeCurrentAudioMessageLocked() {
         currentAudioMessageId?.let {
-            if (isStarted(it) && audioMessageStateHistory[it]?.audioMediaPlayingState == AudioMediaPlayingState.Paused) {
+            if (isStarted(it) && pausedByFocusGeneration == generation) {
+                pausedByFocusGeneration = -1L
                 resume(it.conversationId, it.messageId)
             }
         }

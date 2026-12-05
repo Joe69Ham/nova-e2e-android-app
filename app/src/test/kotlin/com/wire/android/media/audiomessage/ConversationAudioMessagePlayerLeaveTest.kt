@@ -190,18 +190,33 @@ class ConversationAudioMessagePlayerLeaveTest {
         val onPause = slot<() -> Unit>()
         val onResume = slot<() -> Unit>()
         verify { arrangement.audioFocusHelper.setListener(capture(onPause), capture(onResume)) }
-        // keep a collector, so the state history records the pause like in the app
-        val states = launch { player.observableAudioMessagesState.collect {} }
+        // no state collector: resuming must not depend on the pause having reached the state history
 
         player.playAudio(chatA, "a1")
         every { arrangement.mediaPlayer.isPlaying } returns true
         onPause.captured()
         every { arrangement.mediaPlayer.isPlaying } returns false
         onResume.captured()
-        states.cancel()
 
         verify(exactly = 1) { arrangement.mediaPlayer.pause() }
         verify(exactly = 2) { arrangement.mediaPlayer.start() }
+    }
+
+    @Test
+    fun givenUserPausedAfterFocusLoss_whenFocusComesBack_thenStayPaused() = runTest(UnconfinedTestDispatcher()) {
+        val (arrangement, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
+            .withAudioMediaPlayerReturningTotalTime(1000).arrange()
+        val onPause = slot<() -> Unit>()
+        val onResume = slot<() -> Unit>()
+        verify { arrangement.audioFocusHelper.setListener(capture(onPause), capture(onResume)) }
+
+        player.playAudio(chatA, "a1")
+        every { arrangement.mediaPlayer.isPlaying } returns true
+        player.resumeOrPauseCurrentAudioMessage() // the user pauses
+        every { arrangement.mediaPlayer.isPlaying } returns false
+        onResume.captured()
+
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
     }
 
     @Test

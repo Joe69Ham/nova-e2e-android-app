@@ -33,6 +33,7 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.wire.android.R
+import com.wire.android.ui.WireActivity
 import com.wire.android.appLogger
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
@@ -158,9 +159,12 @@ class PlayingAudioMessageService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // the app was swiped away from recents: the chat is gone, so is its voice message
-        audioMessagePlayer.stopAll()
-        stopSelf()
+        // the chat task was swiped away from recents: the chat is gone, so is its voice message.
+        // Other tasks of the app (e.g. a call screen with its own task affinity) keep the playback.
+        if (rootIntent?.component?.className == WireActivity::class.java.name) {
+            audioMessagePlayer.stopAll()
+            stopSelf()
+        }
         super.onTaskRemoved(rootIntent)
     }
 
