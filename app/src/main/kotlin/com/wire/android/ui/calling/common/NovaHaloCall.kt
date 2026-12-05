@@ -1491,6 +1491,7 @@ fun novaHaloSwitchButton(enabled: Boolean, onClick: () -> Unit): NovaHaloButton 
     enabled = enabled,
 )
 
+@Composable
 fun novaHaloCameraButton(isCameraOn: Boolean, onClick: () -> Unit): NovaHaloButton = NovaHaloButton(
     icon = if (isCameraOn) R.drawable.ic_camera_on else R.drawable.ic_camera_off,
     label = stringResource(R.string.calling_halo_camera),

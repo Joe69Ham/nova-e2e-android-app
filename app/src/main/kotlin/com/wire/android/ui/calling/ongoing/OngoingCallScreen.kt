@@ -60,6 +60,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -411,9 +413,10 @@ private fun OngoingCallContent(
     val anyLiveVideo = callState.isCameraOn || participants.any { it.isCameraOn || it.isSharingScreen }
     // Once a 1:1 call has shown video, both cameras off keeps the video screen.
     // An audio call that never showed video stays on the audio card. Groups are unchanged.
-    var videoLatched by remember { mutableStateOf(startedAsVideo) }
+    // Saveable: a rotation with both cameras off must not fall back to the audio card.
+    var videoLatched by rememberSaveable { mutableStateOf(startedAsVideo) }
     if (!isGroupCall && anyLiveVideo && !videoLatched) {
-        videoLatched = true
+        SideEffect { videoLatched = true }
     }
     val audioOnly = novaHaloOngoingAudioOnly(
         groupCall = isGroupCall,
