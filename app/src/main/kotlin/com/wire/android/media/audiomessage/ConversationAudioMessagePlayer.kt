@@ -43,6 +43,7 @@ import com.wire.android.di.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -64,6 +65,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.SingleIn
@@ -82,6 +84,9 @@ class ConversationAudioMessagePlayer
 ) {
     private companion object {
         const val UPDATE_POSITION_INTERVAL_IN_MS = 1000L
+        // SharedFlow.emit returns immediately when nobody collects. On an eager dispatcher the
+        // completion callback would then start the next message before the leave that follows it.
+        const val AUTOPLAY_TURN_MS = 1L
     }
 
     init {
@@ -92,19 +97,19 @@ class ConversationAudioMessagePlayer
                 scope.launch { tryToPlayNextAudio(ended, generation) }
             }
         }
-
-        audioFocusHelper.setListener(
-            onPauseCurrentAudio = { scope.launch { pauseCurrentAudioMessage() } },
-            onResumeCurrentAudio = { scope.launch { resumeCurrentAudioMessage() } }
-        )
     }
 
     private var audioMessageStateHistory: Map<MessageIdWrapper, AudioState> = emptyMap()
     private var currentAudioMessageId: MessageIdWrapper? = null
     @Volatile private var playGeneration: Int = 0
-    @Volatile private var orderEpoch: Int = 0
+    @Volatile private var focusGeneration: Int = -1
+    private val chatEpoch = ConcurrentHashMap<ConversationId, Int>()
+    private val playerLock = Any()
     private var directPlaybackState: AudioMediaPlayingState = AudioMediaPlayingState.Stopped
     private var deletionObserverJob: Job? = null
+
+    /** Suspends inside [stop] while the current message is still the one being stopped. Tests only. */
+    internal var suspendOnStateEmit: (suspend () -> Unit)? = null
 
     private val audioMessageStateUpdate = MutableSharedFlow<AudioMediaPlayerStateUpdate>(
         onBufferOverflow = BufferOverflow.SUSPEND
@@ -247,7 +252,8 @@ class ConversationAudioMessagePlayer
         messageId: String
     ) {
         playGeneration += 1
-        val (generation, epoch) = playGeneration to orderEpoch
+        val generation = playGeneration
+        val epoch = epoch(conversationId)
         val isRequestedAudioMessageCurrentlyPlaying = currentAudioMessageId == MessageIdWrapper(conversationId, messageId)
         if (isRequestedAudioMessageCurrentlyPlaying) {
             resumeOrPause(conversationId, messageId)
@@ -268,6 +274,7 @@ class ConversationAudioMessagePlayer
 
     suspend fun forceToStopCurrentAudioMessage() {
         stopCurrentAudioMessage()
+        focusGeneration = -1
         servicesManager.value.stopPlayingAudioMessageService()
         audioFocusHelper.abandon()
     }
@@ -347,7 +354,7 @@ class ConversationAudioMessagePlayer
 
         if (position != null) audioMediaPlayer.seekTo(position)
 
-        audioFocusHelper.request()
+        requestFocus(generation)
         markPlayback(conversationId, messageId, AudioMediaPlayingState.Playing)
         audioMediaPlayer.start()
 
@@ -370,7 +377,11 @@ class ConversationAudioMessagePlayer
     ) {
         if (!stillOwnsPlayback(conversationId, messageId, generation, epoch)) return
         appLogger.e("ConversationAudioMessagePlayer: failed to start playback: ${error.message}")
-        audioMediaPlayer.reset()
+        synchronized(playerLock) {
+            if (!stillOwnsPlayback(conversationId, messageId, generation, epoch)) return
+            audioMediaPlayer.reset()
+            focusGeneration = -1
+        }
         audioFocusHelper.abandon()
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Failed)
@@ -423,28 +434,11 @@ class ConversationAudioMessagePlayer
     private suspend fun resumeOrPause(conversationId: ConversationId, messageId: String) {
         if (audioMediaPlayer.isPlaying) {
             pause(conversationId, messageId)
+            focusGeneration = -1
             audioFocusHelper.abandon()
         } else {
-            audioFocusHelper.request()
+            requestFocus(playGeneration)
             resume(conversationId, messageId)
-        }
-    }
-
-    private suspend fun pauseCurrentAudioMessage() {
-        currentAudioMessageId?.let {
-            val currentAudioState = audioMessageStateHistory[it]
-            if (currentAudioState?.audioMediaPlayingState != AudioMediaPlayingState.Fetching) {
-                pause(it.conversationId, it.messageId)
-            }
-        }
-    }
-
-    private suspend fun resumeCurrentAudioMessage() {
-        currentAudioMessageId?.let {
-            val currentAudioState = audioMessageStateHistory[it]
-            if (currentAudioState?.audioMediaPlayingState != AudioMediaPlayingState.Fetching) {
-                resume(it.conversationId, it.messageId)
-            }
         }
     }
 
@@ -515,7 +509,15 @@ class ConversationAudioMessagePlayer
     }
 
     private suspend fun stop(conversationId: ConversationId, messageId: String) {
-        audioMediaPlayer.reset()
+        suspendOnStateEmit?.invoke()
+        val message = MessageIdWrapper(conversationId, messageId)
+        if (currentAudioMessageId != message) return
+        synchronized(playerLock) {
+            if (currentAudioMessageId != message) return
+            // A delayed focus callback must not pause or start the player after this reset.
+            focusGeneration = -1
+            audioMediaPlayer.reset()
+        }
 
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Stopped)
@@ -525,9 +527,11 @@ class ConversationAudioMessagePlayer
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Completed)
         )
 
-        seekToAudioPosition.emit(MessageIdWrapper(conversationId, messageId) to 0)
-        currentAudioMessageId = null
-        directPlaybackState = AudioMediaPlayingState.Stopped
+        seekToAudioPosition.emit(message to 0)
+        if (currentAudioMessageId == message) {
+            currentAudioMessageId = null
+            directPlaybackState = AudioMediaPlayingState.Stopped
+        }
     }
 
     private suspend fun updateSpeedFlow() {
@@ -537,6 +541,7 @@ class ConversationAudioMessagePlayer
 
     private suspend fun tryToPlayNextAudio(ended: MessageIdWrapper, generation: Int) {
         val (conversationId, currentMessageId) = ended
+        val epoch = epoch(conversationId)
         val currentAccountResult = coreLogic.getGlobalScope().session.currentSession()
         val nextMessageId = if (currentAccountResult is CurrentSessionResult.Success) {
             val nextAudio = coreLogic
@@ -547,8 +552,11 @@ class ConversationAudioMessagePlayer
         } else {
             null
         }
+        if (audioMessageStateUpdate.subscriptionCount.value == 0) delay(AUTOPLAY_TURN_MS)
         withContext(dispatchers.main()) {
-            if (currentAudioMessageId != ended || playGeneration != generation) return@withContext
+            if (currentAudioMessageId != ended || playGeneration != generation || epoch(conversationId) != epoch) {
+                return@withContext
+            }
             if (nextMessageId != null) playAudio(conversationId, nextMessageId) else forceToStopCurrentAudioMessage()
         }
     }
@@ -577,9 +585,12 @@ class ConversationAudioMessagePlayer
 
     internal fun clear() {
         deletionObserverJob?.cancel()
-        audioMediaPlayer.reset()
-        currentAudioMessageId = null
-        directPlaybackState = AudioMediaPlayingState.Stopped
+        synchronized(playerLock) {
+            audioMediaPlayer.reset()
+            currentAudioMessageId = null
+            directPlaybackState = AudioMediaPlayingState.Stopped
+            focusGeneration = -1
+        }
         audioMessageStateHistory = emptyMap()
         servicesManager.value.stopPlayingAudioMessageService()
     }
@@ -597,21 +608,24 @@ class ConversationAudioMessagePlayer
     }
 
     internal fun cancelOrderedPlayback(conversationId: ConversationId) {
-        if (currentAudioMessageId?.conversationId == conversationId) orderEpoch += 1
+        invalidate(conversationId)
     }
 
     internal fun stopLeaving(playback: LeavePlayback): Boolean {
-        val current = currentAudioMessageId
-        if (current == null ||
-            current != MessageIdWrapper(playback.conversationId, playback.messageId) ||
-            playGeneration != playback.generation ||
-            !directPlaybackState.activeForLeave()
-        ) return false
-        orderEpoch += 1
-        val fetching = directPlaybackState == AudioMediaPlayingState.Fetching
-        currentAudioMessageId = null
-        directPlaybackState = AudioMediaPlayingState.Stopped
-        if (!fetching) audioMediaPlayer.reset()
+        synchronized(playerLock) {
+            val current = currentAudioMessageId
+            if (current == null ||
+                current != MessageIdWrapper(playback.conversationId, playback.messageId) ||
+                playGeneration != playback.generation ||
+                !directPlaybackState.activeForLeave()
+            ) return false
+            val fetching = directPlaybackState == AudioMediaPlayingState.Fetching
+            currentAudioMessageId = null
+            directPlaybackState = AudioMediaPlayingState.Stopped
+            focusGeneration = -1
+            if (!fetching) audioMediaPlayer.reset()
+        }
+        invalidate(playback.conversationId)
         servicesManager.value.stopPlayingAudioMessageService()
         audioFocusHelper.abandon()
         deletionObserverJob?.cancel()
@@ -640,17 +654,61 @@ class ConversationAudioMessagePlayer
     }
 
     private fun stillOwnsPlayback(conversationId: ConversationId, messageId: String, generation: Int, epoch: Int) =
-        playGeneration == generation && orderEpoch == epoch &&
+        playGeneration == generation && epoch(conversationId) == epoch &&
             currentAudioMessageId == MessageIdWrapper(conversationId, messageId)
 
     private fun dropOrder(conversationId: ConversationId, messageId: String, generation: Int, epoch: Int): Boolean {
-        if (playGeneration == generation && orderEpoch == epoch) return false
+        if (playGeneration == generation && epoch(conversationId) == epoch) return false
         if (currentAudioMessageId != MessageIdWrapper(conversationId, messageId) || playGeneration != generation) return true
-        currentAudioMessageId = null
-        directPlaybackState = AudioMediaPlayingState.Stopped
+        synchronized(playerLock) {
+            currentAudioMessageId = null
+            directPlaybackState = AudioMediaPlayingState.Stopped
+            focusGeneration = -1
+        }
         servicesManager.value.stopPlayingAudioMessageService()
         audioFocusHelper.abandon()
         return true
+    }
+
+    private fun epoch(conversationId: ConversationId): Int = chatEpoch[conversationId] ?: 0
+
+    private fun invalidate(conversationId: ConversationId) {
+        chatEpoch.compute(conversationId) { _, current -> (current ?: 0) + 1 }
+    }
+
+    private fun requestFocus(generation: Int): Boolean {
+        focusGeneration = generation
+        audioFocusHelper.setListener(
+            onPauseCurrentAudio = { scope.launch { applyFocus(generation, pauseFocus = true) } },
+            onResumeCurrentAudio = { scope.launch { applyFocus(generation, pauseFocus = false) } },
+        )
+        return audioFocusHelper.request()
+    }
+
+    private suspend fun applyFocus(generation: Int, pauseFocus: Boolean) {
+        val message = synchronized(playerLock) {
+            val current = currentAudioMessageId
+            val samePlayback = current != null && generation == playGeneration && generation == focusGeneration
+            val stateMatches = if (pauseFocus) {
+                directPlaybackState == AudioMediaPlayingState.Playing
+            } else {
+                directPlaybackState == AudioMediaPlayingState.Paused
+            }
+            if (current == null || !samePlayback || !stateMatches) {
+                null
+            } else {
+                if (pauseFocus) audioMediaPlayer.pause() else audioMediaPlayer.start()
+                current
+            }
+        } ?: return
+        val (conversationId, messageId) = message
+        val state = if (pauseFocus) AudioMediaPlayingState.Paused else AudioMediaPlayingState.Playing
+        markPlayback(conversationId, messageId, state)
+        if (!pauseFocus) updateSpeedFlow()
+        audioMessageStateUpdate.emit(
+            AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, state)
+        )
+        if (!pauseFocus && currentAudioMessageId == message) servicesManager.value.startPlayingAudioMessageService()
     }
 
     internal suspend fun stopIfStill(playback: LeavePlayback) = withContext(dispatchers.main()) {

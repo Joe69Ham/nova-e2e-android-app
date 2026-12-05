@@ -1065,6 +1065,68 @@ class ConversationAudioMessagePlayerTest {
     }
 
     @Test
+    fun givenPlayForChatBSuspendedInStopOfA_whenAIsLeft_thenBPlays() = runTest(dispatcher) {
+        val chatA = ConversationId("chat-a", "wire.test")
+        val chatB = ConversationId("chat-b", "wire.test")
+        val hold = CompletableDeferred<Unit>()
+        var armed = false
+        val (arrangement, player) = playingArrangement()
+        player.suspendOnStateEmit = {
+            if (armed) {
+                armed = false
+                hold.await()
+            }
+        }
+
+        player.playAudio(chatA, "message-a")
+        armed = true
+        val playingB = launch { player.playAudio(chatB, "message-b") }
+        assertEquals(MessageIdWrapper(chatA, "message-a"), player.currentPlayingOrPausedMessage())
+        val captured = player.leavePlayback(chatA)
+        assertNotNull(captured)
+        player.cancelOrderedPlayback(chatA)
+        assertEquals(true, player.stopLeaving(captured!!))
+        hold.complete(Unit)
+        playingB.join()
+
+        assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+        coVerify(exactly = 2) { arrangement.getAssetMessage.invoke(any<ConversationId>(), any<String>()) }
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+        verify(exactly = 1) { arrangement.servicesManager.stopPlayingAudioMessageService() }
+        verify(exactly = 2) { arrangement.servicesManager.startPlayingAudioMessageService() }
+    }
+
+    @Test
+    fun givenFocusLossAfterChatStop_whenAnotherChatPlays_thenTheStaleCallbackDoesNotTouchThePlayer() = runTest(dispatcher) {
+        val chatA = ConversationId("chat-a", "wire.test")
+        val chatB = ConversationId("chat-b", "wire.test")
+        val (arrangement, player) = playingArrangement()
+
+        player.playAudio(chatA, "message-a")
+        val pauseA = arrangement.focusPauses.first()
+        val resumeA = arrangement.focusResumes.first()
+        val captured = player.leavePlayback(chatA)
+        assertNotNull(captured)
+        assertEquals(true, player.stopLeaving(captured!!))
+        pauseA.invoke()
+        resumeA.invoke()
+        verify(exactly = 0) { arrangement.mediaPlayer.pause() }
+        verify(exactly = 1) { arrangement.mediaPlayer.start() }
+
+        player.playAudio(chatB, "message-b")
+        pauseA.invoke()
+        resumeA.invoke()
+        assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+        verify(exactly = 0) { arrangement.mediaPlayer.pause() }
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+
+        arrangement.focusPauses.last().invoke()
+        assertEquals(MessageIdWrapper(chatB, "message-b"), player.currentPlayingOrPausedMessage())
+        verify(exactly = 1) { arrangement.mediaPlayer.pause() }
+        verify(exactly = 2) { arrangement.mediaPlayer.start() }
+    }
+
+    @Test
     fun givenLeaveCaptured_whenTheSameMessageStartsAgainBeforeEmit_thenTheListKeepsTheNewPlayback() = runTest(dispatcher) {
         val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
         val messageId = "same-message"
@@ -1175,6 +1237,9 @@ class Arrangement(private val tempDir: File) {
     @MockK
     lateinit var getMessageById: GetMessageByIdUseCase
 
+    val focusPauses = mutableListOf<() -> Unit>()
+    val focusResumes = mutableListOf<() -> Unit>()
+
     private val observedMessages = mutableMapOf<String, MutableStateFlow<ObserveMessageByIdUseCase.Result>>()
 
     private val testScope: CoroutineScope = CoroutineScope(dispatcher)
@@ -1204,7 +1269,10 @@ class Arrangement(private val tempDir: File) {
         every { servicesManager.stopPlayingAudioMessageService() } returns Unit
         every { servicesManager.startPlayingAudioMessageService() } returns Unit
 
-        every { audioFocusHelper.setListener(any(), any()) } returns Unit
+        every { audioFocusHelper.setListener(any(), any()) } answers {
+            focusPauses += firstArg<() -> Unit>()
+            focusResumes += secondArg<() -> Unit>()
+        }
         every { audioFocusHelper.abandon() } returns Unit
         every { audioFocusHelper.request() } returns true
     }
