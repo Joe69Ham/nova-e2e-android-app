@@ -20,6 +20,7 @@
 package com.wire.android.ui.calling.ongoing.participantsview
 
 import android.view.View
+import com.wire.android.ui.calling.common.LocalNovaSelfTileSwitch
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
@@ -195,7 +196,7 @@ fun ParticipantTile(
             )
 
             // Layer 5: Flip camera button (top-right)
-            if (participantTitleState.isSelfUser && isSelfUserCameraOn) {
+            if (participantTitleState.isSelfUser && isSelfUserCameraOn && LocalNovaSelfTileSwitch.current) {
                 FlipCameraButton(
                     modifier = Modifier.align(Alignment.TopEnd),
                     isOnFrontCamera = isOnFrontCamera,

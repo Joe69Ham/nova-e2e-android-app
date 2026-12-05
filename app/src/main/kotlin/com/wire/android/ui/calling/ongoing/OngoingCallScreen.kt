@@ -60,6 +60,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.wire.android.ui.calling.common.LocalNovaSelfTileSwitch
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -615,37 +616,40 @@ private fun OngoingCallContent(
                             }
                         }
 
-                        uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
-                            FullScreenTile(
-                                callState = callState,
-                                selectedParticipant = uiCallParticipantToShowOnFullScreen,
-                                height = this@BoxWithConstraints.maxHeight,
-                                onDoubleTap = {
-                                    onSelectedParticipant(null)
-                                },
-                                requestVideoStreams = requestVideoStreams,
-                                setVideoPreview = setVideoPreview,
-                                clearVideoPreview = clearVideoPreview,
-                                isOnFrontCamera = callState.isOnFrontCamera,
-                                flipCamera = flipCamera,
-                                othersVideosDisabled = othersVideosDisabled,
-                            )
-                        } ?: run {
-                            VerticalCallingPager(
-                                participants = participants,
-                                isSelfUserCameraOn = novaHaloSelfPreviewFollowsCamera(callState.isCameraOn),
-                                isSelfUserMuted = callState.isMuted ?: true,
-                                isOnFrontCamera = callState.isOnFrontCamera,
-                                contentHeight = this@BoxWithConstraints.maxHeight,
-                                contentWidth = this@BoxWithConstraints.maxWidth,
-                                onSelfVideoPreviewCreated = setVideoPreview,
-                                onSelfClearVideoPreview = clearVideoPreview,
-                                requestVideoStreams = requestVideoStreams,
-                                recentReactions = recentReactions,
-                                onDoubleTap = onSelectedParticipant,
-                                flipCamera = flipCamera,
-                                othersVideosDisabled = othersVideosDisabled,
-                            )
+                        // 1:1 video: "Switch" sits in the button row, so the self tile shows no second switch.
+                        CompositionLocalProvider(LocalNovaSelfTileSwitch provides isGroupCall) {
+                            uiCallParticipantToShowOnFullScreen?.let { uiCallParticipantToShowOnFullScreen ->
+                                FullScreenTile(
+                                    callState = callState,
+                                    selectedParticipant = uiCallParticipantToShowOnFullScreen,
+                                    height = this@BoxWithConstraints.maxHeight,
+                                    onDoubleTap = {
+                                        onSelectedParticipant(null)
+                                    },
+                                    requestVideoStreams = requestVideoStreams,
+                                    setVideoPreview = setVideoPreview,
+                                    clearVideoPreview = clearVideoPreview,
+                                    isOnFrontCamera = callState.isOnFrontCamera,
+                                    flipCamera = flipCamera,
+                                    othersVideosDisabled = othersVideosDisabled,
+                                )
+                            } ?: run {
+                                VerticalCallingPager(
+                                    participants = participants,
+                                    isSelfUserCameraOn = novaHaloSelfPreviewFollowsCamera(callState.isCameraOn),
+                                    isSelfUserMuted = callState.isMuted ?: true,
+                                    isOnFrontCamera = callState.isOnFrontCamera,
+                                    contentHeight = this@BoxWithConstraints.maxHeight,
+                                    contentWidth = this@BoxWithConstraints.maxWidth,
+                                    onSelfVideoPreviewCreated = setVideoPreview,
+                                    onSelfClearVideoPreview = clearVideoPreview,
+                                    requestVideoStreams = requestVideoStreams,
+                                    recentReactions = recentReactions,
+                                    onDoubleTap = onSelectedParticipant,
+                                    flipCamera = flipCamera,
+                                    othersVideosDisabled = othersVideosDisabled,
+                                )
+                            }
                         }
                         InCallToastPanel(
                             items = toasts,

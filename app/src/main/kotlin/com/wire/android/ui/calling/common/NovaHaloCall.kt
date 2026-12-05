@@ -1481,6 +1481,12 @@ fun novaHaloSpeakerButton(isSpeakerOn: Boolean, onClick: () -> Unit): NovaHaloBu
     ),
 )
 
+/**
+ * Whether the self video tile shows its own camera switch. A 1:1 video call has "Switch" in the button row
+ * (Joe 06.12.), so its tile does not; group calls keep the switch on the tile as at 58761.
+ */
+val LocalNovaSelfTileSwitch = androidx.compose.runtime.staticCompositionLocalOf { true }
+
 @Composable
 fun novaHaloSwitchButton(enabled: Boolean, onClick: () -> Unit): NovaHaloButton = NovaHaloButton(
     icon = R.drawable.ic_flip_camera,
