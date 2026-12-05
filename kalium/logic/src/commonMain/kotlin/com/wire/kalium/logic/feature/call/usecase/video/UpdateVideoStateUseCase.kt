@@ -43,13 +43,15 @@ public class UpdateVideoStateUseCase internal constructor(
     }
 
     /**
-     * Remembers that the local user wants the camera.
+     * Remembers that the local user wants the camera for this call attempt.
+     * A wish for a different attempt in the same conversation is not stored.
      * Does not send [VideoState] and does not open the camera.
      */
     public suspend fun rememberCameraRequest(
         conversationId: ConversationId,
         requested: Boolean,
+        callInstanceId: String,
     ) {
-        callRepository.updateCameraRequestedById(conversationId, requested)
+        callRepository.updateCameraRequestedById(conversationId, callInstanceId, requested)
     }
 }

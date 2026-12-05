@@ -697,9 +697,18 @@ class NovaHaloFormatTest {
 
     @Test
     fun givenIncomingVideo_thenTheCameraWaitsUntilTheCallIsEstablished() {
-        assertTrue(novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = true))
-        assertFalse(novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = false))
-        assertFalse(novaHaloIncomingOneToOneVideo(isIncomingVideo = false, oneToOne = true))
+        assertTrue(
+            novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = true, conversationTypeKnown = true),
+        )
+        assertFalse(
+            novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = false, conversationTypeKnown = true),
+        )
+        assertFalse(
+            novaHaloIncomingOneToOneVideo(isIncomingVideo = false, oneToOne = true, conversationTypeKnown = true),
+        )
+        assertFalse(
+            novaHaloIncomingOneToOneVideo(isIncomingVideo = true, oneToOne = true, conversationTypeKnown = false),
+        )
 
         assertTrue(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.INCOMING))
         assertTrue(novaHaloDeferIncomingCamera(isIncoming = true, status = CallStatus.ANSWERED))

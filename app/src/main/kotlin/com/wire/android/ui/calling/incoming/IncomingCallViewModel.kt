@@ -70,13 +70,17 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
-    /** Set by “Nur Audio”, “Mit Video”, or the camera wish. Null keeps the standard answer. */
-    private var pendingAnswerType: AnswerCallType? = null
-    private var currentAttempt: Long? = null
-    private val retiredAttempts = mutableSetOf<Long>()
+    private var nextAttemptId = 1L
+    /** Bumped when the attempt is replaced or dropped, so an accept already in flight stops. */
+    private var acceptGeneration = 0
+    private val permissionTickets = mutableMapOf<PendingPermission, AcceptAttempt>()
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
+        private set
+
+    /** The one open attempt. Null after cancel, decline, the call ending, or a new call instance. */
+    var acceptAttempt by mutableStateOf<AcceptAttempt?>(null)
         private set
 
     init {
@@ -104,18 +108,20 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private suspend fun observeIncomingCall() {
         incomingCalls().distinctUntilChanged().collect { calls ->
-            calls.find { call -> call.conversationId == conversationId }.also {
-                if (it == null) {
-                    retireCurrentAttempt()
+            calls.find { call -> call.conversationId == conversationId }.also { call ->
+                if (call == null) {
+                    discardAttempt()
                     incomingCallState =
                         incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
+                } else {
+                    onVisibleCall(call.callInstanceId)
                 }
             }
         }
     }
 
     fun declineCall() {
-        retireCurrentAttempt()
+        discardAttempt()
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -135,25 +141,133 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     /** The user left “Trotzdem beitreten”. The choice does not apply to a later accept. */
     fun cancelJoinCallAnyway() {
-        retireCurrentAttempt()
+        discardAttempt()
         dismissJoinCallAnywayDialog()
     }
 
-    fun retireAttempt(attemptId: Long) {
-        retiredAttempts.add(attemptId)
-        if (currentAttempt == attemptId) {
-            currentAttempt = null
-            pendingAnswerType = null
+    /**
+     * Opens the one attempt. A new choice replaces the previous one completely.
+     * [explicit] false is the four-button accept: audio keeps the one-argument use case.
+     */
+    fun beginAttempt(
+        callInstanceId: String,
+        media: AcceptMedia,
+        explicit: Boolean,
+        awaitingCamera: Boolean = false,
+    ): AcceptAttempt {
+        acceptGeneration += 1
+        val attempt = AcceptAttempt(
+            callInstanceId = callInstanceId,
+            attemptId = nextAttemptId++,
+            media = media,
+            explicit = explicit,
+            awaitingCamera = awaitingCamera,
+        )
+        acceptAttempt = attempt
+        return attempt
+    }
+
+    /** The screen reports the call it is showing. A different instance drops the open attempt. */
+    fun onVisibleCall(callInstanceId: String) {
+        val attempt = acceptAttempt ?: return
+        if (
+            attempt.callInstanceId.isNotEmpty() &&
+            callInstanceId.isNotEmpty() &&
+            attempt.callInstanceId != callInstanceId
+        ) {
+            discardAttempt()
         }
     }
 
-    private fun retireCurrentAttempt() {
-        currentAttempt?.let { retiredAttempts.add(it) }
-        currentAttempt = null
-        pendingAnswerType = null
+    /**
+     * Binds the system dialog to this attempt.
+     * The previous dialog of another permission keeps its own ticket, so its callback still
+     * carries the attempt that launched it.
+     */
+    fun noteLaunch(permission: PendingPermission): AcceptAttempt? {
+        if (permission == PendingPermission.NONE) return null
+        val current = acceptAttempt ?: return null
+        val launched = current.copy(pendingPermission = permission)
+        acceptAttempt = launched
+        permissionTickets[permission] = launched
+        return launched
+    }
+
+    /** The attempt a callback for [permission] must present. Null when that dialog was never launched. */
+    fun ticket(permission: PendingPermission): AcceptAttempt? = permissionTickets[permission]
+
+    /**
+     * Applies a permission or unlock result only when [callInstanceId] and [attemptId] are the open attempt
+     * and [permission] is the step that attempt is waiting for.
+     */
+    fun onPermissionResult(
+        callInstanceId: String,
+        attemptId: Long,
+        permission: PendingPermission,
+        granted: Boolean,
+    ): PermissionDelivery {
+        val current = acceptAttempt
+        if (!permissionResultApplies(current, callInstanceId, attemptId, permission)) {
+            return PermissionDelivery.Ignored
+        }
+        acceptAttempt = current?.copy(pendingPermission = PendingPermission.NONE)
+        if (!granted) {
+            return when (permission) {
+                PendingPermission.CAMERA -> {
+                    acceptAttempt = acceptAttempt?.copy(
+                        media = AcceptMedia.AUDIO,
+                        explicit = true,
+                        awaitingCamera = false,
+                    )
+                    PermissionDelivery.CameraDeniedAnswerAudio
+                }
+                PendingPermission.MIC -> PermissionDelivery.MicrophoneDenied
+                PendingPermission.UNLOCK -> {
+                    discardAttempt()
+                    PermissionDelivery.Ignored
+                }
+                PendingPermission.NONE -> PermissionDelivery.Ignored
+            }
+        }
+        return when (permission) {
+            PendingPermission.CAMERA -> {
+                acceptAttempt = acceptAttempt?.copy(
+                    media = AcceptMedia.VIDEO,
+                    explicit = true,
+                    awaitingCamera = false,
+                )
+                PermissionDelivery.ProceedToMicrophone
+            }
+            PendingPermission.UNLOCK -> PermissionDelivery.Unlocked
+            PendingPermission.MIC -> {
+                acceptMatching(callInstanceId, attemptId)
+                PermissionDelivery.Accepted
+            }
+            PendingPermission.NONE -> PermissionDelivery.Ignored
+        }
+    }
+
+    /** The camera is already allowed, so “Mit Video” no longer waits for the camera dialog. */
+    fun onCameraAlreadyGranted() {
+        val current = acceptAttempt ?: return
+        acceptAttempt = current.copy(
+            media = AcceptMedia.VIDEO,
+            explicit = true,
+            awaitingCamera = false,
+            pendingPermission = PendingPermission.NONE,
+        )
+    }
+
+    /** Drops the open attempt. In-flight permission callbacks no longer match. */
+    fun discardAttempt() {
+        if (acceptAttempt == null && permissionTickets.isEmpty()) return
+        acceptGeneration += 1
+        acceptAttempt = null
+        permissionTickets.clear()
     }
 
     fun acceptCallAnyway() {
+        val generation = acceptGeneration
         viewModelScope.launch {
             observeEstablishedCallSharedFlow.firstOrNull()?.let {
                 endCall(it)
@@ -161,20 +275,20 @@ class IncomingCallViewModel @AssistedInject constructor(
                 muteCall(it, false)
                 delay(DELAY_END_CALL)
             }
+            if (generation != acceptGeneration) return@launch
             acceptCall()
         }
     }
 
-    fun acceptCall(type: AnswerCallType? = null, attemptId: Long? = null) {
-        if (attemptId != null && attemptId in retiredAttempts) return
-        if (type != null) pendingAnswerType = type
-        if (attemptId != null) currentAttempt = attemptId
+    fun acceptCall(type: AnswerCallType? = null) {
+        val generation = acceptGeneration
+        val chosen = type ?: acceptAttempt?.answerType()
         viewModelScope.launch {
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
-            if (attemptId != null && attemptId in retiredAttempts) return@launch
+            if (generation != acceptGeneration) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
-            if (attemptId != null && attemptId in retiredAttempts) return@launch
+            if (generation != acceptGeneration) return@launch
             if (establishedCall != null) {
                 showJoinCallAnywayDialog()
             } else {
@@ -186,7 +300,6 @@ class IncomingCallViewModel @AssistedInject constructor(
                 // Android silences the microphone when the user leaves the app during the first seconds.
                 servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
-                val chosen = pendingAnswerType
                 if (chosen == null) {
                     acceptCall(conversationId = conversationId)
                 } else {
@@ -197,6 +310,12 @@ class IncomingCallViewModel @AssistedInject constructor(
                 )
             }
         }
+    }
+
+    private fun acceptMatching(callInstanceId: String, attemptId: Long) {
+        val attempt = acceptAttempt
+        if (attempt == null || attempt.callInstanceId != callInstanceId || attempt.attemptId != attemptId) return
+        acceptCall()
     }
 
     fun bringBackNotificationIfNeeded() {

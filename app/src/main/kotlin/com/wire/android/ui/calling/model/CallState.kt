@@ -40,6 +40,13 @@ data class CallState(
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,
     val conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+    /**
+     * False until the call or the conversation details have said what kind of conversation this is.
+     * The default [ConversationTypeForCall.OneOnOne] is not a known 1:1 call.
+     */
+    val conversationTypeKnown: Boolean = false,
+    /** [com.wire.kalium.logic.data.call.Call.callInstanceId] of the call now on screen. */
+    val callInstanceId: String = "",
     val membership: Membership = Membership.None,
     val protocolInfo: Conversation.ProtocolInfo? = null,
     val mlsVerificationStatus: Conversation.VerificationStatus = Conversation.VerificationStatus.NOT_VERIFIED,

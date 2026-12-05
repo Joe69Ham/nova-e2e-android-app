@@ -91,6 +91,7 @@ class NovaHaloPaparazziTest {
                 isIncoming = true,
                 isIncomingVideo = true,
                 conversationTypeForCall = ConversationTypeForCall.OneOnOne,
+                conversationTypeKnown = true,
             ),
             toggleMute = {},
             toggleVideo = {},

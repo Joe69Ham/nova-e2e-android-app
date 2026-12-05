@@ -2674,6 +2674,29 @@ class CallRepositoryTest {
         assertEquals(emptyList(), repository.getCallMetadata(Arrangement.conversationId)?.handState?.raised)
     }
 
+    @Test
+    fun givenACameraWishForAnotherCallInstance_whenUpdating_thenTheCurrentInstanceIsUnchanged() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(
+                    data = mapOf(
+                        Arrangement.conversationId to createCallMetadata().copy(
+                            callInstanceId = "current",
+                            cameraRequested = false,
+                        ),
+                    ),
+                ),
+            )
+            .arrange()
+
+        callRepository.updateCameraRequestedById(Arrangement.conversationId, "previous", true)
+        assertEquals(false, callRepository.getCallMetadata(Arrangement.conversationId)?.cameraRequested)
+
+        callRepository.updateCameraRequestedById(Arrangement.conversationId, "current", true)
+        assertEquals(true, callRepository.getCallMetadata(Arrangement.conversationId)?.cameraRequested)
+        assertEquals("current", callRepository.getCallMetadata(Arrangement.conversationId)?.callInstanceId)
+    }
+
     private fun createCallMetadata() = CallMetadata(
         callerId = callerId,
         isMuted = true,

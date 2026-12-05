@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
@@ -196,22 +197,36 @@ class IncomingCallViewModelTest {
                 .withEstablishedCalls(establishedCallsChannel.consumeAsFlow())
                 .arrange()
 
-            viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 1L)
+            val video = viewModel.beginAttempt(
+                callInstanceId = "call-1",
+                media = AcceptMedia.VIDEO,
+                explicit = true,
+            )
+            viewModel.noteLaunch(PendingPermission.MIC)
+            viewModel.acceptCall()
+            advanceUntilIdle()
             assertEquals(true, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
             coVerify(exactly = 0) { arrangement.acceptCall(any()) }
             coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
 
             viewModel.cancelJoinCallAnyway()
             assertEquals(false, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
+            assertNull(viewModel.acceptAttempt)
 
-            viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 1L)
+            val late = viewModel.onPermissionResult(
+                callInstanceId = video.callInstanceId,
+                attemptId = video.attemptId,
+                permission = PendingPermission.MIC,
+                granted = true,
+            )
+            assertEquals(PermissionDelivery.Ignored, late)
             advanceUntilIdle()
             coVerify(exactly = 0) { arrangement.acceptCall(any()) }
             coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
 
             establishedCallsChannel.send(emptyList())
             advanceUntilIdle()
-            viewModel.acceptCall(attemptId = 2L)
+            viewModel.acceptCall()
             advanceUntilIdle()
 
             coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
@@ -225,10 +240,16 @@ class IncomingCallViewModelTest {
             .withEstablishedCalls(flowOf(listOf(provideCall(ConversationId("value", "Domain"), CallStatus.ESTABLISHED))))
             .arrange()
 
-        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 7L)
+        val video = viewModel.beginAttempt(callInstanceId = "call-1", media = AcceptMedia.VIDEO, explicit = true)
+        viewModel.noteLaunch(PendingPermission.MIC)
+        viewModel.acceptCall()
         viewModel.declineCall()
         advanceUntilIdle()
-        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 7L)
+        assertEquals(
+            PermissionDelivery.Ignored,
+            viewModel.onPermissionResult(video.callInstanceId, video.attemptId, PendingPermission.MIC, granted = true),
+        )
+        viewModel.acceptCall(AnswerCallType.VIDEO)
         advanceUntilIdle()
 
         coVerify(exactly = 0) { arrangement.acceptCall(any()) }
@@ -247,15 +268,123 @@ class IncomingCallViewModelTest {
         )
         val (_, viewModel) = arrangement.arrange()
 
-        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 4L)
+        val video = viewModel.beginAttempt(callInstanceId = "call-1", media = AcceptMedia.VIDEO, explicit = true)
+        viewModel.noteLaunch(PendingPermission.MIC)
+        viewModel.acceptCall()
         calls.value = emptyList()
         advanceUntilIdle()
-        viewModel.acceptCall(AnswerCallType.VIDEO, attemptId = 4L)
+        assertNull(viewModel.acceptAttempt)
+        assertEquals(
+            PermissionDelivery.Ignored,
+            viewModel.onPermissionResult(video.callInstanceId, video.attemptId, PendingPermission.MIC, granted = true),
+        )
+        viewModel.acceptCall(AnswerCallType.VIDEO)
         advanceUntilIdle()
 
         coVerify(exactly = 0) { arrangement.acceptCall(any()) }
         coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+    }
+
+    @Test
+    fun `a late camera grant after switching to audio does not change the open attempt`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        val video = viewModel.beginAttempt(
+            callInstanceId = "call-1",
+            media = AcceptMedia.VIDEO,
+            explicit = true,
+            awaitingCamera = true,
+        )
+        viewModel.noteLaunch(PendingPermission.CAMERA)
+        val audio = viewModel.beginAttempt(
+            callInstanceId = "call-1",
+            media = AcceptMedia.AUDIO,
+            explicit = true,
+        )
+        viewModel.noteLaunch(PendingPermission.MIC)
+
+        assertEquals(video.attemptId, viewModel.ticket(PendingPermission.CAMERA)?.attemptId)
+        assertEquals(
+            PermissionDelivery.Ignored,
+            viewModel.onPermissionResult(video.callInstanceId, video.attemptId, PendingPermission.CAMERA, granted = true),
+        )
+        assertEquals(audio.attemptId, viewModel.acceptAttempt?.attemptId)
+        assertEquals(AcceptMedia.AUDIO, viewModel.acceptAttempt?.media)
+
+        assertEquals(
+            PermissionDelivery.Accepted,
+            viewModel.onPermissionResult(audio.callInstanceId, audio.attemptId, PendingPermission.MIC, granted = true),
+        )
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId, AnswerCallType.AUDIO) }
+        coVerify(exactly = 0) { arrangement.acceptCall(dummyConversationId, AnswerCallType.VIDEO) }
+        coVerify(exactly = 0) { arrangement.acceptCall(dummyConversationId) }
+    }
+
+    @Test
+    fun `a microphone grant still accepts after the screen state would have been recreated`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        val attempt = viewModel.beginAttempt(
+            callInstanceId = "call-1",
+            media = AcceptMedia.AUDIO,
+            explicit = false,
+        )
+        viewModel.noteLaunch(PendingPermission.MIC)
+        val ticket = viewModel.ticket(PendingPermission.MIC)
+        assertEquals(attempt.attemptId, ticket?.attemptId)
+        assertEquals(attempt.attemptId, viewModel.acceptAttempt?.attemptId)
+
+        assertEquals(
+            PermissionDelivery.Ignored,
+            viewModel.onPermissionResult("call-1", 0L, PendingPermission.MIC, granted = true),
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+
+        assertEquals(
+            PermissionDelivery.Accepted,
+            viewModel.onPermissionResult(
+                callInstanceId = ticket!!.callInstanceId,
+                attemptId = ticket.attemptId,
+                permission = PendingPermission.MIC,
+                granted = true,
+            ),
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+        coVerify(exactly = 0) { arrangement.acceptCall(any(), any()) }
+    }
+
+    @Test
+    fun `a new call instance drops the open attempt so the previous microphone grant does not answer`() = runTest {
+        val arrangement = Arrangement()
+        val calls = MutableStateFlow(listOf(provideCall().copy(callInstanceId = "first")))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (ready, viewModel) = arrangement.arrange()
+
+        val first = viewModel.beginAttempt(callInstanceId = "first", media = AcceptMedia.AUDIO, explicit = true)
+        viewModel.noteLaunch(PendingPermission.MIC)
+        calls.value = listOf(provideCall().copy(callInstanceId = "second"))
+        advanceUntilIdle()
+
+        assertNull(viewModel.acceptAttempt)
+        assertEquals(
+            PermissionDelivery.Ignored,
+            viewModel.onPermissionResult(first.callInstanceId, first.attemptId, PendingPermission.MIC, granted = true),
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 0) { ready.acceptCall(any()) }
+        coVerify(exactly = 0) { ready.acceptCall(any(), any()) }
+
+        val second = viewModel.beginAttempt(callInstanceId = "second", media = AcceptMedia.AUDIO, explicit = true)
+        viewModel.noteLaunch(PendingPermission.MIC)
+        assertEquals(
+            PermissionDelivery.Accepted,
+            viewModel.onPermissionResult(second.callInstanceId, second.attemptId, PendingPermission.MIC, granted = true),
+        )
+        advanceUntilIdle()
+        coVerify(exactly = 1) { ready.acceptCall(dummyConversationId, AnswerCallType.AUDIO) }
     }
 
     @Test

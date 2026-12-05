@@ -149,7 +149,7 @@ class CallMapperTest {
         val callEntity = TestCall.oneOnOneEstablishedCallEntity()
         val callMetadata = TestCall.oneOnOneCallMetadata()
 
-        val expectedCall = TestCall.oneOnOneEstablishedCall()
+        val expectedCall = TestCall.oneOnOneEstablishedCall().copy(callInstanceId = TestCall.DATABASE_ID)
 
         // when
         val result = callMapper.toCall(

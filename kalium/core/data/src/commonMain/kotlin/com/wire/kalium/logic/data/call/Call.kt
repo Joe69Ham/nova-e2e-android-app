@@ -61,4 +61,10 @@ data class Call(
      * An incoming call keeps this wish until the call is established, and does not start capture before then.
      */
     val cameraRequested: Boolean = false,
+    /**
+     * Id of this call attempt. The same value as the persisted call row id, copied into metadata
+     * when that metadata is installed. Status updates keep it. The next call in the same
+     * conversation gets a new id. Empty when none was assigned.
+     */
+    val callInstanceId: String = "",
 )

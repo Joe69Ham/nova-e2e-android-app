@@ -191,6 +191,7 @@ internal class CallMapperImpl(
         isIncoming = metadata?.isIncoming ?: false,
         isIncomingVideo = metadata?.isIncomingVideo ?: false,
         cameraRequested = metadata?.cameraRequested ?: false,
+        callInstanceId = metadata?.callInstanceId?.takeIf { it.isNotEmpty() } ?: callEntity.id,
     )
 
     private fun toConversationEntityType(conversationType: Conversation.Type): ConversationEntity.Type = when (conversationType) {

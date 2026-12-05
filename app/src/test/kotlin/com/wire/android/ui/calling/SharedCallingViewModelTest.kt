@@ -24,15 +24,19 @@ import app.cash.turbine.test
 import com.wire.android.assertions.shouldBeEqualTo
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
+import com.wire.android.framework.TestConversationDetails
 import com.wire.android.framework.TestUser
 import com.wire.android.mapper.UserTypeMapper
 import com.wire.android.ui.calling.common.SharedCallingViewActions
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.common.novaHaloCameraShown
+import com.wire.android.ui.calling.common.novaHaloIncomingOneToOneVideo
 import com.wire.android.ui.calling.incoming.novaHaloStandardAnswerType
+import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.usecase.HangUpCallUseCase
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.ConversationTypeForCall
 import com.wire.kalium.logic.data.call.Participant
 import com.wire.kalium.logic.data.call.VideoState
 import com.wire.kalium.logic.data.conversation.ClientId
@@ -63,6 +67,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 
@@ -250,7 +256,7 @@ class SharedCallingViewModelTest {
             arrangement.callFlow.emit(wished.copy(status = CallStatus.ESTABLISHED))
             advanceUntilIdle()
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
 
             arrangement.callFlow.emit(wished.copy(status = CallStatus.ESTABLISHED, isCameraOn = true, cameraRequested = false))
             advanceUntilIdle()
@@ -276,7 +282,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
         }
 
     @Test
@@ -301,7 +307,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
             sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
         }
 
@@ -320,7 +326,7 @@ class SharedCallingViewModelTest {
 
             sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any(), any()) }
         }
 
     @Test
@@ -340,7 +346,7 @@ class SharedCallingViewModelTest {
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
             sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true, any()) }
 
             sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(callStatus = CallStatus.ANSWERED)
             sharedCallingViewModel.toggleVideo()
@@ -348,7 +354,7 @@ class SharedCallingViewModelTest {
 
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
         }
 
     @Test
@@ -365,7 +371,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any(), any()) }
         }
 
     @Test
@@ -379,7 +385,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any(), any()) }
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
             sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
         }
@@ -394,7 +400,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any()) }
+            coVerify(exactly = 0) { arrangement.updateVideoState.rememberCameraRequest(any(), any(), any()) }
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
         }
 
@@ -415,7 +421,7 @@ class SharedCallingViewModelTest {
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
             // Hang-up clears the wish, and the stale emission while the call is still ending clears it again.
-            coVerify(exactly = 2) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 2) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
             coVerify(exactly = 1) { arrangement.hangUpCall(any()) }
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
         }
@@ -433,7 +439,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
             sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
         }
 
@@ -449,7 +455,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
         }
 
     @Test
@@ -476,7 +482,7 @@ class SharedCallingViewModelTest {
                 cameraRequested = sharedCallingViewModel.callState.cameraRequested,
             ) shouldBeEqualTo AnswerCallType.VIDEO
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true, any()) }
 
             arrangement.callFlow.emit(ringing.copy(status = CallStatus.ANSWERED, cameraRequested = true))
             advanceUntilIdle()
@@ -486,7 +492,7 @@ class SharedCallingViewModelTest {
             arrangement.callFlow.emit(ringing.copy(status = CallStatus.ESTABLISHED, cameraRequested = true))
             advanceUntilIdle()
             coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
         }
 
     @Test
@@ -512,7 +518,7 @@ class SharedCallingViewModelTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
         }
 
     @Test
@@ -542,7 +548,100 @@ class SharedCallingViewModelTest {
             arrangement.callFlow.emit(next.copy(status = CallStatus.ESTABLISHED))
             advanceUntilIdle()
             coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false) }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, any()) }
+        }
+
+    @Test
+    fun `given a group video call, when the conversation type arrives after the call, then the buttons stay off the 1 to 1 row`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            val before = sharedCallingViewModel.callState
+            assertEquals(ConversationTypeForCall.OneOnOne, before.conversationTypeForCall)
+            assertFalse(before.conversationTypeKnown)
+            assertFalse(
+                novaHaloIncomingOneToOneVideo(
+                    isIncomingVideo = true,
+                    oneToOne = true,
+                    conversationTypeKnown = before.conversationTypeKnown,
+                ),
+            )
+
+            val group = call.copy(
+                status = CallStatus.INCOMING,
+                isIncoming = true,
+                isIncomingVideo = true,
+                conversationType = Conversation.Type.Group.Regular,
+                callInstanceId = "group-call",
+            )
+            arrangement.callFlow.emit(group)
+            advanceUntilIdle()
+
+            val offered = sharedCallingViewModel.callState
+            assertEquals(ConversationTypeForCall.Conference, offered.conversationTypeForCall)
+            assertTrue(offered.conversationTypeKnown)
+            assertTrue(offered.isIncomingVideo)
+            assertEquals("group-call", offered.callInstanceId)
+            assertFalse(oneToOneVideoRow(offered))
+
+            arrangement.detailsFlow.emit(
+                ObserveConversationDetailsUseCase.Result.Success(TestConversationDetails.GROUP),
+            )
+            advanceUntilIdle()
+
+            val withDetails = sharedCallingViewModel.callState
+            assertEquals(ConversationTypeForCall.Conference, withDetails.conversationTypeForCall)
+            assertTrue(withDetails.conversationTypeKnown)
+            assertFalse(oneToOneVideoRow(withDetails))
+
+            val (oneArrangement, oneToOneViewModel) = Arrangement().arrange()
+            oneArrangement.callFlow.emit(
+                call.copy(
+                    status = CallStatus.INCOMING,
+                    isIncoming = true,
+                    isIncomingVideo = true,
+                    conversationType = Conversation.Type.OneOnOne,
+                    callInstanceId = "one-call",
+                ),
+            )
+            advanceUntilIdle()
+            val oneState = oneToOneViewModel.callState
+            assertEquals(ConversationTypeForCall.OneOnOne, oneState.conversationTypeForCall)
+            assertTrue(oneState.conversationTypeKnown)
+            assertTrue(oneToOneVideoRow(oneState))
+        }
+
+    @Test
+    fun `given a camera wish, when the next call in the same conversation replaces it without a gap, then the wish does not start`() =
+        runTest(dispatchers.main()) {
+            val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            val first = incomingAudio(CallStatus.INCOMING).copy(callInstanceId = "first")
+            arrangement.callFlow.emit(first)
+            advanceUntilIdle()
+            sharedCallingViewModel.toggleVideo()
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo true
+            coVerify(exactly = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), true, "first") }
+
+            val second = first.copy(callInstanceId = "second", cameraRequested = true)
+            arrangement.callFlow.emit(second)
+            advanceUntilIdle()
+            sharedCallingViewModel.callState.cameraRequested shouldBeEqualTo false
+            sharedCallingViewModel.callState.callInstanceId shouldBeEqualTo "second"
+            novaHaloStandardAnswerType(
+                isCameraOn = sharedCallingViewModel.callState.isCameraOn,
+                cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+            ) shouldBeEqualTo null
+
+            arrangement.callFlow.emit(second.copy(status = CallStatus.ESTABLISHED))
+            advanceUntilIdle()
+            sharedCallingViewModel.onCallViewForeground(resumed = true, keyguardLocked = false)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+            coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STOPPED) }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, "second") }
+            coVerify(atLeast = 1) { arrangement.updateVideoState.rememberCameraRequest(any(), false, "first") }
         }
 
     @Test
@@ -607,11 +706,12 @@ class SharedCallingViewModelTest {
         lateinit var userTypeMapper: UserTypeMapper
 
         val callFlow = MutableSharedFlow<Call?>()
+        val detailsFlow = MutableSharedFlow<ObserveConversationDetailsUseCase.Result>()
 
         init {
             MockKAnnotations.init(this, relaxed = true)
             coEvery { observeLastActiveCall.invoke(any()) } returns callFlow
-            coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
+            coEvery { observeConversationDetails.invoke(any()) } returns detailsFlow
             coEvery { observeSpeaker.invoke() } returns emptyFlow()
         }
 
@@ -664,6 +764,12 @@ class SharedCallingViewModelTest {
             isIncomingVideo = true,
             cameraRequested = true,
             isCameraOn = false,
+        )
+
+        private fun oneToOneVideoRow(state: CallState): Boolean = novaHaloIncomingOneToOneVideo(
+            isIncomingVideo = state.isIncomingVideo,
+            oneToOne = state.conversationTypeForCall == ConversationTypeForCall.OneOnOne,
+            conversationTypeKnown = state.conversationTypeKnown,
         )
 
         private val selfParticipant = Participant(

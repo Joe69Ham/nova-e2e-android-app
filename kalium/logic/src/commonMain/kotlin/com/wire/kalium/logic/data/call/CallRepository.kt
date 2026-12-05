@@ -155,8 +155,12 @@ internal interface CallRepository {
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
     fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean)
 
-    /** Stores the local camera wish. Does not start or stop capture. */
-    fun updateCameraRequestedById(conversationId: ConversationId, cameraRequested: Boolean)
+    /**
+     * Stores the local camera wish for [callInstanceId] only.
+     * A wish for a previous attempt in the same conversation is ignored.
+     * Does not start or stop capture.
+     */
+    fun updateCameraRequestedById(conversationId: ConversationId, callInstanceId: String, cameraRequested: Boolean)
     suspend fun updateCallParticipants(conversationId: ConversationId, participants: List<ParticipantMinimized>)
     fun updateParticipantsActiveSpeaker(conversationId: ConversationId, activeSpeakers: Map<UserId, List<String>>)
     fun getLastClosedCallCreatedByConversationId(conversationId: ConversationId): Flow<String?>
@@ -368,6 +372,7 @@ internal class CallDataSource(
             isIncoming = isIncoming,
             isIncomingVideo = isIncomingVideo,
             cameraRequested = false,
+            callInstanceId = callEntity.id,
             establishedTime = null,
             callStatus = status,
             callAnsweredElsewhere = false,
@@ -622,9 +627,17 @@ internal class CallDataSource(
         }
     }
 
-    override fun updateCameraRequestedById(conversationId: ConversationId, cameraRequested: Boolean) {
+    override fun updateCameraRequestedById(
+        conversationId: ConversationId,
+        callInstanceId: String,
+        cameraRequested: Boolean,
+    ) {
         _callMetadataProfile.update(conversationId) { callMetadata ->
-            callMetadata.copy(cameraRequested = cameraRequested)
+            if (callMetadata.callInstanceId != callInstanceId) {
+                callMetadata
+            } else {
+                callMetadata.copy(cameraRequested = cameraRequested)
+            }
         }
     }
 
@@ -1027,6 +1040,7 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     isIncoming = isIncoming,
     isIncomingVideo = isIncomingVideo,
     cameraRequested = cameraRequested,
+    callInstanceId = callInstanceId,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

@@ -27,29 +27,35 @@ import org.junit.jupiter.api.Test
 class IncomingAcceptGateTest {
 
     @Test
-    fun `a discarded attempt ignores a late permission result and the next attempt starts clean`() {
-        val gate = IncomingAcceptGate()
-        val first = gate.begin()
-        gate.answerType = AnswerCallType.VIDEO
-        gate.videoPending = true
-        gate.notePermissionLaunch()
+    fun `a permission result applies only when the call, the attempt and the permission still match`() {
+        val video = AcceptAttempt(
+            callInstanceId = "call-a",
+            attemptId = 1L,
+            media = AcceptMedia.VIDEO,
+            pendingPermission = PendingPermission.CAMERA,
+            explicit = true,
+            awaitingCamera = true,
+        )
+        val audio = AcceptAttempt(
+            callInstanceId = "call-a",
+            attemptId = 2L,
+            media = AcceptMedia.AUDIO,
+            pendingPermission = PendingPermission.MIC,
+            explicit = true,
+        )
 
-        gate.discard()
+        assertTrue(permissionResultApplies(video, "call-a", 1L, PendingPermission.CAMERA))
+        assertFalse(permissionResultApplies(audio, "call-a", 1L, PendingPermission.CAMERA))
+        assertFalse(permissionResultApplies(audio, "call-a", 2L, PendingPermission.CAMERA))
+        assertTrue(permissionResultApplies(audio, "call-a", 2L, PendingPermission.MIC))
+        assertFalse(permissionResultApplies(null, "call-a", 2L, PendingPermission.MIC))
+        assertFalse(permissionResultApplies(audio, "call-b", 2L, PendingPermission.MIC))
+        assertFalse(permissionResultApplies(audio, "call-a", 2L, PendingPermission.NONE))
 
-        assertFalse(gate.open)
-        assertNull(gate.answerType)
-        assertFalse(gate.videoPending)
-        assertNull(gate.takePermissionAttempt())
-        assertFalse(gate.isCurrent(first))
-        gate.notePermissionLaunch()
-        assertNull(gate.takePermissionAttempt())
-
-        val next = gate.begin()
-        assertTrue(next != first)
-        assertNull(gate.answerType)
-        assertFalse(gate.videoPending)
-        gate.notePermissionLaunch()
-        assertEquals(next, gate.takePermissionAttempt())
-        assertNull(gate.takePermissionAttempt())
+        assertEquals(AnswerCallType.VIDEO, video.answerType())
+        assertEquals(AnswerCallType.AUDIO, audio.answerType())
+        assertNull(
+            AcceptAttempt(callInstanceId = "call-a", attemptId = 3L, media = AcceptMedia.AUDIO, explicit = false).answerType(),
+        )
     }
 }

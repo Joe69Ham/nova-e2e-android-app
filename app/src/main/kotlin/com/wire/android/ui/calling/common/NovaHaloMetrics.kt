@@ -18,6 +18,8 @@
 package com.wire.android.ui.calling.common
 
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.ConversationTypeForCall
+import com.wire.kalium.logic.data.conversation.Conversation
 import kotlin.math.min
 
 /** Center of the portrait circle, as a fraction of the full view height (not the safe area). */
@@ -238,9 +240,22 @@ internal fun novaHaloComposeOutgoingPreview(cameraOn: Boolean): Boolean = camera
 internal fun novaHaloMayStartEstablishedSelfPreview(established: Boolean, cameraOn: Boolean): Boolean =
     established && cameraOn
 
-/** Three ringing buttons only for an incoming 1:1 video call. Audio and groups keep the four buttons. */
-internal fun novaHaloIncomingOneToOneVideo(isIncomingVideo: Boolean, oneToOne: Boolean): Boolean =
-    isIncomingVideo && oneToOne
+/**
+ * Three ringing buttons only for an incoming 1:1 video call whose conversation type is already known.
+ * Until then the four buttons stay. Audio and groups keep the four buttons.
+ */
+internal fun novaHaloIncomingOneToOneVideo(
+    isIncomingVideo: Boolean,
+    oneToOne: Boolean,
+    conversationTypeKnown: Boolean,
+): Boolean = conversationTypeKnown && isIncomingVideo && oneToOne
+
+/** The call's own conversation type. Group stays a conference, never a guessed 1:1. */
+internal fun Conversation.Type.novaHaloKnownCallType(): ConversationTypeForCall = when (this) {
+    Conversation.Type.OneOnOne -> ConversationTypeForCall.OneOnOne
+    is Conversation.Type.Group -> ConversationTypeForCall.Conference
+    Conversation.Type.Self, Conversation.Type.ConnectionPending -> ConversationTypeForCall.Unknown
+}
 
 /**
  * Incoming calls do not send a camera start before the media is up.

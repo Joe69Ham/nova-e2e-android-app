@@ -58,6 +58,11 @@ data class CallMetadata(
     val isIncomingVideo: Boolean = false,
     /** Local camera wish. Incoming capture waits until the call is established. */
     val cameraRequested: Boolean = false,
+    /**
+     * Same value as the persisted call row id. Status updates keep it.
+     * The next call that replaces this metadata gets a new one.
+     */
+    val callInstanceId: String = "",
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }

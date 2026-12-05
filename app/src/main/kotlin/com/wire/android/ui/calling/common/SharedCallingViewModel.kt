@@ -104,10 +104,14 @@ class SharedCallingViewModel @AssistedInject constructor(
     private var callGeneration = 0
     private var wishGeneration: Int? = null
     private var cameraWishActive = false
+    /** The instance [cameraWishActive] belongs to. A replacement call does not inherit it. */
+    private var wishInstanceId: String = ""
     private var latestCall: Call? = null
-    /** A wish stored for the conversation is not adopted after this call instance ended. */
+    /** A stored wish is not adopted after this instance ended or was replaced. */
     private var rejectStoredWish = false
     private var callInstanceOpen = false
+    /** Empty until the first call. An empty id is one stable instance, matching calls that have none. */
+    private var openInstanceId: String = ""
 
     init {
         viewModelScope.launch {
@@ -138,6 +142,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                         callState.copy(
                             conversationName = getConversationName(details.conversation.name),
                             conversationTypeForCall = ConversationTypeForCall.Conference,
+                            conversationTypeKnown = true,
                             protocolInfo = details.conversation.protocol,
                             mlsVerificationStatus = details.conversation.mlsVerificationStatus,
                             proteusVerificationStatus = details.conversation.proteusVerificationStatus
@@ -151,6 +156,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                                 ImageAsset.UserAvatarAsset(assetId)
                             },
                             conversationTypeForCall = ConversationTypeForCall.OneOnOne,
+                            conversationTypeKnown = true,
                             membership = userTypeMapper.toMembership(details.otherUser.userType),
                             protocolInfo = details.conversation.protocol,
                             mlsVerificationStatus = details.conversation.mlsVerificationStatus,
@@ -180,29 +186,44 @@ class SharedCallingViewModel @AssistedInject constructor(
                 onCallMissing()
                 return@collectLatest
             }
+            if (isReplacement(call)) {
+                onCallReplaced(call)
+                return@collectLatest
+            }
             latestCall = call
             if (call.status.callInstanceEnded()) {
                 publishCall(call, showWish = false)
                 if (callInstanceOpen || call.cameraRequested || cameraWishActive) {
-                    onCallInstanceEnded(call.cameraRequested || cameraWishActive)
+                    onCallInstanceEnded(call.cameraRequested || cameraWishActive, call.callInstanceId)
                 }
                 return@collectLatest
             }
             callInstanceOpen = true
+            openInstanceId = call.callInstanceId
             if (blockWishUntilCallEnds) {
                 publishCall(call, showWish = false)
-                if (call.cameraRequested) clearStoredCameraWish()
+                if (call.cameraRequested) clearStoredCameraWish(call.callInstanceId)
                 return@collectLatest
             }
             if (rejectStoredWish && call.cameraRequested && !cameraWishActive) {
-                clearStoredCameraWish()
+                clearStoredCameraWish(call.callInstanceId)
             } else if (!rejectStoredWish && call.cameraRequested && wishGeneration != callGeneration) {
                 cameraWishActive = true
                 wishGeneration = callGeneration
+                wishInstanceId = call.callInstanceId
+            } else if (cameraWishActive && wishInstanceId.isEmpty() && call.callInstanceId.isNotEmpty()) {
+                wishInstanceId = call.callInstanceId
             }
             publishCall(call, showWish = cameraWishActive)
             tryApplyCameraRequest(call)
         }
+    }
+
+    /** A second live call in this conversation. Empty ids stay one instance, so older tests keep their call. */
+    private fun isReplacement(call: Call): Boolean {
+        if (!callInstanceOpen) return false
+        val next = call.callInstanceId
+        return openInstanceId.isNotEmpty() && next.isNotEmpty() && openInstanceId != next
     }
 
     private fun publishCall(call: Call, showWish: Boolean) {
@@ -215,14 +236,18 @@ class SharedCallingViewModel @AssistedInject constructor(
             isIncoming = call.isIncoming,
             isIncomingVideo = call.isIncomingVideo,
             cameraRequested = showWish && !blockWishUntilCallEnds,
+            callInstanceId = call.callInstanceId,
+            conversationTypeForCall = call.conversationType.novaHaloKnownCallType(),
+            conversationTypeKnown = true,
         )
     }
 
     private fun onCallMissing() {
         if (!callInstanceOpen && !cameraWishActive && !callState.cameraRequested && latestCall == null) return
         val clear = cameraWishActive || callState.cameraRequested || latestCall?.cameraRequested == true
+        val instanceId = latestCall?.callInstanceId ?: openInstanceId
         latestCall = null
-        onCallInstanceEnded(clear)
+        onCallInstanceEnded(clear, instanceId)
     }
 
     /**
@@ -242,7 +267,7 @@ class SharedCallingViewModel @AssistedInject constructor(
     private fun tryApplyCameraRequest(call: Call) {
         if (appliedCameraRequest || blockWishUntilCallEnds) return
         if (!novaHaloMayApplyIncomingCamera(
-                sameCall = cameraWishActive && wishGeneration == callGeneration,
+                sameCall = wishMatches(call),
                 resumed = callViewResumed,
                 keyguardLocked = callViewKeyguardLocked,
                 isIncoming = call.isIncoming,
@@ -255,43 +280,78 @@ class SharedCallingViewModel @AssistedInject constructor(
         }
         appliedCameraRequest = true
         val generation = callGeneration
+        val instanceId = call.callInstanceId
         viewModelScope.launch {
-            if (!cameraStartStillAllowed(generation)) {
+            val current = latestCall
+            if (current == null || !cameraStartStillAllowed(generation, instanceId, current)) {
                 appliedCameraRequest = false
                 return@launch
             }
             updateVideoState(conversationId, VideoState.STARTED)
-            if (!cameraStartStillAllowed(generation)) {
+            val after = latestCall
+            if (after == null || !cameraStartStillAllowed(generation, instanceId, after)) {
                 updateVideoState(conversationId, VideoState.STOPPED)
                 appliedCameraRequest = false
                 return@launch
             }
-            updateVideoState.rememberCameraRequest(conversationId, false)
+            updateVideoState.rememberCameraRequest(conversationId, false, instanceId)
             cameraWishActive = false
             callState = callState.copy(cameraRequested = false)
         }
     }
 
-    private fun cameraStartStillAllowed(generation: Int): Boolean =
+    private fun wishMatches(call: Call): Boolean =
+        cameraWishActive && wishGeneration == callGeneration && wishInstanceId == call.callInstanceId
+
+    /** Read again immediately before the camera operation. The call must still be this instance and connected. */
+    private fun cameraStartStillAllowed(generation: Int, instanceId: String, call: Call): Boolean =
         generation == callGeneration &&
-            cameraWishActive &&
+            wishMatches(call) &&
+            call.callInstanceId == instanceId &&
+            call.isIncoming &&
+            call.status == CallStatus.ESTABLISHED &&
+            !call.isCameraOn &&
             !blockWishUntilCallEnds &&
             callViewResumed &&
             !callViewKeyguardLocked
 
-    private fun onCallInstanceEnded(cameraStillRequested: Boolean) {
+    private fun onCallInstanceEnded(cameraStillRequested: Boolean, instanceId: String) {
         val clear = cameraStillRequested || cameraWishActive || callState.cameraRequested
         cameraWishActive = false
         wishGeneration = null
+        wishInstanceId = ""
         appliedCameraRequest = false
         blockWishUntilCallEnds = false
         rejectStoredWish = true
         callInstanceOpen = false
+        openInstanceId = ""
         callGeneration += 1
         if (callState.cameraRequested) {
             callState = callState.copy(cameraRequested = false)
         }
-        if (clear) clearStoredCameraWish()
+        if (clear) clearStoredCameraWish(instanceId)
+    }
+
+    /**
+     * The next call in this conversation replaced the open one without a gap.
+     * The previous wish is dropped and the new call's stored flag is not adopted.
+     */
+    private fun onCallReplaced(call: Call) {
+        val previousId = openInstanceId
+        val clearPrevious = cameraWishActive || callState.cameraRequested
+        callGeneration += 1
+        cameraWishActive = false
+        wishGeneration = callGeneration
+        wishInstanceId = ""
+        appliedCameraRequest = false
+        blockWishUntilCallEnds = false
+        rejectStoredWish = true
+        callInstanceOpen = !call.status.callInstanceEnded()
+        openInstanceId = call.callInstanceId
+        latestCall = call
+        publishCall(call, showWish = false)
+        if (clearPrevious) clearStoredCameraWish(previousId)
+        if (call.cameraRequested || clearPrevious) clearStoredCameraWish(call.callInstanceId)
     }
 
     /**
@@ -302,31 +362,36 @@ class SharedCallingViewModel @AssistedInject constructor(
         val clear = cameraWishActive || callState.cameraRequested || latestCall?.cameraRequested == true
         cameraWishActive = false
         wishGeneration = callGeneration
+        wishInstanceId = ""
         rejectStoredWish = true
         appliedCameraRequest = false
         if (callState.cameraRequested) {
             callState = callState.copy(cameraRequested = false)
         }
-        if (clear) clearStoredCameraWish()
+        if (clear) clearStoredCameraWish(currentInstanceId())
     }
 
-    private fun clearStoredCameraWish() {
+    private fun clearStoredCameraWish(instanceId: String) {
         viewModelScope.launch {
-            updateVideoState.rememberCameraRequest(conversationId, false)
+            updateVideoState.rememberCameraRequest(conversationId, false, instanceId)
         }
     }
 
+    private fun currentInstanceId(): String = latestCall?.callInstanceId ?: callState.callInstanceId
+
     private fun discardCameraWish() {
         val requested = cameraWishActive || callState.cameraRequested || latestCall?.cameraRequested == true
+        val instanceId = currentInstanceId()
         cameraWishActive = false
         wishGeneration = null
+        wishInstanceId = ""
         appliedCameraRequest = false
         blockWishUntilCallEnds = true
         rejectStoredWish = true
         if (callState.cameraRequested) {
             callState = callState.copy(cameraRequested = false)
         }
-        if (requested) clearStoredCameraWish()
+        if (requested) clearStoredCameraWish(instanceId)
     }
 
     /** The incoming screen is this call. Set before the first call emission so a tap cannot start the camera. */
@@ -346,12 +411,14 @@ class SharedCallingViewModel @AssistedInject constructor(
         if (requested) rejectStoredWish = false
         cameraWishActive = requested
         wishGeneration = callGeneration
+        wishInstanceId = currentInstanceId()
         if (!requested) appliedCameraRequest = false
         callState = callState.copy(cameraRequested = requested, isIncoming = true)
         val generation = callGeneration
-        updateVideoState.rememberCameraRequest(conversationId, requested)
+        val instanceId = wishInstanceId
+        updateVideoState.rememberCameraRequest(conversationId, requested, instanceId)
         if (generation != callGeneration) {
-            if (requested) updateVideoState.rememberCameraRequest(conversationId, false)
+            if (requested) updateVideoState.rememberCameraRequest(conversationId, false, instanceId)
             return
         }
         if (requested) latestCall?.let { tryApplyCameraRequest(it) }
@@ -420,12 +487,14 @@ class SharedCallingViewModel @AssistedInject constructor(
                 if (requested) rejectStoredWish = false
                 cameraWishActive = requested
                 wishGeneration = callGeneration
+                wishInstanceId = currentInstanceId()
                 if (!requested) appliedCameraRequest = false
                 callState = callState.copy(cameraRequested = requested)
                 val generation = callGeneration
-                updateVideoState.rememberCameraRequest(conversationId, requested)
+                val instanceId = wishInstanceId
+                updateVideoState.rememberCameraRequest(conversationId, requested, instanceId)
                 if (generation != callGeneration && requested) {
-                    updateVideoState.rememberCameraRequest(conversationId, false)
+                    updateVideoState.rememberCameraRequest(conversationId, false, instanceId)
                     return@launch
                 }
                 if (requested) latestCall?.let { tryApplyCameraRequest(it) }

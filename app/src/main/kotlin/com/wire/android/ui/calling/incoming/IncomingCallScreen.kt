@@ -115,7 +115,6 @@ fun IncomingCallScreen(
     var microphonePermanentlyDenied by remember { mutableStateOf(false) }
     var microphoneStoredResult by remember { mutableStateOf(MicrophoneStoredResult.Undecided) }
     var microphonePromptLoaded by remember { mutableStateOf(false) }
-    val answer = remember { IncomingAcceptGate() }
 
     val permissionPermanentlyDeniedDialogState =
         rememberVisibilityState<PermissionPermanentlyDeniedDialogState>()
@@ -146,62 +145,78 @@ fun IncomingCallScreen(
     lateinit var launchAudioPermission: () -> Unit
     lateinit var launchCameraPermission: () -> Unit
 
+    fun deliverPermission(permission: PendingPermission, granted: Boolean): PermissionDelivery {
+        val ticket = incomingCallViewModel.ticket(permission) ?: return PermissionDelivery.Ignored
+        return incomingCallViewModel.onPermissionResult(
+            callInstanceId = ticket.callInstanceId,
+            attemptId = ticket.attemptId,
+            permission = permission,
+            granted = granted,
+        )
+    }
+
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
-            val attemptId = answer.takePermissionAttempt() ?: return@AudioPermissionCheckFlow
-            persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            incomingCallViewModel.acceptCall(answer.answerType, attemptId)
+            when (deliverPermission(PendingPermission.MIC, granted = true)) {
+                PermissionDelivery.Accepted ->
+                    persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
+                else -> Unit
+            }
         },
         onPermissionDenied = {
-            if (answer.takePermissionAttempt() == null) return@AudioPermissionCheckFlow
+            if (deliverPermission(PendingPermission.MIC, granted = false) != PermissionDelivery.MicrophoneDenied) return@AudioPermissionCheckFlow
             persistMicResult(MicrophoneStoredResult.Denied)
             showMicSettingsHint()
         },
         onPermanentPermissionDecline = {
-            if (answer.takePermissionAttempt() == null) return@AudioPermissionCheckFlow
+            if (deliverPermission(PendingPermission.MIC, granted = false) != PermissionDelivery.MicrophoneDenied) return@AudioPermissionCheckFlow
             persistMicResult(MicrophoneStoredResult.Denied, permanentlyDenied = true)
             showMicSettingsHint()
         }
     )
 
-    val acceptWithoutCamera: () -> Unit = {
-        scope.launch {
-            sharedCallingViewModel.rememberIncomingCamera(requested = false)
-            answer.answerType = AnswerCallType.AUDIO
-            answer.videoPending = false
-            launchAudioPermission()
-        }
-    }
     val cameraForVideoAccept = rememberCameraPermissionFlow(
         onPermissionGranted = {
-            if (answer.takePermissionAttempt() == null) return@rememberCameraPermissionFlow
+            if (deliverPermission(PendingPermission.CAMERA, granted = true) != PermissionDelivery.ProceedToMicrophone) {
+                return@rememberCameraPermissionFlow
+            }
             scope.launch {
                 sharedCallingViewModel.rememberIncomingCamera(requested = true)
-                answer.answerType = answerTypeForCameraPrompt(granted = true)
-                answer.videoPending = false
                 launchAudioPermission()
             }
         },
         onPermissionDenied = {
-            if (answer.takePermissionAttempt() == null) return@rememberCameraPermissionFlow
-            acceptWithoutCamera()
+            if (deliverPermission(PendingPermission.CAMERA, granted = false) != PermissionDelivery.CameraDeniedAnswerAudio) {
+                return@rememberCameraPermissionFlow
+            }
+            scope.launch {
+                sharedCallingViewModel.rememberIncomingCamera(requested = false)
+                launchAudioPermission()
+            }
         },
         onPermissionPermanentlyDenied = {
-            if (answer.takePermissionAttempt() == null) return@rememberCameraPermissionFlow
-            acceptWithoutCamera()
+            if (deliverPermission(PendingPermission.CAMERA, granted = false) != PermissionDelivery.CameraDeniedAnswerAudio) {
+                return@rememberCameraPermissionFlow
+            }
+            scope.launch {
+                sharedCallingViewModel.rememberIncomingCamera(requested = false)
+                launchAudioPermission()
+            }
         },
     )
     launchAudioPermission = {
-        answer.notePermissionLaunch()
+        if (incomingCallViewModel.noteLaunch(PendingPermission.MIC) == null) return
         audioPermissionCheck.launch()
     }
     launchCameraPermission = {
-        answer.notePermissionLaunch()
+        if (incomingCallViewModel.noteLaunch(PendingPermission.CAMERA) == null) return
         cameraForVideoAccept.launch()
     }
 
     fun continueAcceptAfterKeyguard() {
-        if (!answer.videoPending) {
+        val attempt = incomingCallViewModel.acceptAttempt
+        if (attempt == null) return
+        if (!attempt.awaitingCamera) {
             launchAudioPermission()
             return
         }
@@ -214,8 +229,7 @@ fun IncomingCallScreen(
             IncomingVideoAcceptStep.AnswerVideo -> {
                 scope.launch {
                     sharedCallingViewModel.rememberIncomingCamera(requested = true)
-                    answer.answerType = AnswerCallType.VIDEO
-                    answer.videoPending = false
+                    incomingCallViewModel.onCameraAlreadyGranted()
                     launchAudioPermission()
                 }
             }
@@ -225,40 +239,40 @@ fun IncomingCallScreen(
     }
 
     fun unlockForCameraOnly() {
-        val attemptId = answer.attemptId
+        if (incomingCallViewModel.noteLaunch(PendingPermission.UNLOCK) == null) return
         activity.dismissKeyguardThen(
             onUnlocked = {
-                if (!answer.isCurrent(attemptId)) return@dismissKeyguardThen
+                if (deliverPermission(PendingPermission.UNLOCK, granted = true) != PermissionDelivery.Unlocked) return@dismissKeyguardThen
                 continueAcceptAfterKeyguard()
             },
             onFailed = {
                 // The camera dialog never opened. Do not answer and do not store a microphone denial.
+                deliverPermission(PendingPermission.UNLOCK, granted = false)
             },
         )
     }
 
-    fun startAttempt() {
-        if (answer.open) incomingCallViewModel.retireAttempt(answer.attemptId)
-        answer.begin()
+    fun beginStandardAttempt() {
+        val type = novaHaloStandardAnswerType(
+            isCameraOn = sharedCallingViewModel.callState.isCameraOn,
+            cameraRequested = sharedCallingViewModel.callState.cameraRequested,
+        )
+        incomingCallViewModel.beginAttempt(
+            callInstanceId = sharedCallingViewModel.callState.callInstanceId,
+            media = if (type == AnswerCallType.VIDEO) AcceptMedia.VIDEO else AcceptMedia.AUDIO,
+            explicit = type != null,
+        )
     }
 
     fun beginAccept() {
-        if (!answer.open) {
-            answer.begin()
-            if (answer.answerType == null && !answer.videoPending) {
-                answer.answerType = novaHaloStandardAnswerType(
-                    isCameraOn = sharedCallingViewModel.callState.isCameraOn,
-                    cameraRequested = sharedCallingViewModel.callState.cameraRequested,
-                )
-            }
-        }
+        if (incomingCallViewModel.acceptAttempt == null) beginStandardAttempt()
         val microphoneGranted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         when (
             lockedAcceptAction(
-                videoPending = answer.videoPending,
+                videoPending = incomingCallViewModel.acceptAttempt?.awaitingCamera == true,
                 microphoneGranted = microphoneGranted,
                 microphonePermanentlyDenied = microphonePermanentlyDenied,
                 microphoneStored = microphoneStoredResult,
@@ -299,7 +313,8 @@ fun IncomingCallScreen(
 
                     override fun onDismissError() {
                         activity.runOnUiThread {
-                            if (answer.videoPending && !context.hasCameraPermission()) {
+                            val waitingForCamera = incomingCallViewModel.acceptAttempt?.awaitingCamera == true
+                            if (waitingForCamera && !context.hasCameraPermission()) {
                                 return@runOnUiThread
                             }
                             continueAcceptAfterKeyguard()
@@ -316,7 +331,6 @@ fun IncomingCallScreen(
         if (incomingCallState.shouldShowJoinCallAnywayDialog) {
             JoinAnywayDialog(
                 onDismiss = {
-                    answer.discard()
                     sharedCallingViewModel.discardUnconfirmedCameraWish()
                     cancelJoinCallAnyway()
                 },
@@ -327,7 +341,7 @@ fun IncomingCallScreen(
     LaunchedEffect(incomingCallViewModel.incomingCallState.flowState) {
         when (incomingCallViewModel.incomingCallState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
-                answer.discard()
+                incomingCallViewModel.discardAttempt()
                 sharedCallingViewModel.discardUnconfirmedCameraWish()
                 activity.finishAndRemoveTask()
             }
@@ -347,6 +361,9 @@ fun IncomingCallScreen(
         microphonePermanentlyDenied = store?.isMicrophonePromptPermanentlyDenied()?.first() == true
         microphoneStoredResult = store?.microphonePromptResult()?.first() ?: MicrophoneStoredResult.Undecided
         microphonePromptLoaded = true
+    }
+    LaunchedEffect(sharedCallingViewModel.callState.callInstanceId) {
+        incomingCallViewModel.onVisibleCall(sharedCallingViewModel.callState.callInstanceId)
     }
     LaunchedEffect(shouldTryToAnswerCallAutomatically, microphonePromptLoaded) {
         if (shouldTryToAnswerCallAutomatically && microphonePromptLoaded) {
@@ -385,48 +402,38 @@ fun IncomingCallScreen(
             toggleMute = { sharedCallingViewModel.toggleMute(true) },
             toggleVideo = ::toggleVideo,
             declineCall = {
-                answer.discard()
                 sharedCallingViewModel.discardUnconfirmedCameraWish()
                 incomingCallViewModel.declineCall()
             },
             acceptCall = {
-                startAttempt()
-                if (answer.answerType == null && !answer.videoPending) {
-                    answer.answerType = novaHaloStandardAnswerType(
-                        isCameraOn = sharedCallingViewModel.callState.isCameraOn,
-                        cameraRequested = sharedCallingViewModel.callState.cameraRequested,
-                    )
-                }
+                beginStandardAttempt()
                 beginAccept()
             },
             acceptAudioOnly = {
                 scope.launch {
-                    startAttempt()
-                    answer.videoPending = false
-                    answer.answerType = ringingButtonAnswerType(withVideo = false)
+                    incomingCallViewModel.beginAttempt(
+                        callInstanceId = sharedCallingViewModel.callState.callInstanceId,
+                        media = AcceptMedia.AUDIO,
+                        explicit = true,
+                    )
                     sharedCallingViewModel.rememberIncomingCamera(requested = false)
                     beginAccept()
                 }
             },
             acceptWithVideo = {
                 scope.launch {
-                    startAttempt()
-                    when (
-                        incomingVideoAcceptStep(
-                            cameraGranted = context.hasCameraPermission(),
-                            keyguardLocked = context.keyguardLocked(),
-                        )
-                    ) {
-                        IncomingVideoAcceptStep.AnswerVideo -> {
-                            answer.videoPending = false
-                            answer.answerType = ringingButtonAnswerType(withVideo = true)
-                            sharedCallingViewModel.rememberIncomingCamera(requested = true)
-                        }
-                        IncomingVideoAcceptStep.UnlockBeforeCameraDialog,
-                        IncomingVideoAcceptStep.AskCamera -> {
-                            answer.videoPending = true
-                            answer.answerType = null
-                        }
+                    val needsCameraDialog = incomingVideoAcceptStep(
+                        cameraGranted = context.hasCameraPermission(),
+                        keyguardLocked = context.keyguardLocked(),
+                    ) != IncomingVideoAcceptStep.AnswerVideo
+                    incomingCallViewModel.beginAttempt(
+                        callInstanceId = sharedCallingViewModel.callState.callInstanceId,
+                        media = AcceptMedia.VIDEO,
+                        explicit = true,
+                        awaitingCamera = needsCameraDialog,
+                    )
+                    if (!needsCameraDialog) {
+                        sharedCallingViewModel.rememberIncomingCamera(requested = true)
                     }
                     beginAccept()
                 }
@@ -459,6 +466,7 @@ fun IncomingCallScreen(
             text = stringResource(R.string.microphone_permission_prompt_message),
             onDismiss = {
                 showMicExplanation = false
+                incomingCallViewModel.discardAttempt()
                 persistMicResult(MicrophoneStoredResult.Denied)
             },
             optionButton1Properties = WireDialogButtonProperties(
@@ -476,6 +484,7 @@ fun IncomingCallScreen(
                 text = stringResource(R.string.microphone_permission_prompt_not_now),
                 onClick = {
                     showMicExplanation = false
+                    incomingCallViewModel.discardAttempt()
                     persistMicResult(MicrophoneStoredResult.Denied)
                 },
             ),
@@ -572,6 +581,7 @@ internal fun IncomingCallContent(
     val oneToOneVideo = novaHaloIncomingOneToOneVideo(
         isIncomingVideo = callState.isIncomingVideo,
         oneToOne = callState.conversationTypeForCall == ConversationTypeForCall.OneOnOne,
+        conversationTypeKnown = callState.conversationTypeKnown,
     )
     val buttons = if (oneToOneVideo) {
         listOf(

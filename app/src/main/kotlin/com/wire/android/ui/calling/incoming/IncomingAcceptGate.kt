@@ -19,46 +19,60 @@ package com.wire.android.ui.calling.incoming
 
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallType
 
+/** The choice on the ringing screen. The standard accept uses [AcceptAttempt.explicit] false. */
+internal enum class AcceptMedia {
+    AUDIO,
+    VIDEO,
+}
+
+/** The system step this attempt is waiting for. There is at most one. */
+internal enum class PendingPermission {
+    NONE,
+    MIC,
+    CAMERA,
+    UNLOCK,
+}
+
 /**
- * One accept attempt of one incoming call.
- * Audio/video choice and the permission callbacks belong to this attempt.
- * Cancelling, declining, or starting another attempt drops the previous callbacks.
+ * The one open accept attempt.
+ * A new choice replaces it. A permission or unlock callback carries [callInstanceId] and [attemptId]
+ * and is applied only when both still name this attempt and [pendingPermission].
  */
-internal class IncomingAcceptGate {
-    var attemptId: Long = 0
-        private set
-    var open: Boolean = false
-        private set
-    var answerType: AnswerCallType? = null
-    var videoPending: Boolean = false
-    private val permissionLaunches = ArrayDeque<Long>()
+internal data class AcceptAttempt(
+    val callInstanceId: String,
+    val attemptId: Long,
+    val media: AcceptMedia,
+    val pendingPermission: PendingPermission = PendingPermission.NONE,
+    /** False keeps the one-argument answer, so a camera wish stored before it runs still counts. */
+    val explicit: Boolean = true,
+    /** “Mit Video” still needs the camera dialog. The microphone dialog is not a substitute. */
+    val awaitingCamera: Boolean = false,
+)
 
-    fun begin(): Long {
-        attemptId += 1
-        open = true
-        answerType = null
-        videoPending = false
-        permissionLaunches.clear()
-        return attemptId
-    }
+internal enum class PermissionDelivery {
+    Ignored,
+    MicrophoneDenied,
+    /** Camera was refused. The attempt continues as explicit audio, as before. */
+    CameraDeniedAnswerAudio,
+    ProceedToMicrophone,
+    Unlocked,
+    Accepted,
+}
 
-    fun discard() {
-        open = false
-        answerType = null
-        videoPending = false
-        permissionLaunches.clear()
-    }
+/** A callback applies only when both ids and the permission it was launched for are still current. */
+internal fun permissionResultApplies(
+    current: AcceptAttempt?,
+    callInstanceId: String,
+    attemptId: Long,
+    permission: PendingPermission,
+): Boolean = current != null &&
+    current.callInstanceId == callInstanceId &&
+    current.attemptId == attemptId &&
+    current.pendingPermission == permission &&
+    permission != PendingPermission.NONE
 
-    fun isCurrent(id: Long): Boolean = open && id == attemptId
-
-    fun notePermissionLaunch() {
-        if (open) permissionLaunches.addLast(attemptId)
-    }
-
-    /** The result answers only the attempt that launched that permission request. */
-    fun takePermissionAttempt(): Long? {
-        val id = permissionLaunches.removeFirstOrNull() ?: return null
-        if (!open || id != attemptId) return null
-        return id
-    }
+internal fun AcceptAttempt.answerType(): AnswerCallType? = when {
+    media == AcceptMedia.VIDEO -> AnswerCallType.VIDEO
+    explicit -> AnswerCallType.AUDIO
+    else -> null
 }
