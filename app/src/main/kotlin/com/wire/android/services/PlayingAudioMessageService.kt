@@ -73,6 +73,7 @@ class PlayingAudioMessageService : Service() {
         super.onCreate()
         appLogger.i("$TAG: starting foreground")
         isServiceStarted = true
+        isStartRequested = false
         generateForegroundNotification(null)
     }
 
@@ -86,6 +87,11 @@ class PlayingAudioMessageService : Service() {
             appLogger.i("$TAG: already started")
             isServiceStarted = true
             generateForegroundNotification(null)
+        }
+        if (intent?.action == ACTION_STOP) {
+            // queued stop of a start that had not reached the foreground yet; a later start keeps the service
+            if (stopSelfResult(startId)) isServiceStarted = false
+            return START_NOT_STICKY
         }
         scope.launch {
             audioMessagePlayer.playingAudioMessageFlow
@@ -177,10 +183,19 @@ class PlayingAudioMessageService : Service() {
 
     companion object {
         private const val TAG = "PlayingAudioMessageService"
+        private const val ACTION_STOP = "com.wire.android.services.action.STOP_PLAYING_AUDIO_MESSAGE"
+
         fun newIntent(context: Context?): Intent =
             Intent(context, PlayingAudioMessageService::class.java)
 
+        fun stopIntent(context: Context?): Intent = newIntent(context).setAction(ACTION_STOP)
+
+        @Volatile
         var isServiceStarted = false
+
+        /** A start was sent and the service has not been created yet. */
+        @Volatile
+        var isStartRequested = false
     }
 }
 

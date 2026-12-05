@@ -17,7 +17,10 @@
  */
 package com.wire.android.navigation
 
+import com.wire.android.feature.cells.navigation.CellsFilesArguments
+import com.wire.android.feature.cells.navigation.ConversationFilesRoute
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.navigation.routes.media.AuthenticatedImportMediaRoute
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.MediaConversationId
 import com.wire.android.ui.home.conversations.ConversationAuxId
@@ -70,6 +73,32 @@ class ChatPlaybackLeaveTest {
         val filesOfB = ConversationMediaRoute(session, MediaConversationId("chat-b", "wire.example"))
         leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
         leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), filesOfB))
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenTheDriveFilesLinkOfAnotherChatOpensOnTop_thenItIsLeft() {
+        val driveFilesOfB = ConversationFilesRoute(session, CellsFilesArguments(conversationId = "chat-b@wire.example"))
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), driveFilesOfB))
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenItsOwnDriveFilesOpenOnTop_thenItStaysOpen() {
+        val driveFilesOfA = ConversationFilesRoute(session, CellsFilesArguments(conversationId = "chat-a@wire.example"))
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), driveFilesOfA))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenSharingIntoTheAppOpensOnTop_thenItIsLeft() {
+        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), AuthenticatedImportMediaRoute(session)))
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }
