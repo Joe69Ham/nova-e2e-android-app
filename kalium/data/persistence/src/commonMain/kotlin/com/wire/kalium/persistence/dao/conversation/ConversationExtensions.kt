@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlin.collections.map
 import kotlin.collections.orEmpty
 
@@ -84,28 +85,34 @@ internal class ConversationExtensionsImpl internal constructor(
         pagingConfig: PagingConfig,
         startingOffset: Long
     ): KaliumPager<ConversationDetailsWithEventsEntity> {
-        val ongoingCallConversationIds = MutableStateFlow(queryConfig.ongoingCallConversationIds)
+        val callSnapshot = MutableStateFlow(CallSnapshot(version = 0, ids = queryConfig.ongoingCallConversationIds))
         val pagingSourceFactory = InvalidatingPagingSourceFactory {
             pagingSource(
                 queryConfig = queryConfig,
                 initialOffset = startingOffset,
-                ongoingCallConversationIds = { ongoingCallConversationIds.value }
+                ongoingCallConversationIds = { callSnapshot.value.ids }
             )
         }
         return KaliumPager(
             // We could return a Flow directly, but having the PagingSource is the only way to test this
             pager = Pager(pagingConfig) {
-                pagingSourceFactory()
+                val versionBefore = callSnapshot.value.version
+                pagingSourceFactory().also { source ->
+                    // The source read its call snapshot before the factory registered it. If the calls changed in
+                    // between, that change's invalidation missed this source: invalidate it now, the next one reads
+                    // the new calls. A version (not the ids) also catches a call that started and ended in that gap.
+                    if (callSnapshot.value.version != versionBefore) source.invalidate()
+                }
             },
             pagingSource = pagingSource(
                 queryConfig = queryConfig,
                 initialOffset = startingOffset,
-                ongoingCallConversationIds = { ongoingCallConversationIds.value }
+                ongoingCallConversationIds = { callSnapshot.value.ids }
             ),
             readDispatcher = readDispatcher,
             invalidateOn = queryConfig.ongoingCallConversationIdsFlow
                 .distinctUntilChanged()
-                .onEach { ongoingCallConversationIds.value = it }
+                .onEach { ids -> callSnapshot.update { CallSnapshot(version = it.version + 1, ids = ids) } }
                 .dropWhile { it == queryConfig.ongoingCallConversationIds },
             invalidatePagingSource = pagingSourceFactory::invalidate
         )
@@ -129,8 +136,8 @@ internal class ConversationExtensionsImpl internal constructor(
     ) = with(queryConfig) {
         // One call snapshot per paging source: it orders every page and marks the rows with a joinable call.
         // A change of the joinable calls invalidates this source, and the next source takes the new snapshot.
-        val callSnapshot = ongoingCallConversationIds()
-        val callSnapshotSet = callSnapshot.toSet()
+        val callIds = ongoingCallConversationIds()
+        val callIdSet = callIds.toSet()
         AsyncQueryPagingSource(
             countQuery =
                 if (searchQuery.isBlank()) {
@@ -157,7 +164,7 @@ internal class ConversationExtensionsImpl internal constructor(
                         onlyInteractionsEnabled = onlyInteractionEnabled,
                         conversationFilter = conversationFilter.name,
                         newActivitiesOnTop = newActivitiesOnTop,
-                        ongoingCallConversationIds = callSnapshot,
+                        ongoingCallConversationIds = callIds,
                         limit = limit,
                         offset = offset,
                         strict_mls = if (queryConfig.strictMlsFilter) 1 else 0,
@@ -170,7 +177,7 @@ internal class ConversationExtensionsImpl internal constructor(
                         conversationFilter = conversationFilter.name,
                         searchQuery = searchQuery,
                         newActivitiesOnTop = newActivitiesOnTop,
-                        ongoingCallConversationIds = callSnapshot,
+                        ongoingCallConversationIds = callIds,
                         limit = limit,
                         offset = offset,
                         strict_mls = if (queryConfig.strictMlsFilter) 1 else 0,
@@ -179,7 +186,7 @@ internal class ConversationExtensionsImpl internal constructor(
                 }
             },
             postProcessor = { rows ->
-                rows.map { row -> row.copy(isInJoinableCall = row.conversationViewEntity.id in callSnapshotSet) }
+                rows.map { row -> row.copy(isInJoinableCall = row.conversationViewEntity.id in callIdSet) }
             }
         )
     }
@@ -233,3 +240,6 @@ internal class ConversationExtensionsImpl internal constructor(
             transacter = conversationDetailsWithMembersQueries,
         )
 }
+
+/** The joinable calls a paging source orders and marks its rows with; [version] grows with every change. */
+private data class CallSnapshot(val version: Long, val ids: List<QualifiedIDEntity>)
