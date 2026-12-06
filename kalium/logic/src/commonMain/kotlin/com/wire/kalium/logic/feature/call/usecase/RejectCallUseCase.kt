@@ -40,11 +40,12 @@ public class RejectCallUseCase internal constructor(
     public suspend operator fun invoke(conversationId: ConversationId): Unit = withContext(dispatchers.default) {
         callingLogger.d("[RejectCallUseCase] -> Updating call status to REJECTED")
         // Only a decline that itself ends the ringing (INCOMING -> REJECTED, under the call's lock, so an answer
-        // cannot win at the same time) tells the caller. Repeated taps and late taps send nothing.
-        val declinedWhileRinging = callRepository.claimCallStatus(conversationId, expected = CallStatus.INCOMING, status = CallStatus.REJECTED)
-        if (!declinedWhileRinging) callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
+        // cannot win at the same time) tells the caller, naming the offer taken in that same step. Repeated and
+        // late taps send nothing; they keep Wire's behaviour.
+        val claim = callRepository.claimRingingCallForReject(conversationId)
+        if (!claim.claimed) callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
 
         callManager.value.rejectCall(conversationId)
-        if (declinedWhileRinging) callManager.value.sendNovaDecline(conversationId)
+        claim.offer?.let { callManager.value.sendNovaDecline(conversationId, it) }
     }
 }

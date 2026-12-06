@@ -37,7 +37,12 @@ class NovaCallDeclineTest {
 
     @Test
     fun givenSharedV1Example_whenDecoding_thenAllFieldsAreRead() {
-        assertEquals(NovaCallDecline.Signal("NOVA_REJECT", 1, "caller-session"), NovaCallDecline.decodeSignal(EXAMPLE_V1))
+        val signal = NovaCallDecline.decodeSignal(EXAMPLE_V1)
+        assertEquals("caller-session", signal?.sessid)
+        assertTrue(signal?.isVersion1 == true)
+        assertFalse(NovaCallDecline.decodeSignal(EXAMPLE_V1.replace("\"nova_v\":1", "\"nova_v\":\"1\""))?.isVersion1 == true)
+        assertFalse(NovaCallDecline.decodeSignal(EXAMPLE_V1.replace("\"nova_v\":1", "\"nova_v\":1.5"))?.isVersion1 == true)
+        assertFalse(NovaCallDecline.decodeSignal(EXAMPLE_V1.replace(",\"nova_v\":1", ""))?.isVersion1 == true)
         assertNull(NovaCallDecline.decodeSignal("""{"type":"REJECT","sessid":"x"}"""))
         assertNull(NovaCallDecline.decodeSignal("not json"))
     }

@@ -483,16 +483,11 @@ internal class CallManagerImpl internal constructor(
 
     /**
      * Tells a Nova caller right away that this user declined, so its ringing stops (NOVA-REJECT-SCHEMA v1).
-     * The caller of [sendNovaDecline] guarantees that this client itself just ended the ringing. The signal names
-     * the caller's own offer and goes only to the caller's offering client (Proteus) or into the 1:1 (MLS).
+     * [offer] was taken together with this client's INCOMING -> REJECTED step (CallRepository.claimRingingCallForReject),
+     * so it is the offer of exactly the declined attempt. The signal goes only to the caller's offering client
+     * (Proteus) or into the 1:1 (MLS).
      */
-    override suspend fun sendNovaDecline(conversationId: ConversationId) {
-        val offer = callRepository.novaCallDecline.takeIncomingOffer(conversationId) ?: return
-        val metadata = callRepository.getCallMetadata(conversationId)
-        val isDecliningOneOnOne = metadata?.conversationType == Conversation.Type.OneOnOne &&
-                metadata.callStatus == CallStatus.REJECTED &&
-                metadata.callerId == offer.callerId
-        if (!isDecliningOneOnOne) return
+    override suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) {
         callingMessageSender.sendNovaSignal(
             conversationId = conversationId,
             messageString = NovaCallDecline.encode(offer.sessid),

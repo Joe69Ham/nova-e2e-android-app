@@ -37,7 +37,6 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteCheckerImpl
-import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -59,7 +58,6 @@ internal class CallingMessageHandlerImpl internal constructor(
     private val callModerationActionsRepository: CallModerationActionsRepository,
     private val muteCall: MuteCallUseCase,
     private val callRepository: CallRepository,
-    private val endCall: EndCallUseCase,
     private val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = ShouldRemoteMuteCheckerImpl(),
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : CallingMessageHandler {
@@ -103,8 +101,8 @@ internal class CallingMessageHandlerImpl internal constructor(
     /**
      * The callee declined. Ends the own outgoing 1:1 call only if the sender is the other member of that 1:1,
      * the signal names this client's current offer and the call is still ringing (NOVA-REJECT-SCHEMA v1).
-     * The last step claims STARTED -> CLOSED under the call's lock, the same lock an answer (ANSWERED) takes,
-     * so exactly one of them wins; CLOSED cannot be overwritten afterwards. Anything else is ignored.
+     * The final check and the end run under the call's lock, the same lock an answer (ANSWERED) and a new
+     * attempt (createCall) take, so exactly one of them wins; CLOSED cannot be overwritten. Else: ignored.
      */
     @Suppress("ReturnCount")
     private suspend fun handleNovaDecline(
@@ -114,7 +112,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     ) {
         val signal = NovaCallDecline.decodeSignal(content.value)
         val sessid = signal?.sessid?.takeIf { it.isNotBlank() }
-        if (signal == null || sessid == null || signal.version != NovaCallDecline.VERSION) {
+        if (signal == null || sessid == null || !signal.isVersion1) {
             callingLogger.i("$tagWithUserId: Nova decline ignored: unsupported or incomplete")
             return
         }
@@ -129,17 +127,17 @@ internal class CallingMessageHandlerImpl internal constructor(
             callingLogger.i("$tagWithUserId: Nova decline ignored: sender is not the other member")
             return
         }
-        if (!callRepository.novaCallDecline.consumeOwnOffer(conversationId, sessid)) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: not the current offer")
+        // Offer, ringing state, reason and the native end are checked and applied in one step under the call's
+        // lock, so an answer or a new attempt in this conversation cannot slip in between.
+        val ended = callRepository.endOwnRingingCallForNovaDecline(conversationId, sessid) {
+            callManager.value.endCall(conversationId)
+        }
+        if (!ended) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: not the current ringing attempt")
             return
         }
-        if (!callRepository.claimCallStatus(conversationId, expected = CallStatus.STARTED, status = CallStatus.CLOSED)) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: call no longer ringing")
-            return
-        }
-        callingLogger.i("$tagWithUserId: Nova decline accepted, ending the ringing call")
-        callRepository.novaCallDecline.markDeclinedByCallee(conversationId)
-        endCall(conversationId)
+        callingLogger.i("$tagWithUserId: Nova decline accepted, ringing call ended")
+        callRepository.updateIsCameraOnById(conversationId, false)
     }
 
     /**

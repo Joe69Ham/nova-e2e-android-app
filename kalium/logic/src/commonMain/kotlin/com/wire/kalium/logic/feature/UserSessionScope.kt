@@ -2044,7 +2044,6 @@ public class UserSessionScope internal constructor(
             callModerationActionsRepository = callModerationActionsRepository,
             muteCall = calls.muteCall,
             callRepository = callRepository,
-            endCall = calls.endCall,
         )
     }
 

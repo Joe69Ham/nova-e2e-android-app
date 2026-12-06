@@ -150,11 +150,18 @@ internal interface CallRepository {
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
 
     /**
-     * Sets [status] only if the call in [conversationId] is currently [expected], under the same per-conversation
-     * lock as [updateCallStatusById]. Returns whether it did. Used where a transition must win exactly once,
-     * e.g. a Nova decline against an answer.
+     * Callee side of the Nova decline. Under the call's lock (the one every status change and createCall take):
+     * if the call is still INCOMING, moves it to REJECTED and takes the offer to answer, but only for a 1:1 call
+     * from that offer's caller. [RejectClaim.claimed] is false if the call was no longer ringing.
      */
-    suspend fun claimCallStatus(conversationId: ConversationId, expected: CallStatus, status: CallStatus): Boolean
+    suspend fun claimRingingCallForReject(conversationId: ConversationId): RejectClaim
+
+    /**
+     * Caller side of the Nova decline. Under the call's lock: only if the own 1:1 call is still STARTED and
+     * [sessid] is its current offer, records the decline, moves the call to CLOSED and runs [endNatively] while
+     * still holding the lock, so neither an answer nor a new attempt can come in between. Returns whether it did.
+     */
+    suspend fun endOwnRingingCallForNovaDecline(conversationId: ConversationId, sessid: String, endNatively: suspend () -> Unit): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
@@ -457,12 +464,32 @@ internal class CallDataSource(
         applyCallStatus(conversationId, status)
     }
 
-    override suspend fun claimCallStatus(conversationId: ConversationId, expected: CallStatus, status: CallStatus): Boolean =
+    override suspend fun claimRingingCallForReject(conversationId: ConversationId): RejectClaim =
         mutexProvider.withLock(conversationId) {
-            if (_callMetadataProfile.value[conversationId]?.callStatus != expected) return@withLock false
-            applyCallStatus(conversationId, status)
-            true
+            val call = _callMetadataProfile.value[conversationId]
+            if (call?.callStatus != CallStatus.INCOMING) return@withLock RejectClaim(claimed = false, offer = null)
+            applyCallStatus(conversationId, CallStatus.REJECTED)
+            val offer = novaCallDecline.takeIncomingOffer(conversationId)
+                ?.takeIf { call.conversationType == Conversation.Type.OneOnOne && it.callerId == call.callerId }
+            RejectClaim(claimed = true, offer = offer)
         }
+
+    override suspend fun endOwnRingingCallForNovaDecline(
+        conversationId: ConversationId,
+        sessid: String,
+        endNatively: suspend () -> Unit,
+    ): Boolean = mutexProvider.withLock(conversationId) {
+        val call = _callMetadataProfile.value[conversationId]
+        // STARTED is only ever an own outgoing call that nobody answered yet.
+        val isOwnRingingOneOnOne = call != null && call.callStatus == CallStatus.STARTED &&
+                call.conversationType == Conversation.Type.OneOnOne
+        if (!isOwnRingingOneOnOne || !novaCallDecline.consumeOwnOffer(conversationId, sessid)) return@withLock false
+        // The reason is recorded before CLOSED becomes visible, so no close in between can treat it as missed.
+        novaCallDecline.markDeclinedByCallee(conversationId)
+        applyCallStatus(conversationId, CallStatus.CLOSED)
+        endNatively()
+        true
+    }
 
     private suspend fun applyCallStatus(conversationId: ConversationId, status: CallStatus) {
         updateCallStatusInDatabaseById(conversationId, status)

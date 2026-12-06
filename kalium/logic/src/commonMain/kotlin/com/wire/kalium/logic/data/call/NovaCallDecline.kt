@@ -30,6 +30,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlin.time.Instant
 
 /**
@@ -45,6 +46,9 @@ import kotlin.time.Instant
  * per conversation. Updates are lock-free (compare-and-set on immutable maps), so it is safe to call from the
  * event pipeline and from the AVS callback thread.
  */
+/** Result of the callee's claim: whether this decline ended the ringing, and the offer to name, if known. */
+internal data class RejectClaim(val claimed: Boolean, val offer: NovaCallDecline.IncomingOffer?)
+
 internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
 
     /** The newest offer received in a conversation: who sent it, from which client, when, and its session id. */
@@ -132,7 +136,7 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         private val json = Json { ignoreUnknownKeys = true }
 
         fun encode(sessid: String): String =
-            json.encodeToString(Signal.serializer(), Signal(type = TYPE, version = VERSION, sessid = sessid))
+            json.encodeToString(Signal.serializer(), Signal(type = TYPE, version = JsonPrimitive(VERSION), sessid = sessid))
 
         /** The decline signal in [payload], or null if it is something else or cannot be read. */
         fun decodeSignal(payload: String): Signal? =
@@ -150,9 +154,13 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
     @Serializable
     data class Signal(
         val type: String? = null,
-        @SerialName("nova_v") val version: Int? = null,
+        /** Kept raw: only an unquoted JSON number counts, never "1". */
+        @SerialName("nova_v") val version: JsonElement? = null,
         val sessid: String? = null,
-    )
+    ) {
+        val isVersion1: Boolean
+            get() = (version as? JsonPrimitive)?.let { !it.isString && it.intOrNull == VERSION } == true
+    }
 
     @Serializable
     private data class AvsMessage(

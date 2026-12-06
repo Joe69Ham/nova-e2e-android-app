@@ -18,6 +18,7 @@
 
 package com.wire.kalium.logic.feature.call
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.calling.ConversationTypeCalling
 import com.wire.kalium.logic.data.call.CallClientList
 import com.wire.kalium.logic.data.call.CallType
@@ -52,10 +53,11 @@ internal interface CallManager {
     suspend fun rejectCall(conversationId: ConversationId)
 
     /**
-     * Tells a Nova caller that this user declined the 1:1 call ringing in [conversationId] (NOVA-REJECT-SCHEMA v1).
-     * Call only after this client itself moved that call from INCOMING to REJECTED. Default: not supported.
+     * Tells a Nova caller that this user declined the 1:1 call ringing in [conversationId] (NOVA-REJECT-SCHEMA v1),
+     * naming [offer], which was taken when this client itself moved the call from INCOMING to REJECTED.
+     * Default: not supported.
      */
-    suspend fun sendNovaDecline(conversationId: ConversationId) = Unit
+    suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) = Unit
     suspend fun muteCall(shouldMute: Boolean)
     suspend fun setVideoSendState(conversationId: ConversationId, videoState: VideoState)
     suspend fun requestVideoStreams(conversationId: ConversationId, callClients: CallClientList)

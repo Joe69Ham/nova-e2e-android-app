@@ -37,7 +37,6 @@ import com.wire.kalium.logic.data.message.decodeCallingValue
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
-import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.framework.TestCall
 import com.wire.kalium.logic.framework.TestClient
@@ -362,65 +361,56 @@ class CallingMessageHandlerTest {
     }
 
     @Test
-    fun givenValidNovaDecline_whenOwnOneOnOneCallRings_thenEndItExactlyOnceAndNeverPassItToAvs() = runTest {
+    fun givenValidNovaDecline_whenOwnOneOnOneCallRings_thenEndItInOneLockedStepAndNeverPassItToAvs() = runTest {
         val (arrangement, handler) = Arrangement().withCall(ringingOwnCall()).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
-            .withClaim(true).arrange()
-        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+            .withDeclineEnd(true).arrange()
         val content = callingContent(NOVA_REJECT_V1)
 
-        handler.handle(CALLER_MESSAGE.copy(content = content), content)
-        handler.handle(CALLER_MESSAGE.copy(content = content), content) // duplicate or replay
-        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session") // AVS re-sends the same offer
         handler.handle(CALLER_MESSAGE.copy(content = content), content)
 
         verifySuspend(VerifyMode.exactly(1)) {
-            arrangement.callRepository.claimCallStatus(TestCall.CONVERSATION_ID, CallStatus.STARTED, CallStatus.CLOSED)
+            arrangement.callRepository.endOwnRingingCallForNovaDecline(TestCall.CONVERSATION_ID, "caller-session", any())
         }
-        verifySuspend(VerifyMode.exactly(1)) { arrangement.endCall(TestCall.CONVERSATION_ID) }
+        verify(VerifyMode.exactly(1)) { arrangement.callRepository.updateIsCameraOnById(TestCall.CONVERSATION_ID, false) }
         verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-        assertEquals(setOf(TestCall.CONVERSATION_ID), arrangement.novaCallDecline.declinedByCallee.value)
     }
 
     @Test
-    fun givenAnswerWinsTheCallLockFirst_whenNovaDeclineArrives_thenTheCallKeepsRunning() = runTest {
-        // The answer took the per-call lock first (STARTED -> ANSWERED), so the claim fails.
+    fun givenAnswerOrNewAttemptWonTheCallLock_whenNovaDeclineArrives_thenNothingElseHappens() = runTest {
         val (arrangement, handler) = Arrangement().withCall(ringingOwnCall()).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
-            .withClaim(false).arrange()
-        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+            .withDeclineEnd(false).arrange()
         val content = callingContent(NOVA_REJECT_V1)
 
         handler.handle(CALLER_MESSAGE.copy(content = content), content)
 
-        verifySuspend(VerifyMode.not) { arrangement.endCall(any()) }
-        assertTrue(arrangement.novaCallDecline.declinedByCallee.value.isEmpty())
+        verify(VerifyMode.not) { arrangement.callRepository.updateIsCameraOnById(any(), any()) }
+        verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
     }
 
     @Test
-    fun givenNovaDeclineThatDoesNotQualify_whenHandling_thenIgnoreItAndKeepTheOffer() = runTest {
+    fun givenNovaDeclineThatDoesNotQualify_whenHandling_thenIgnoreItBeforeTouchingTheCall() = runTest {
         val cases = listOf(
-            "other attempt" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("caller-session", "older-session"), CALLER_MESSAGE),
             "incoming, not own" to Triple(
                 ringingOwnCall().copy(callStatus = CallStatus.INCOMING, callerId = TestUser.OTHER_USER_ID), NOVA_REJECT_V1, CALLER_MESSAGE
             ),
             "group" to Triple(ringingOwnCall().copy(conversationType = Conversation.Type.Group.Regular), NOVA_REJECT_V1, CALLER_MESSAGE),
             "no call" to Triple(null, NOVA_REJECT_V1, CALLER_MESSAGE),
             "newer version" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":2"), CALLER_MESSAGE),
-            "version as text" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":\"x\""), CALLER_MESSAGE),
+            "version as text" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":\"1\""), CALLER_MESSAGE),
+            "no sessid" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"sessid\":\"caller-session\"", "\"sessid\":\"\""), CALLER_MESSAGE),
             "from own client" to Triple(ringingOwnCall(), NOVA_REJECT_V1, OWN_OTHER_CLIENT_MESSAGE),
             "third user" to Triple(ringingOwnCall(), NOVA_REJECT_V1, CALLER_MESSAGE.copy(senderUserId = THIRD_USER)),
         )
-        cases.forEach { (name, case) ->
+        cases.forEach { (_, case) ->
             val (call, payload, message) = case
             val (arrangement, handler) = Arrangement().withCall(call).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
-                .withClaim(true).arrange()
-            arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+                .withDeclineEnd(true).arrange()
             val content = callingContent(payload)
 
             handler.handle(message.copy(content = content), content)
 
-            verifySuspend(VerifyMode.not) { arrangement.endCall(any()) }
+            verifySuspend(VerifyMode.not) { arrangement.callRepository.endOwnRingingCallForNovaDecline(any(), any(), any()) }
             verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-            assertTrue(arrangement.novaCallDecline.consumeOwnOffer(TestCall.CONVERSATION_ID, "caller-session"), name)
         }
     }
 
@@ -435,15 +425,14 @@ class CallingMessageHandlerTest {
         val muteCallUseCase: MuteCallUseCase = mock(MockMode.autoUnit)
         val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = mock(MockMode.autoUnit)
         val callRepository: CallRepository = mock(MockMode.autoUnit)
-        val endCall: EndCallUseCase = mock(MockMode.autoUnit)
         val novaCallDecline = NovaCallDecline()
 
         fun withCall(call: CallMetadata?) = apply {
             every { callRepository.getCallMetadata(any()) } returns call
         }
 
-        fun withClaim(result: Boolean) = apply {
-            everySuspend { callRepository.claimCallStatus(any(), any(), any()) } returns result
+        fun withDeclineEnd(result: Boolean) = apply {
+            everySuspend { callRepository.endOwnRingingCallForNovaDecline(any(), any(), any()) } returns result
         }
 
         fun withMembers(vararg members: UserId) = apply {
@@ -482,7 +471,6 @@ class CallingMessageHandlerTest {
             callModerationActionsRepository = callModerationActionsRepository,
             muteCall = muteCallUseCase,
             callRepository = callRepository,
-            endCall = endCall,
             shouldRemoteMuteChecker = shouldRemoteMuteChecker,
         )
     }

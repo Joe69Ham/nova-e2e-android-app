@@ -18,6 +18,11 @@
 
 package com.wire.kalium.logic.feature.call.usecase
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
+import com.wire.kalium.logic.data.call.RejectClaim
+import com.wire.kalium.logic.data.conversation.ClientId
+import com.wire.kalium.logic.data.user.UserId
+import kotlin.time.Instant
 import dev.mokkery.matcher.any
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
@@ -58,7 +63,7 @@ class RejectCallUseCaseTest {
         everySuspend {
             callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
         } returns (Unit)
-        everySuspend { callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED) } returns false
+        everySuspend { callRepository.claimRingingCallForReject(conversationId) } returns RejectClaim(claimed = false, offer = null)
 
         rejectCallUseCase.invoke(conversationId)
 
@@ -69,22 +74,33 @@ class RejectCallUseCaseTest {
         verifySuspend(VerifyMode.exactly(1)) {
             callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
         }
-        verifySuspend(VerifyMode.not) { callManager.sendNovaDecline(any()) }
+        verifySuspend(VerifyMode.not) { callManager.sendNovaDecline(any(), any()) }
     }
 
     @Test
-    fun givenCallStillRinging_whenRejecting_thenClaimItAndTellTheCallerAfterAvsOnce() = runTest(TestKaliumDispatcher.main) {
+    fun givenCallStillRinging_whenRejecting_thenTellTheCallerTheClaimedOfferAfterAvsOnce() = runTest(TestKaliumDispatcher.main) {
         val conversationId = ConversationId("someone", "wire.com")
-        everySuspend { callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED) } returns true
+        val offer = NovaCallDecline.IncomingOffer(UserId("caller", "wire.com"), ClientId("caller-client"), "caller-session", Instant.fromEpochSeconds(1))
+        everySuspend { callRepository.claimRingingCallForReject(conversationId) } returns RejectClaim(claimed = true, offer = offer)
 
         rejectCallUseCase.invoke(conversationId)
 
         verifySuspend(VerifyMode.order) {
-            callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED)
+            callRepository.claimRingingCallForReject(conversationId)
             callManager.rejectCall(conversationId)
-            callManager.sendNovaDecline(conversationId)
+            callManager.sendNovaDecline(conversationId, offer)
         }
         verifySuspend(VerifyMode.not) { callRepository.updateCallStatusById(any(), any()) }
     }
 
+    @Test
+    fun givenRingingGroupOrUnknownOffer_whenRejecting_thenRejectWithoutNovaSignal() = runTest(TestKaliumDispatcher.main) {
+        val conversationId = ConversationId("someone", "wire.com")
+        everySuspend { callRepository.claimRingingCallForReject(conversationId) } returns RejectClaim(claimed = true, offer = null)
+
+        rejectCallUseCase.invoke(conversationId)
+
+        verifySuspend(VerifyMode.exactly(1)) { callManager.rejectCall(conversationId) }
+        verifySuspend(VerifyMode.not) { callManager.sendNovaDecline(any(), any()) }
+    }
 }
