@@ -19,6 +19,8 @@
 
 package com.wire.android.ui.calling.common
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import android.database.ContentObserver
 import android.graphics.Paint as AndroidPaint
 import android.os.Build
@@ -157,6 +159,13 @@ object NovaHalo {
     val Veil = Color(0xFF0A0C0F)
     val OpaqueCard = Color(0xFF1A1D22)
     val CardFill = Veil.copy(alpha = 0.45f)
+
+    /**
+     * Video/group bar on Android: iOS darkens with material blur, Android cannot blur the camera surface and
+     * the bar may sit on the light sheet. 0.62 keeps the labels at about 5:1 even over white (Vorgaben: text
+     * at least 4.5:1); 0.45 would give 2.8:1 there.
+     */
+    val VideoBarFill = Veil.copy(alpha = 0.62f)
     val CardBorder = Color.White.copy(alpha = 0.18f)
     val CardBorderStrong = Color.White.copy(alpha = 0.55f)
     val NeutralButton = Color.White.copy(alpha = 0.40f)
@@ -747,11 +756,44 @@ fun NovaHaloCompactControlBar(
     }
 }
 
+/** One line, centred; the font shrinks step by step to [NOVA_HALO_BAR_LABEL_MIN_SP] before it would wrap a word. */
+@Composable
+private fun NovaHaloFittedLabel(text: String, maxWidth: Dp) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val maxPx = with(density) { maxWidth.roundToPx() }
+    val fontSp = remember(text, maxPx, density) {
+        var sp = NOVA_HALO_LABEL_SP
+        while (sp > NOVA_HALO_BAR_LABEL_MIN_SP &&
+            measurer.measure(text, TextStyle(fontSize = sp.sp), maxLines = 1, softWrap = false).size.width > maxPx
+        ) {
+            sp -= NOVA_HALO_BAR_LABEL_STEP_SP
+        }
+        sp.coerceAtLeast(NOVA_HALO_BAR_LABEL_MIN_SP)
+    }
+    Text(
+        text = text,
+        color = NovaHalo.TextPrimary,
+        fontSize = fontSp.sp,
+        lineHeight = (fontSp * NOVA_HALO_LABEL_LINE_FACTOR).sp,
+        textAlign = TextAlign.Center,
+        softWrap = false,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .width(maxWidth)
+            .padding(top = NOVA_HALO_LABEL_TOP_DP.dp)
+            .clearAndSetSemantics { }
+    )
+}
+
 /**
- * Ongoing video and group calls. The 58761 row: one line, no scroll.
- * At 300 dp and wider, five circles stay 56 dp and the row spaces them evenly.
- * Below 5 × 56 dp the circles are 48 dp and the leftover is the gap, never under 1 dp.
- * Circles keep the Design D glass. Labels stay off. Hang-up is last and stays in the row.
+ * Ongoing video and group calls: the buttons sit in the Design D glass card, like the ringing card
+ * (radius 28, border, veil, gloss, shadow; no blur, because Compose cannot sample the camera surface).
+ * Same horizontal insets as the ringing card, 16 dp inside, at most 560 dp wide on tablets, centred.
+ * No E2E line here: in a running video call it is in the header. Labels under the circles.
+ * The row does not scroll: the gap shrinks to 4 dp, then the circles to 48 dp; reactions go first when a
+ * narrow window cannot hold all circles.
  */
 @Composable
 internal fun NovaHaloFixedControlRow(
@@ -763,32 +805,69 @@ internal fun NovaHaloFixedControlRow(
     onDroppableHidden: () -> Unit = {},
 ) {
     val glass = rememberNovaHaloGlassFlags()
+    val wide = isCallWideLayout()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(maxWidth.value, buttons.size)
+        val allChrome = novaHaloButtonChrome(
+            windowWidthDp = maxWidth.value,
+            buttonCount = buttons.size,
+            primaryCount = novaHaloPrimaryCount(buttons),
+            wide = wide,
+        )
+        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(allChrome.contentWidthDp, buttons.size)
         val shown = if (dropped) buttons - droppableWhenNarrow else buttons
         if (dropped) SideEffect { onDroppableHidden() }
-        val fit = novaHaloFixedRow(maxWidth.value, shown.size)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (fit.even) {
-                Arrangement.SpaceEvenly
-            } else {
-                Arrangement.spacedBy(fit.gapDp.dp, Alignment.CenterHorizontally)
-            },
-            verticalAlignment = Alignment.CenterVertically,
+        // Insets, labels and circle size follow the buttons that are actually shown.
+        val chrome = novaHaloButtonChrome(
+            windowWidthDp = maxWidth.value,
+            buttonCount = shown.size,
+            primaryCount = novaHaloPrimaryCount(shown),
+            wide = wide,
+        )
+        val fit = novaHaloFixedRow(chrome.contentWidthDp, shown.size)
+        // Width each button may use for its label: its share of the row.
+        val slot = (chrome.contentWidthDp / shown.size.coerceAtLeast(1)).dp
+        val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
+        val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
+        val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.VideoBarFill
+        Box(
+            modifier = Modifier
+                .padding(horizontal = chrome.outerInsetDp.dp)
+                .widthIn(max = if (wide) NOVA_HALO_CARD_MAX_WIDTH_DP.dp else Dp.Unspecified)
+                .fillMaxWidth()
+                .graphicsLayer { clip = false }
+                .novaHaloCardShadow()
         ) {
-            shown.forEach { button ->
-                NovaHaloRoundButton(
-                    button = button,
-                    size = fit.buttonDp.dp,
-                    showLabel = false,
-                    labelLines = 0,
-                    glass = glass,
-                )
+            Box(modifier = Modifier.matchParentSize().clip(shape).background(fill).novaHaloGloss())
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .border(1.dp, borderColor, shape)
+                    .padding(
+                        horizontal = chrome.cardPadHDp.dp,
+                        vertical = NOVA_HALO_COMPACT_PAD_V_DP.dp,
+                    ),
+                // Every button gets an equal slot (circle centred, label may use the slot), so no extra gaps.
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.Top,
+            ) {
+                shown.forEach { button ->
+                    NovaHaloRoundButton(
+                        button = button,
+                        size = fit.buttonDp.dp,
+                        showLabel = !chrome.fit.hideLabels,
+                        // One line in the slot; the font shrinks before a word would break ("Reaktionen").
+                        labelLines = 1,
+                        glass = glass,
+                        dimOnlyCircleWhenDisabled = true,
+                        slotWidth = slot,
+                    )
+                }
             }
         }
     }
@@ -834,7 +913,15 @@ private fun NovaHaloRoundButton(
     showLabel: Boolean,
     labelLines: Int,
     glass: NovaHaloGlassFlags,
+    /** Video/group bar: a disabled button dims only its circle, so the label keeps 4.5:1. Elsewhere unchanged. */
+    dimOnlyCircleWhenDisabled: Boolean = false,
+    /**
+     * Video/group bar: the label may use the whole slot instead of the circle width, on one line; its font
+     * shrinks (down to [NOVA_HALO_BAR_LABEL_MIN_SP]) rather than breaking a word. Null keeps the card behaviour.
+     */
+    slotWidth: Dp? = null,
 ) {
+    val disabledAlpha = if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press = if (pressed && !glass.opaque) NOVA_HALO_PRESS_ALPHA else 0f
@@ -852,8 +939,8 @@ private fun NovaHaloRoundButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(size)
-            .alpha(if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA)
+            .width(slotWidth?.coerceAtLeast(size) ?: size)
+            .alpha(if (dimOnlyCircleWhenDisabled) 1f else disabledAlpha)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -872,6 +959,7 @@ private fun NovaHaloRoundButton(
             modifier = Modifier
                 // Follows the measured column. requiredSize would draw past the click target.
                 .size(size)
+                .alpha(if (dimOnlyCircleWhenDisabled) disabledAlpha else 1f)
                 .clip(CircleShape)
                 .background(veil)
                 .background(fill)
@@ -889,7 +977,9 @@ private fun NovaHaloRoundButton(
                 )
             )
         }
-        if (showLabel) {
+        if (showLabel && slotWidth != null) {
+            NovaHaloFittedLabel(text = button.label, maxWidth = slotWidth.coerceAtLeast(size))
+        } else if (showLabel) {
             Text(
                 text = button.label,
                 color = NovaHalo.TextPrimary,
@@ -1740,6 +1830,8 @@ internal const val NOVA_HALO_CLASSIFICATION_BANNER_DP = 26f
 internal const val NOVA_HALO_IDENTITY_RESERVE_DP = 48f
 
 internal const val NOVA_HALO_LABEL_SP = 13f
+internal const val NOVA_HALO_BAR_LABEL_MIN_SP = 10f
+internal const val NOVA_HALO_BAR_LABEL_STEP_SP = 0.5f
 
 internal const val NOVA_HALO_LABEL_TOP_DP = 8f
 

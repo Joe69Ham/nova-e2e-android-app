@@ -84,6 +84,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
@@ -517,7 +518,14 @@ private fun OngoingCallContent(
                 onReactionsButtonHidden = { showInCallReactionsPanel = false },
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .widthIn(max = dimensions().callingControlPanelMaxWidth)
+                    // The video/group glass card has its own 560 dp cap; the 480 dp panel cap stays for audio.
+                    .widthIn(
+                        max = if (novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall)) {
+                            dimensions().callingControlPanelMaxWidth
+                        } else {
+                            Dp.Unspecified
+                        }
+                    )
                     .onGloballyPositioned {
                         sheetPeekHeight = it.positionInParent().y + it.size.height.toFloat()
                     }
@@ -839,7 +847,7 @@ private fun CallingControls(
         listOfNotNull(mic, camera, speaker, reactions, end)
     }
     if (!designDSheet) {
-        // Video and group calls: one row of glass circles. No scroll, no Design D card.
+        // Video and group calls: one row in the Design D glass card (no E2E line, no blur over video).
         Column(modifier = modifier) {
             NovaHaloFixedControlRow(
                 buttons = buttons,
@@ -921,13 +929,16 @@ fun PreviewOngoingCallContent(
     toasts: Set<InCallToast> = emptySet(),
     sheetValue: SheetValue = SheetValue.PartiallyExpanded,
     startedAsVideo: Boolean = false,
+    conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+    isCameraOn: Boolean = false,
 ) {
     OngoingCallContent(
         callState = CallState(
             conversationId = ConversationId("conversationId", "domain"),
             conversationName = ConversationName.Known("Conversation Name"),
+            conversationTypeForCall = conversationTypeForCall,
             isMuted = false,
-            isCameraOn = false,
+            isCameraOn = isCameraOn,
             isOnFrontCamera = false,
             isSpeakerOn = false,
             isCbrEnabled = false,
@@ -1010,6 +1021,35 @@ fun PreviewOngoingOneToOneVideoCamerasOff() = WireTheme {
     PreviewOngoingCallContent(
         participants = buildPreviewParticipantsList(1),
         startedAsVideo = true,
+    )
+}
+
+@Preview(name = "Ongoing 1:1 video, own camera on", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingOneToOneVideoCameraOn() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(1),
+        startedAsVideo = true,
+        isCameraOn = true,
+    )
+}
+
+@Preview(name = "Ongoing group, own camera off", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingGroupCall() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(3),
+        conversationTypeForCall = ConversationTypeForCall.Conference,
+    )
+}
+
+@Preview(name = "Ongoing group, own camera on", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingGroupCallOwnCamera() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(3),
+        conversationTypeForCall = ConversationTypeForCall.Conference,
+        isCameraOn = true,
     )
 }
 
