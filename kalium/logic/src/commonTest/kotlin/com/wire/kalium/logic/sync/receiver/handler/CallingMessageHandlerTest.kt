@@ -377,7 +377,6 @@ class CallingMessageHandlerTest {
         verifySuspend(VerifyMode.exactly(1)) {
             arrangement.callRepository.endOwnRingingCallForNovaDecline(TestCall.CONVERSATION_ID, "caller-session", any())
         }
-        verify(VerifyMode.exactly(1)) { arrangement.callRepository.updateIsCameraOnById(TestCall.CONVERSATION_ID, false) }
         verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
     }
 
@@ -389,7 +388,6 @@ class CallingMessageHandlerTest {
 
         handler.handle(CALLER_MESSAGE.copy(content = content), content)
 
-        verify(VerifyMode.not) { arrangement.callRepository.updateIsCameraOnById(any(), any()) }
         verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
     }
 

@@ -81,9 +81,10 @@ internal class CallingMessageHandlerImpl internal constructor(
             NovaCallDecline.TYPE -> handleNovaDecline(message, content, targetConversationId)
 
             else -> {
+                // Before AVS: its incoming callback may already make the call declinable.
+                noteForNovaDecline(message, content, targetConversationId)
                 callManager.value.onCallingMessageReceived(message = message, content = content)
                 noteForMissedCallCheck(message, content, targetConversationId)
-                noteForNovaDecline(message, content, targetConversationId)
             }
         }
     }
@@ -138,7 +139,6 @@ internal class CallingMessageHandlerImpl internal constructor(
             return
         }
         callingLogger.i("$tagWithUserId: Nova decline accepted, ringing call ended")
-        callRepository.updateIsCameraOnById(conversationId, false)
     }
 
     /**

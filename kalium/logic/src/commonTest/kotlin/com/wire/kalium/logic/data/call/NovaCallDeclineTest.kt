@@ -123,6 +123,17 @@ class NovaCallDeclineTest {
     }
 
     @Test
+    fun givenTheSameOfferDeliveredTwice_whenTakingTheOfferToDecline_thenItIsStillUnambiguous() {
+        val decline = NovaCallDecline()
+        val offer = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("phone"), "a", Instant.fromEpochSeconds(100))
+        decline.onIncomingOffer(CONVERSATION, offer)
+        decline.onIncomingOffer(CONVERSATION, offer)
+        decline.onNativeRinging(CONVERSATION, TestUser.OTHER_USER_ID, ClientId("phone"), messageEpochSeconds = 100)
+
+        assertEquals(offer, decline.takeRingingOffer(CONVERSATION))
+    }
+
+    @Test
     fun givenUnclearOrMissingOffer_whenTakingTheOfferToDecline_thenNothingIsSent() {
         val decline = NovaCallDecline()
         val offer = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("phone"), "a", Instant.fromEpochSeconds(100))

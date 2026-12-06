@@ -140,7 +140,9 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
     /** An offer from another user's client arrived in [conversationId]. */
     fun onIncomingOffer(conversationId: ConversationId, offer: IncomingOffer) {
         incomingOffers.update { offers ->
-            offers.putBounded(conversationId, (offers[conversationId].orEmpty() + offer).takeLast(OFFERS_PER_CONVERSATION))
+            // The same offer delivered twice must not make the match ambiguous.
+            val known = offers[conversationId].orEmpty().filterNot { it.sessid == offer.sessid && it.callerClientId == offer.callerClientId }
+            offers.putBounded(conversationId, (known + offer).takeLast(OFFERS_PER_CONVERSATION))
         }
     }
 

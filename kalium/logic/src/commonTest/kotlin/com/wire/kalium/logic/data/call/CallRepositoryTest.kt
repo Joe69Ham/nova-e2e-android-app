@@ -887,7 +887,7 @@ class CallRepositoryTest {
     @Test
     fun givenRingingOwnCall_whenNovaDeclineNamesItsOffer_thenEndOnceUnderTheLockAndAnswerCannotReopen() = runTest {
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
-            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne())))
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne().copy(isCameraOn = true))))
             .arrange()
         callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
         var nativeEnds = 0
@@ -901,6 +901,7 @@ class CallRepositoryTest {
         assertEquals(1, nativeEnds)
         assertEquals(CallStatus.CLOSED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
         assertEquals(setOf(Arrangement.conversationId), callRepository.novaCallDecline.declinedByCallee.value)
+        assertEquals(false, callRepository.getCallMetadata(Arrangement.conversationId)?.isCameraOn)
     }
 
     @Test

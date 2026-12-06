@@ -493,6 +493,8 @@ internal class CallDataSource(
         novaCallDecline.markDeclinedByCallee(conversationId)
         endNatively()
         applyCallStatus(conversationId, CallStatus.CLOSED)
+        // Still under the lock, so a new video attempt cannot have switched the camera on in between.
+        updateIsCameraOnById(conversationId, false)
         true
     }
 
