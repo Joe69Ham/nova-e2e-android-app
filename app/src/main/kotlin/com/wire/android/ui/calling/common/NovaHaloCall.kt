@@ -159,6 +159,8 @@ object NovaHalo {
     val CardFill = Veil.copy(alpha = 0.45f)
     val CardBorder = Color.White.copy(alpha = 0.18f)
     val CardBorderStrong = Color.White.copy(alpha = 0.55f)
+    /** End screen card rim (Design D "Endbildschirm": white 10 %). */
+    val EndCardBorder = Color.White.copy(alpha = 0.10f)
     val NeutralButton = Color.White.copy(alpha = 0.40f)
     val NeutralBorder = Color.White.copy(alpha = 0.20f)
     val AcceptBlue = Color(0xFF3A7BFF)
@@ -646,11 +648,12 @@ private fun NovaHaloControlCard(
     plan: NovaHaloCardPlan,
     modifier: Modifier = Modifier,
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
 ) {
     val wide = isCallWideLayout()
     val glass = rememberNovaHaloGlassFlags()
     val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
-    val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
+    val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else cardBorder
     val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.CardFill
     Box(
         modifier = modifier
@@ -927,6 +930,7 @@ fun NovaHaloStage(
     belowTitle: @Composable () -> Unit = {},
     backdrop: @Composable () -> Unit = { NovaHaloBackdrop() },
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
 ) {
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -952,6 +956,7 @@ fun NovaHaloStage(
                 nameTrailing = nameTrailing,
                 belowTitle = belowTitle,
                 blurBackdrop = blurBackdrop,
+                cardBorder = cardBorder,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -999,6 +1004,7 @@ internal fun NovaHaloAnchoredIdentity(
     topInset: Dp = 0.dp,
     drawCard: Boolean = true,
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
 ) {
     val wide = isCallWideLayout()
     val density = LocalDensity.current
@@ -1095,7 +1101,7 @@ internal fun NovaHaloAnchoredIdentity(
         }
         val card = if (drawCard && buttons.isNotEmpty()) {
             subcompose("card") {
-                NovaHaloControlCard(buttons = buttons, plan = plan, blurBackdrop = blurBackdrop)
+                NovaHaloControlCard(buttons = buttons, plan = plan, blurBackdrop = blurBackdrop, cardBorder = cardBorder)
             }.first().measure(loose.copy(maxWidth = cardMaxPx))
         } else {
             null

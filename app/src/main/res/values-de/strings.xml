@@ -1960,4 +1960,13 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <string name="calling_halo_state_speaker_off">Lautsprecher aus</string>
     <string name="calling_halo_state_camera_on">Kamera an</string>
     <string name="calling_halo_state_camera_off">Kamera aus</string>
+    <string name="calling_nova_end_ended">Anruf beendet</string>
+    <string name="calling_nova_end_ended_duration">Anruf beendet · %1$s</string>
+    <string name="calling_nova_end_declined">Anruf abgelehnt</string>
+    <string name="calling_nova_end_no_answer">Keine Antwort</string>
+    <string name="calling_nova_end_missed">Verpasster Anruf</string>
+    <string name="calling_nova_end_missed_time">Verpasster Anruf · %1$s</string>
+    <string name="calling_nova_end_call_back">Zurückrufen</string>
+    <string name="calling_nova_end_message">Nachricht</string>
+    <string name="calling_nova_end_close">Schließen</string>
 </resources>

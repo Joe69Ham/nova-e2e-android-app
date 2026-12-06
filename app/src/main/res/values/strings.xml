@@ -2116,4 +2116,13 @@ In group conversations, the group admin can overwrite this setting.</string>
     <string name="calling_halo_state_speaker_off">Speaker off</string>
     <string name="calling_halo_state_camera_on">Camera on</string>
     <string name="calling_halo_state_camera_off">Camera off</string>
+    <string name="calling_nova_end_ended">Call ended</string>
+    <string name="calling_nova_end_ended_duration">Call ended · %1$s</string>
+    <string name="calling_nova_end_declined">Call declined</string>
+    <string name="calling_nova_end_no_answer">No answer</string>
+    <string name="calling_nova_end_missed">Missed call</string>
+    <string name="calling_nova_end_missed_time">Missed call · %1$s</string>
+    <string name="calling_nova_end_call_back">Call back</string>
+    <string name="calling_nova_end_message">Message</string>
+    <string name="calling_nova_end_close">Close</string>
 </resources>
