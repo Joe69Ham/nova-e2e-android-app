@@ -189,8 +189,8 @@ class PlayingAudioMessageService : Service() {
     private fun liveTaskIds(): Set<Int> = getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
         .mapNotNullTo(HashSet()) { task ->
             runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo.taskId
-                else @Suppress("DEPRECATION") task.taskInfo.persistentId
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo?.taskId
+                else @Suppress("DEPRECATION") task.taskInfo?.persistentId
             }.getOrNull()
         }
 
