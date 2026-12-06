@@ -38,6 +38,10 @@ data class CallState(
     val isCameraOn: Boolean = false,
     /** The call was offered as a video call. Says nothing about the own camera. */
     val isVideoCall: Boolean = false,
+    /** Somebody else called us; until it is ESTABLISHED the camera may only be chosen, not started (R9e). */
+    val isIncomingCall: Boolean = false,
+    /** The own camera will start once the call is connected (chosen while it rang or connected). */
+    val cameraOnConnect: Boolean = false,
     val isOnFrontCamera: Boolean = true,
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,

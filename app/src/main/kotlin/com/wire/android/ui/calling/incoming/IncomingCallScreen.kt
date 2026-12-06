@@ -391,7 +391,8 @@ internal fun IncomingCallContent(
     ) else listOf(
         decline,
         novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
-        novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
+        // R9e: before connecting the button only shows the choice; the camera itself stays off.
+        novaHaloCameraButton(isCameraOn = callState.isCameraOn || callState.cameraOnConnect, onClick = cameraClick),
         NovaHaloButton(
             icon = R.drawable.ic_call_accept,
             label = stringResource(R.string.calling_halo_accept),

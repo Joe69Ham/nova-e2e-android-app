@@ -54,4 +54,6 @@ data class Call(
     val handRaiseGeneration: String? = null,
     /** The offer was a video call (AVS incoming callback). Says nothing about the own camera. */
     val isVideoCall: Boolean = false,
+    /** The own camera is to be switched on once this call is connected (incoming calls, Design D R9e). */
+    val cameraOnConnect: Boolean = false,
 )

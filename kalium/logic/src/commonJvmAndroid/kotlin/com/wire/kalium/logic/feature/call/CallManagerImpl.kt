@@ -318,6 +318,7 @@ internal class CallManagerImpl internal constructor(
             status = CallStatus.STARTED,
             isMuted = false,
             isCameraOn = isCameraOn,
+            isVideoCall = isCameraOn,
             isCbrEnabled = isAudioCbr,
             callerId = selfUserId
         )

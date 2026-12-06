@@ -18,6 +18,8 @@
 
 package com.wire.android.ui.calling
 
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCase
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCase
 import android.view.Surface
 import android.view.View
@@ -186,6 +188,36 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given an incoming call still connecting, when the camera is tapped, then only the choice is stored`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ANSWERED, callerId = OTHER_USER_ID))
+        advanceUntilIdle()
+
+        sharedCallingViewModel.toggleVideo()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.requestCameraOnConnect(conversationId) }
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+        sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+        sharedCallingViewModel.callState.cameraOnConnect shouldBeEqualTo true
+    }
+
+    @Test
+    fun `given an own outgoing call still ringing, when the camera is tapped, then the preview starts as before`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+        arrangement.callFlow.emit(call.copy(status = CallStatus.STARTED, callerId = TestUser.SELF_USER_ID))
+        advanceUntilIdle()
+
+        sharedCallingViewModel.toggleVideo()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
+    }
+
+    @Test
     fun `given camera is turned off, when toggling video, then turn on video`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
@@ -310,12 +342,19 @@ class SharedCallingViewModelTest {
         @MockK
         lateinit var consumeCameraOnConnect: ConsumeCameraOnConnectUseCase
 
+        @MockK
+        lateinit var requestCameraOnConnect: RequestCameraOnConnectUseCase
+
+        @MockK
+        lateinit var cancelCameraOnConnect: CancelCameraOnConnectUseCase
+
         init {
             MockKAnnotations.init(this, relaxed = true)
             coEvery { observeLastActiveCall.invoke(any()) } returns callFlow
             coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
             coEvery { observeSpeaker.invoke() } returns emptyFlow()
             coEvery { consumeCameraOnConnect(any()) } returns false
+            coEvery { requestCameraOnConnect(any()) } returns true
         }
 
         fun arrange() = this to SharedCallingViewModel(
@@ -336,11 +375,15 @@ class SharedCallingViewModelTest {
             userTypeMapper = userTypeMapper,
             dispatchers = dispatchers,
             consumeCameraOnConnect = consumeCameraOnConnect,
+            requestCameraOnConnect = requestCameraOnConnect,
+            cancelCameraOnConnect = cancelCameraOnConnect,
+            selfUserId = TestUser.SELF_USER_ID,
         )
     }
 
     companion object {
         private val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        private val OTHER_USER_ID = TestUser.SELF_USER_ID.copy(value = "other-user")
         private val currentClientId = ClientId("current_client_id")
         private val call = Call(
             conversationId = conversationId,

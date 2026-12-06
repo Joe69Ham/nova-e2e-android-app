@@ -150,8 +150,13 @@ internal interface CallRepository {
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
 
-    /** Marks the still ringing incoming call in [conversationId] to switch the own camera on once connected. */
+    /**
+     * Marks the incoming call in [conversationId], while it rings or connects, to switch the own camera on once
+     * connected. The mark is dropped by every status other than INCOMING, ANSWERED and ESTABLISHED.
+     */
     suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean
+
+    suspend fun cancelCameraOnConnect(conversationId: ConversationId)
 
     /** True exactly once, when the call in [conversationId] is ESTABLISHED and carries the camera-on-connect mark. */
     suspend fun consumeCameraOnConnect(conversationId: ConversationId): Boolean
@@ -455,6 +460,8 @@ internal class CallDataSource(
         _callMetadataProfile.update(conversationId) { metadata ->
             metadata.copy(
                 callStatus = status,
+                // A consent for "camera once connected" belongs to this ringing/connecting attempt only.
+                cameraOnConnect = metadata.cameraOnConnect && status in CAMERA_ON_CONNECT_STATUSES,
                 handState = metadata.handStateFor(status),
                 establishedTime = when (status) {
                     CallStatus.ESTABLISHED -> DateTimeUtil.currentInstant()
@@ -618,10 +625,16 @@ internal class CallDataSource(
     override suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean =
         mutexProvider.withLock(conversationId) {
             val call = _callMetadataProfile[conversationId]
-            if (call?.callStatus != CallStatus.INCOMING || !call.isVideoCall) return@withLock false
+            if (call?.callStatus != CallStatus.INCOMING && call?.callStatus != CallStatus.ANSWERED) return@withLock false
             _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = true) }
             true
         }
+
+    override suspend fun cancelCameraOnConnect(conversationId: ConversationId) {
+        mutexProvider.withLock(conversationId) {
+            _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = false) }
+        }
+    }
 
     override suspend fun consumeCameraOnConnect(conversationId: ConversationId): Boolean =
         mutexProvider.withLock(conversationId) {
@@ -1006,6 +1019,7 @@ internal class CallDataSource(
         _callQualityDataProfile.mapNotNull { it[conversationId] }
 
     companion object {
+        private val CAMERA_ON_CONNECT_STATUSES = setOf(CallStatus.INCOMING, CallStatus.ANSWERED, CallStatus.ESTABLISHED)
         val STALE_PARTICIPANT_TIMEOUT = 190.toDuration(kotlin.time.DurationUnit.SECONDS)
     }
 }
@@ -1034,6 +1048,7 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     raisedHands = handState?.raised.orEmpty(),
     handRaiseGeneration = handState?.generation,
     isVideoCall = isVideoCall,
+    cameraOnConnect = cameraOnConnect,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

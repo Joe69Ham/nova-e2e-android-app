@@ -18,6 +18,10 @@
 
 package com.wire.android.ui.calling.common
 
+import com.wire.kalium.logic.data.user.UserId
+import com.wire.android.di.CurrentAccount
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCase
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCase
 import com.wire.kalium.logic.data.call.CallStatus
 import android.view.View
@@ -74,6 +78,7 @@ import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
 class SharedCallingViewModel @AssistedInject constructor(
     @Assisted val conversationId: ConversationId,
+    @CurrentAccount private val selfUserId: UserId,
     private val conversationDetails: ObserveConversationDetailsUseCase,
     private val observeLastActiveCallWithSortedParticipants: ObserveLastActiveCallWithSortedParticipantsUseCase,
     private val hangUpCall: HangUpCallUseCase,
@@ -90,6 +95,8 @@ class SharedCallingViewModel @AssistedInject constructor(
     private val userTypeMapper: UserTypeMapper,
     private val dispatchers: DispatcherProvider,
     private val consumeCameraOnConnect: ConsumeCameraOnConnectUseCase,
+    private val requestCameraOnConnect: RequestCameraOnConnectUseCase,
+    private val cancelCameraOnConnect: CancelCameraOnConnectUseCase,
 ) : ActionsViewModel<SharedCallingViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -172,6 +179,8 @@ class SharedCallingViewModel @AssistedInject constructor(
                     isMuted = call.isMuted,
                     isCameraOn = call.isCameraOn,
                     isVideoCall = call.isVideoCall,
+                    isIncomingCall = call.callerId != selfUserId,
+                    cameraOnConnect = call.cameraOnConnect,
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne
                 )
                 applyCameraOnConnect(call.status)
@@ -239,6 +248,10 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     fun toggleVideo() {
+        if (callState.isIncomingCall && callState.callStatus in CAMERA_WAITS_FOR_CONNECT) {
+            toggleCameraOnConnect()
+            return
+        }
         viewModelScope.launch {
             appLogger.i("SharedCallingViewModel: toggling video to ${!callState.isCameraOn}..")
             callState = callState.copy(
@@ -248,6 +261,18 @@ class SharedCallingViewModel @AssistedInject constructor(
                 updateVideoState(conversationId, VideoState.STARTED)
             } else {
                 updateVideoState(conversationId, VideoState.STOPPED)
+            }
+        }
+    }
+
+    /** An incoming call that rings or connects: the camera button only records or withdraws the choice (R9e). */
+    private fun toggleCameraOnConnect() {
+        viewModelScope.launch {
+            if (callState.cameraOnConnect) {
+                callState = callState.copy(cameraOnConnect = false)
+                cancelCameraOnConnect(conversationId)
+            } else {
+                callState = callState.copy(cameraOnConnect = requestCameraOnConnect(conversationId))
             }
         }
     }
@@ -278,3 +303,5 @@ class SharedCallingViewModel @AssistedInject constructor(
 sealed interface SharedCallingViewActions {
     data class HungUpCall(val conversationId: ConversationId) : SharedCallingViewActions
 }
+
+private val CAMERA_WAITS_FOR_CONNECT = setOf(CallStatus.INCOMING, CallStatus.ANSWERED)

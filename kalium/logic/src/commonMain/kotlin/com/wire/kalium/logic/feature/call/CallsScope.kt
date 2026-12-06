@@ -18,6 +18,8 @@
 
 package com.wire.kalium.logic.feature.call
 
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCaseImpl
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCaseImpl
 import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCaseImpl
@@ -239,6 +241,8 @@ public class CallsScope internal constructor(
     public val requestCameraOnConnect: RequestCameraOnConnectUseCase get() = RequestCameraOnConnectUseCaseImpl(callRepository)
 
     public val consumeCameraOnConnect: ConsumeCameraOnConnectUseCase get() = ConsumeCameraOnConnectUseCaseImpl(callRepository)
+
+    public val cancelCameraOnConnect: CancelCameraOnConnectUseCase get() = CancelCameraOnConnectUseCaseImpl(callRepository)
     public val setVideoSendState: SetVideoSendStateUseCase get() = SetVideoSendStateUseCase(callManager)
 
     public val setVideoPreview: SetVideoPreviewUseCase get() = SetVideoPreviewUseCase(flowManagerService)
