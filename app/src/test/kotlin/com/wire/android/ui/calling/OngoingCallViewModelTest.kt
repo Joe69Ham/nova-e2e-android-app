@@ -773,6 +773,30 @@ class OngoingCallViewModelTest {
     }
 
     @Test
+    fun givenAHangUpWaitingForTheEndScreen_WhenANewCallAppears_ThenTheCallGenerationMovesOn() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+        val first = ongoingCallViewModel.state.callGeneration
+
+        // status changes of the same call keep the generation
+        callFlow.value = provideCall().copy(status = CallStatus.STILL_ONGOING)
+        advanceUntilIdle()
+        assertEquals(first, ongoingCallViewModel.state.callGeneration)
+
+        callFlow.value = null
+        advanceUntilIdle()
+        callFlow.value = provideCall().copy(status = CallStatus.ANSWERED)
+        advanceUntilIdle()
+
+        assertEquals(first + 1, ongoingCallViewModel.state.callGeneration)
+        assertTrue(first >= 1)
+    }
+
+    @Test
     fun givenEndScreenShown_WhenTheConversationsCallIsJoinedAgain_ThenTheCallShowsAgain() = runTest {
         val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
         val (_, ongoingCallViewModel) = Arrangement()
@@ -942,6 +966,7 @@ class OngoingCallViewModelTest {
             localEnd = false,
             endedTime = null,
             answeredElsewhere = false,
+            storedAsMissed = false,
         )
         val currentUserId = UserId("userId", "some.dummy.domain")
         private val currentClientId = ClientId("current_client_id")

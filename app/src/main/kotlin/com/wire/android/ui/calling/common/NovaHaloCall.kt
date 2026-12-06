@@ -250,6 +250,8 @@ fun NovaHaloPortrait(
     diameter: Dp? = null,
     drawInitials: Boolean = true,
     allowProfilePicture: Boolean = true,
+    /** Static glow diameter as a multiple of the circle: 1.6 on the call screens, 1.7 on the end screen. */
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     val config = LocalConfiguration.current
     val wide = isCallWideLayout()
@@ -269,7 +271,12 @@ fun NovaHaloPortrait(
         if (animate) {
             NovaHaloAnimatedLayers(modifier = Modifier.fillMaxSize(), portrait = portrait)
         } else {
-            NovaHaloStaticGlow(modifier = Modifier.fillMaxSize(), portrait = portrait, dimmed = phase == NovaHaloPhase.Dimmed)
+            NovaHaloStaticGlow(
+                modifier = Modifier.fillMaxSize(),
+                portrait = portrait,
+                dimmed = phase == NovaHaloPhase.Dimmed,
+                glowFactor = glowFactor,
+            )
         }
         val ringWidth = 3.dp
         if (animate) {
@@ -316,11 +323,11 @@ fun NovaHaloPortrait(
 }
 
 @Composable
-private fun NovaHaloStaticGlow(modifier: Modifier, portrait: Dp, dimmed: Boolean) {
+private fun NovaHaloStaticGlow(modifier: Modifier, portrait: Dp, dimmed: Boolean, glowFactor: Float = NOVA_HALO_GLOW_FACTOR) {
     val density = LocalDensity.current
     Spacer(
         modifier = modifier.drawWithCache {
-            val radius = with(density) { portrait.toPx() } / 2f * 1.6f
+            val radius = with(density) { portrait.toPx() } / 2f * glowFactor
             // CacheDrawScope is not a DrawScope, so DrawScope.center is not in scope here.
             val glowCenter = Offset(size.width / 2f, size.height / 2f)
             val brush = Brush.radialGradient(
@@ -937,6 +944,8 @@ fun NovaHaloStage(
     cardBorder: Color = NovaHalo.CardBorder,
     /** Circle edge to name. 24 dp on the call screens; the end screen passes 36 dp. */
     circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
+    /** Static glow as a multiple of the circle. 1.6 on the call screens; the end screen passes 1.7. */
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -964,6 +973,7 @@ fun NovaHaloStage(
                 blurBackdrop = blurBackdrop,
                 cardBorder = cardBorder,
                 circleToNameDp = circleToNameDp,
+                glowFactor = glowFactor,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -1013,6 +1023,7 @@ internal fun NovaHaloAnchoredIdentity(
     blurBackdrop: Boolean = true,
     cardBorder: Color = NovaHalo.CardBorder,
     circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     val wide = isCallWideLayout()
     val density = LocalDensity.current
@@ -1167,6 +1178,7 @@ internal fun NovaHaloAnchoredIdentity(
                     showPictureInPreview = showPictureInPreview,
                     allowProfilePicture = allowProfilePicture,
                     diameter = placed.diameterDp.dp,
+                    glowFactor = glowFactor,
                 )
             }.first().measure(loose)
         } else {
@@ -1671,6 +1683,12 @@ fun novaHaloGlyphCount(circumferencePx: Float, spacingPx: Float): Int {
 }
 
 internal const val NOVA_HALO_PORTRAIT_STAGE = 1.7f
+
+/** Static glow diameter / circle on the call screens. */
+internal const val NOVA_HALO_GLOW_FACTOR = 1.6f
+
+/** Static glow diameter / circle on the end screen (iOS: halo 1.7 × circle). */
+internal const val NOVA_HALO_END_GLOW_FACTOR = 1.7f
 
 internal const val NOVA_HALO_STAGE_HORIZONTAL_INSET_DP = 16f
 

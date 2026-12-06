@@ -287,6 +287,15 @@ abstract class CallActivity : BaseActivity() {
         }
     }
 
+    /**
+     * Nova end screen: no call window flags stay while the end screen shows. Besides [cleanUpCallingFlags] this
+     * also drops FLAG_DISMISS_KEYGUARD, which the Android 8.0 path sets for an incoming call.
+     */
+    fun cleanUpCallingFlagsForEndScreen() {
+        cleanUpCallingFlags()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
+    }
+
     private fun setScreenshotPreventionFlag(enabled: Boolean) {
         if (enabled) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

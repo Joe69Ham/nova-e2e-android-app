@@ -20,8 +20,11 @@ package com.wire.android.ui.calling
 import android.content.Context
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +34,7 @@ import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_CONVERSATION_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_USER_ID
+import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.incoming.IncomingCallScreen
 import com.wire.android.ui.calling.ongoing.getOngoingCallIntent
 import com.wire.android.ui.calling.outgoing.OutgoingCallScreen
@@ -44,7 +48,7 @@ import com.wire.android.ui.calling.outgoing.OutgoingCallScreen
  * @see IncomingCallScreen
  * @see OutgoingCallScreen
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalAnimationApi::class)
 class StartingCallActivity : CallActivity() {
     override val destination: CallActivityDestination = CallActivityDestination.STARTING
 
@@ -61,33 +65,36 @@ class StartingCallActivity : CallActivity() {
             modifier = Modifier.semantics { testTagsAsResourceId = true },
             label = screen.name
         ) { screenType ->
-            when (screenType) {
-                StartingCallScreenType.Outgoing -> {
-                    OutgoingCallScreen(conversationId = request.conversationId) {
-                        getOngoingCallIntent(
-                            this@StartingCallActivity,
-                            request.conversationId.toString(),
-                            request.userId.toString(),
-                        ).run {
-                            this@StartingCallActivity.startActivity(this)
-                        }
-                        this@StartingCallActivity.finishAndRemoveTask()
-                    }
-                }
-
-                StartingCallScreenType.Incoming -> {
-                    IncomingCallScreen(
-                        conversationId = request.conversationId,
-                        shouldTryToAnswerCallAutomatically = request.shouldAnswerCall,
-                    ) {
-                        this@StartingCallActivity.startActivity(
+            // Only the entering content may close the activity from its end screen; the leaving one is inert.
+            CompositionLocalProvider(LocalNovaCallEndActive provides (transition.targetState == EnterExitState.Visible)) {
+                when (screenType) {
+                    StartingCallScreenType.Outgoing -> {
+                        OutgoingCallScreen(conversationId = request.conversationId) {
                             getOngoingCallIntent(
                                 this@StartingCallActivity,
                                 request.conversationId.toString(),
                                 request.userId.toString(),
+                            ).run {
+                                this@StartingCallActivity.startActivity(this)
+                            }
+                            this@StartingCallActivity.finishAndRemoveTask()
+                        }
+                    }
+
+                    StartingCallScreenType.Incoming -> {
+                        IncomingCallScreen(
+                            conversationId = request.conversationId,
+                            shouldTryToAnswerCallAutomatically = request.shouldAnswerCall,
+                        ) {
+                            this@StartingCallActivity.startActivity(
+                                getOngoingCallIntent(
+                                    this@StartingCallActivity,
+                                    request.conversationId.toString(),
+                                    request.userId.toString(),
+                                )
                             )
-                        )
-                        this@StartingCallActivity.finishAndRemoveTask()
+                            this@StartingCallActivity.finishAndRemoveTask()
+                        }
                     }
                 }
             }

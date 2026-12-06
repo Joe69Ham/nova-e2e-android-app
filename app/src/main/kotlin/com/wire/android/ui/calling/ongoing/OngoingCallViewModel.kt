@@ -151,6 +151,9 @@ class OngoingCallViewModel @AssistedInject constructor(
     /** The last active call this screen saw; null until the call was seen active. */
     private var lastSeenCall: Call? = null
 
+    /** The last status seen (null = no active call); declared before init, which starts the observers. */
+    private var lastStatus: CallStatus? = null
+
     init {
         viewModelScope.launch {
             val callSharedFlow = orderTypeStateFlow
@@ -199,7 +202,18 @@ class OngoingCallViewModel @AssistedInject constructor(
         }
     }
 
-    private fun nextOngoingState(current: OngoingCallState, status: CallStatus?): OngoingCallState = when {
+    private fun nextOngoingState(current: OngoingCallState, status: CallStatus?): OngoingCallState =
+        nextOngoingFlowState(current, status).let { next ->
+            // A call after no call (or the first one) is a new generation; the hang-up safety net is bound to it.
+            if (status != null && lastStatus == null) {
+                next.copy(callGeneration = current.callGeneration + 1)
+            } else {
+                next
+            }
+        }.also { lastStatus = status }
+
+
+    private fun nextOngoingFlowState(current: OngoingCallState, status: CallStatus?): OngoingCallState = when {
         // A shown end screen stays until it closes the activity or a new call in this conversation replaces it.
         status == null && current.endScreen != null -> current
         status == null -> current.copy(

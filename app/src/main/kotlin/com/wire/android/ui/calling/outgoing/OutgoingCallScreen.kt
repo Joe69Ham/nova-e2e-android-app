@@ -100,7 +100,12 @@ fun OutgoingCallScreen(
     }
     val endScreen = outgoingCallViewModel.state.endScreen
     if (endScreen != null) {
-        NovaCallEndHost(state = endScreen, conversationId = conversationId, callState = sharedCallingViewModel.callState)
+        NovaCallEndHost(
+            state = endScreen,
+            conversationId = conversationId,
+            callState = sharedCallingViewModel.callState,
+            isCurrent = { outgoingCallViewModel.state.endScreen == endScreen },
+        )
     } else {
         with(sharedCallingViewModel) {
             OutgoingCallContent(

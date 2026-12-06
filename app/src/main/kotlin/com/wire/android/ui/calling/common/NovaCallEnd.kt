@@ -40,7 +40,7 @@ enum class NovaCallEndKind {
     /** The own outgoing 1:1 call timed out unanswered (AVS timeout), without a local end. */
     NoAnswer,
 
-    /** An incoming 1:1 call rang here and the caller cancelled or it timed out. Stays until a tap. */
+    /** An incoming 1:1 call rang here and Wire stores it as missed (no local end). Stays until a tap. */
     Missed,
 }
 
@@ -57,8 +57,11 @@ data class NovaCallEndFacts(
     val rangHere: Boolean,
     /** AVS ended the attempt with TIMEOUT / TIMEOUT_ECONN. */
     val remoteTimeout: Boolean,
-    /** AVS ended the attempt with CANCELLED (the caller cancelled). */
-    val remoteCancel: Boolean,
+    /**
+     * Wire's own missed-call decision for this close (the one that stores the missed-call entry, OnCloseCall):
+     * remote cancel, timeout or a normal close of a call that rang unanswered; never a decline here or an answer.
+     */
+    val storedAsMissed: Boolean,
 )
 
 /**
@@ -73,7 +76,7 @@ fun novaCallEndKind(facts: NovaCallEndFacts): NovaCallEndKind? = when {
     facts.isOwnOutgoing && facts.declinedByCallee -> NovaCallEndKind.Declined
     facts.isOwnOutgoing && facts.remoteTimeout -> NovaCallEndKind.NoAnswer
     facts.isOwnOutgoing -> null
-    facts.rangHere && (facts.remoteCancel || facts.remoteTimeout) -> NovaCallEndKind.Missed
+    facts.rangHere && facts.storedAsMissed -> NovaCallEndKind.Missed
     else -> null
 }
 
@@ -96,6 +99,13 @@ const val NOVA_CALL_END_AUTO_CLOSE_MS = 2_500L
 /** After the own hang-up of a connected 1:1 call the ongoing screen waits this long for the close, then finishes. */
 const val NOVA_CALL_END_HANG_UP_FALLBACK_MS = 3_000L
 
+/**
+ * The ongoing hang-up safety net only finishes for the call it was started for ([hungUpGeneration]) and only from
+ * the active content; a newer call in the conversation ([currentGeneration]) cancels it.
+ */
+fun novaCallEndHangUpFallbackApplies(hungUpGeneration: Int, currentGeneration: Int, active: Boolean): Boolean =
+    active && hungUpGeneration == currentGeneration
+
 /** Step of the visible-time countdown; the remaining time is kept between steps. */
 const val NOVA_CALL_END_TICK_MS = 100L
 
@@ -104,19 +114,21 @@ fun novaCallEndAutoCloses(kind: NovaCallEndKind): Boolean = kind != NovaCallEndK
 /**
  * Counts the visible time down and closes at zero; returns at once for a missed call, which stays until a tap.
  * The caller runs this only while the screen is resumed; [remainingMs]/[setRemainingMs] keep the rest across
- * pauses and activity recreation, so the 2.5 s are visible time and never start again.
+ * pauses and activity recreation, so the 2.5 s are visible time and never start again. While [isPaused] is true
+ * (e.g. the Call back microphone prompt is open) no time is counted.
  */
 suspend fun novaCallEndAutoClose(
     kind: NovaCallEndKind,
     remainingMs: () -> Long,
     setRemainingMs: (Long) -> Unit,
+    isPaused: () -> Boolean = { false },
     onClose: () -> Unit,
 ) {
     if (!novaCallEndAutoCloses(kind)) return
     while (remainingMs() > 0L) {
         val step = minOf(NOVA_CALL_END_TICK_MS, remainingMs())
         delay(step)
-        setRemainingMs((remainingMs() - step).coerceAtLeast(0L))
+        if (!isPaused()) setRemainingMs((remainingMs() - step).coerceAtLeast(0L))
     }
     onClose()
 }
@@ -124,7 +136,7 @@ suspend fun novaCallEndAutoClose(
 /** The same countdown from a fresh 2.5 s. */
 suspend fun novaCallEndAutoClose(kind: NovaCallEndKind, onClose: () -> Unit) {
     var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
-    novaCallEndAutoClose(kind, { remaining }, { remaining = it }, onClose)
+    novaCallEndAutoClose(kind, { remaining }, { remaining = it }, onClose = onClose)
 }
 
 /** What the end screen does on a locked device. */
@@ -136,6 +148,10 @@ enum class NovaCallEndLockAction { Show, CloseAtOnce }
  */
 fun novaCallEndLockAction(deviceLocked: Boolean): NovaCallEndLockAction =
     if (deviceLocked) NovaCallEndLockAction.CloseAtOnce else NovaCallEndLockAction.Show
+
+/** Re-check on resume: a screen that once had to close for the lock stays closed, even after an unlock. */
+fun novaCallEndLockStays(current: NovaCallEndLockAction, deviceLocked: Boolean): NovaCallEndLockAction =
+    if (current == NovaCallEndLockAction.CloseAtOnce) current else novaCallEndLockAction(deviceLocked)
 
 /** What a new call in the same conversation does to a shown end screen. */
 enum class NovaCallEndNewCall {
@@ -176,7 +192,9 @@ private fun NovaCallEndInfo.facts(isOwnOutgoing: Boolean, extraLocalEnd: Boolean
         answeredElsewhere = answeredElsewhere,
         rangHere = rangHere,
         remoteTimeout = endCause == NovaCallEndCause.TIMEOUT,
-        remoteCancel = endCause == NovaCallEndCause.CANCELLED,
+        // Own reject and a decline/answer elsewhere are never missed, whatever the stored decision says.
+        storedAsMissed = storedAsMissed && endCause != NovaCallEndCause.REJECTED &&
+            endCause != NovaCallEndCause.DECLINED_BY_CALLEE && endCause != NovaCallEndCause.ANSWERED_ELSEWHERE,
     )
 
 /**
@@ -199,7 +217,7 @@ fun novaCallEndForOutgoing(
 /**
  * Incoming screen: the ringing call left the incoming list without Accept or Decline on this screen.
  * [sawRinging] is false when the screen never saw this call ring (opened for a call that was already gone).
- * Only a remote cancel or timeout is a missed call; a decline or answer from anywhere on this device is not.
+ * Missed exactly when Wire stores the close as missed and this device neither ended nor declined it.
  */
 fun novaCallEndForIncoming(
     info: NovaCallEndInfo?,

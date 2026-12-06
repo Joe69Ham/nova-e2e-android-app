@@ -97,7 +97,9 @@ import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.LocalNovaHaloStageFrame
 import com.wire.android.ui.calling.common.NOVA_CALL_END_HANG_UP_FALLBACK_MS
+import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.common.NovaCallEndHost
+import com.wire.android.ui.calling.common.novaCallEndHangUpFallbackApplies
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
@@ -232,22 +234,33 @@ fun OngoingCallScreen(
         }
     }
 
-    var awaitingEndScreen by remember { mutableStateOf(false) }
+    // The call generation whose own hang-up waits for the end screen; null while nothing waits.
+    var awaitingEndScreenOf by remember { mutableStateOf<Int?>(null) }
     HandleActions(sharedCallingViewModel.actions) { action ->
         when (action) {
             is SharedCallingViewActions.HungUpCall -> if (ongoingCallViewModel.endScreenFollowsHangUp()) {
                 // The close of this call brings the end screen; it finishes the activity.
-                awaitingEndScreen = true
+                awaitingEndScreenOf = ongoingCallViewModel.state.callGeneration
             } else {
                 activity.finishAndRemoveTask()
             }
         }
     }
-    if (awaitingEndScreen) {
-        LaunchedEffect(Unit) {
+    val novaEndActive = LocalNovaCallEndActive.current
+    awaitingEndScreenOf?.let { generation ->
+        // Keyed on the generation: a new call in this conversation cancels the wait of the old one at once.
+        LaunchedEffect(generation, ongoingCallViewModel.state.callGeneration, novaEndActive) {
+            if (!novaCallEndHangUpFallbackApplies(generation, ongoingCallViewModel.state.callGeneration, novaEndActive)) {
+                awaitingEndScreenOf = null
+                return@LaunchedEffect
+            }
             // Safety net: if the close never arrives, finish as before.
             delay(NOVA_CALL_END_HANG_UP_FALLBACK_MS)
-            if (ongoingCallViewModel.state.endScreen == null) activity.finishAndRemoveTask()
+            if (ongoingCallViewModel.state.endScreen == null &&
+                novaCallEndHangUpFallbackApplies(generation, ongoingCallViewModel.state.callGeneration, novaEndActive)
+            ) {
+                activity.finishAndRemoveTask()
+            }
         }
     }
     val onCollapse = remember {
@@ -270,7 +283,12 @@ fun OngoingCallScreen(
 
     val endScreen = ongoingCallViewModel.state.endScreen
     if (endScreen != null) {
-        NovaCallEndHost(state = endScreen, conversationId = conversationId, callState = sharedCallingViewModel.callState)
+        NovaCallEndHost(
+            state = endScreen,
+            conversationId = conversationId,
+            callState = sharedCallingViewModel.callState,
+            isCurrent = { ongoingCallViewModel.state.endScreen == endScreen },
+        )
     } else {
         BackHandler {
             when {

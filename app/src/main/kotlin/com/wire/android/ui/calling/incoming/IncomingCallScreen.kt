@@ -267,7 +267,12 @@ fun IncomingCallScreen(
 
     val endScreen = incomingCallViewModel.incomingCallState.endScreen
     if (endScreen != null) {
-        NovaCallEndHost(state = endScreen, conversationId = conversationId, callState = sharedCallingViewModel.callState)
+        NovaCallEndHost(
+            state = endScreen,
+            conversationId = conversationId,
+            callState = sharedCallingViewModel.callState,
+            isCurrent = { incomingCallViewModel.incomingCallState.endScreen == endScreen },
+        )
     } else {
         with(sharedCallingViewModel) {
             IncomingCallContent(

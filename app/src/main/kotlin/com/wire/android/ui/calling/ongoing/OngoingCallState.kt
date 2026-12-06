@@ -32,6 +32,8 @@ data class OngoingCallState(
     val othersVideosDisabled: Boolean = false,
     /** Set together with [FlowState.CallClosed] when a connected 1:1 call ended: the Nova end screen. */
     val endScreen: NovaCallEndState? = null,
+    /** Counts the calls this screen saw in its conversation: +1 whenever a call appears after no call. */
+    val callGeneration: Int = 0,
 ) {
     sealed interface FlowState {
         object Default : FlowState

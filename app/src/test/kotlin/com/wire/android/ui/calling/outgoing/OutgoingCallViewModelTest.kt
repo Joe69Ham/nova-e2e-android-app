@@ -311,6 +311,7 @@ class OutgoingCallViewModelTest {
             localEnd = localEnd,
             endedTime = null,
             answeredElsewhere = false,
+            storedAsMissed = false,
         )
 
         @JvmStatic

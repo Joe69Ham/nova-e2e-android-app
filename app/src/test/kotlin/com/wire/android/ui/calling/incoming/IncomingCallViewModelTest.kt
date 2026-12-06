@@ -389,7 +389,7 @@ class IncomingCallViewModelTest {
     }
 
     @Test
-    fun `given a local end while ringing (e.g. accepting another call), when it leaves the list, then no end screen shows`() =
+    fun `given a local end while ringing, like accepting another call, when it leaves the list, then no end screen shows`() =
         runTest {
             val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.LOCAL, localEnd = true))
 
@@ -399,7 +399,7 @@ class IncomingCallViewModelTest {
 
     @Test
     fun `given a technical error while ringing, when it leaves the list, then no end screen shows`() = runTest {
-        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.ERROR))
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.ERROR, storedAsMissed = false))
 
         assertNull(viewModel.incomingCallState.endScreen)
     }
@@ -450,6 +450,8 @@ class IncomingCallViewModelTest {
             answeredElsewhere: Boolean = false,
             cause: NovaCallEndCause? = NovaCallEndCause.CANCELLED,
             localEnd: Boolean = false,
+            // What OnCloseCall decided for a caller's cancel of a call that rang here unanswered.
+            storedAsMissed: Boolean = true,
         ) = NovaCallEndInfo(
             attemptId = "attempt-1",
             conversationType = type,
@@ -460,6 +462,7 @@ class IncomingCallViewModelTest {
             localEnd = localEnd,
             endedTime = null,
             answeredElsewhere = answeredElsewhere,
+            storedAsMissed = storedAsMissed,
         )
 
         private fun provideCall(id: ConversationId = dummyConversationId, status: CallStatus = CallStatus.INCOMING) = Call(

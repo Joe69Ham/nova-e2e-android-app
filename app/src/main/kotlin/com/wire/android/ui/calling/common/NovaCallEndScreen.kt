@@ -26,6 +26,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,34 +122,49 @@ fun NovaCallEndContent(
         statusColor = if (kind == NovaCallEndKind.Missed) NovaHalo.Red else NovaCallEndStatusColor,
         cardBorder = NovaHalo.EndCardBorder,
         circleToNameDp = NOVA_HALO_END_CIRCLE_TO_NAME_DP,
+        glowFactor = NOVA_HALO_END_GLOW_FACTOR,
     )
 }
+
+/**
+ * False for call content that is only leaving the screen (e.g. the old screen during the animated switch in
+ * StartingCallActivity, or an old conversation in OngoingCallActivity). An end screen that is not active runs no
+ * timer and ignores its actions, so it can never close the activity of the call that replaced it.
+ */
+val LocalNovaCallEndActive = compositionLocalOf { true }
 
 /**
  * Shows [state] for the call in [conversationId] and runs its actions: Close and the 2.5 s timer finish the
  * call activity as before; Message opens the conversation; Call back starts a new call to the same
  * conversation through the normal outgoing call screen (microphone permission first).
  *
- * Privacy: the call window flags (show when locked, turn screen on, keep screen on) are cleared while this
- * screen shows and set again if a new call replaces it. On a locked device nothing is shown: the screen closes
- * at once (see [novaCallEndLockAction]).
+ * Binding: [isCurrent] says whether [state] is still the screen's current end (a new call replaces it); together
+ * with [LocalNovaCallEndActive] it gates the timer and every action.
+ *
+ * Privacy: the call window flags (show when locked, dismiss keyguard, turn screen on, keep screen on) are cleared
+ * while this screen shows and set again if a new call replaces it. On a locked device nothing is shown: the
+ * screen closes at once, and the lock state is checked again on every resume (see [novaCallEndLockAction]).
  */
 @Composable
 fun NovaCallEndHost(
     state: NovaCallEndState,
     conversationId: ConversationId,
     callState: CallState,
+    isCurrent: () -> Boolean = { true },
 ) {
     val activity = LocalActivity.current
     val context = LocalContext.current
     val appContext = context.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // Decided once per shown end, before the window flags are cleared.
-    val lockAction = remember(state) {
-        novaCallEndLockAction(context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true)
-    }
+    val active = LocalNovaCallEndActive.current
+    val currentIsCurrent by rememberUpdatedState(isCurrent)
+    val currentActive by rememberUpdatedState(active)
+    val mayAct: () -> Boolean = { currentActive && currentIsCurrent() }
+    val deviceLocked: () -> Boolean = { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
+    // Checked before the first frame (no name or photo is drawn on a locked device) and again on every resume.
+    var lockAction by remember(state) { mutableStateOf(novaCallEndLockAction(deviceLocked())) }
     DisposableEffect(activity) {
-        (activity as? CallActivity)?.cleanUpCallingFlags()
+        (activity as? CallActivity)?.cleanUpCallingFlagsForEndScreen()
             ?: activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             // A new call replaced the end screen in this activity: it needs the call flags again.
@@ -157,24 +173,23 @@ fun NovaCallEndHost(
             }
         }
     }
-    if (lockAction == NovaCallEndLockAction.CloseAtOnce) {
-        LaunchedEffect(state) { activity.finishAndRemoveTask() }
-        NovaHaloBackdrop()
-        return
-    }
-    // Set once an action started (e.g. the microphone prompt of Call back); the timer then no longer closes.
+    // Set while an action runs (the microphone prompt of Call back): the countdown pauses and nothing auto-closes.
     var actionStarted by rememberSaveable(state.endedAt.toEpochMilliseconds()) { mutableStateOf(false) }
-    val close: () -> Unit = { activity.finishAndRemoveTask() }
+    val close: () -> Unit = { if (mayAct()) activity.finishAndRemoveTask() }
     val openConversation: () -> Unit = {
-        activity.finishAndRemoveTask()
-        appContext.startActivity(novaOpenConversationIntent(appContext, conversationId, state.selfUserId))
+        if (mayAct()) {
+            activity.finishAndRemoveTask()
+            appContext.startActivity(novaOpenConversationIntent(appContext, conversationId, state.selfUserId))
+        }
     }
     val callBackFlow = rememberRecordAudioPermissionFlow(
         onPermissionGranted = {
             // Finish first: the outgoing screen lives in the single-instance StartingCallActivity. A new intent to a
             // running instance would only reach this ended screen again; a finishing instance is not reused.
-            activity.finishAndRemoveTask()
-            appContext.startActivity(getOutgoingCallIntent(appContext, conversationId.toString(), state.selfUserId.toString()))
+            if (mayAct()) {
+                activity.finishAndRemoveTask()
+                appContext.startActivity(getOutgoingCallIntent(appContext, conversationId.toString(), state.selfUserId.toString()))
+            }
         },
         onPermissionDenied = {
             appLogger.i("NovaCallEnd: microphone permission denied, call back skipped")
@@ -184,15 +199,33 @@ fun NovaCallEndHost(
         onPermissionPermanentlyDenied = openConversation,
     )
     val currentClose by rememberUpdatedState(close)
-    BackHandler { currentClose() }
+    BackHandler(enabled = active) { currentClose() }
     // Visible time only: counts while resumed, keeps the rest across pauses and recreation, never restarts.
     var remainingMs by rememberSaveable(state.endedAt.toEpochMilliseconds()) { mutableLongStateOf(NOVA_CALL_END_AUTO_CLOSE_MS) }
-    LaunchedEffect(state.kind, state.endedAt) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            novaCallEndAutoClose(state.kind, { remainingMs }, { remainingMs = it }) {
-                if (!actionStarted) currentClose()
+    if (active) {
+        // Once locked, the end screen is gone for good: it closes at once, also while stopped.
+        LaunchedEffect(lockAction) {
+            if (lockAction == NovaCallEndLockAction.CloseAtOnce && mayAct()) activity.finishAndRemoveTask()
+        }
+        // Leaves the composition (and is cancelled) as soon as this content is no longer the active one.
+        LaunchedEffect(state.kind, state.endedAt, state.attemptId) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                lockAction = novaCallEndLockStays(lockAction, deviceLocked())
+                if (lockAction == NovaCallEndLockAction.CloseAtOnce) return@repeatOnLifecycle
+                novaCallEndAutoClose(
+                    kind = state.kind,
+                    remainingMs = { remainingMs },
+                    setRemainingMs = { remainingMs = it },
+                    isPaused = { actionStarted },
+                ) {
+                    if (!actionStarted) currentClose()
+                }
             }
         }
+    }
+    if (lockAction == NovaCallEndLockAction.CloseAtOnce) {
+        NovaHaloBackdrop()
+        return
     }
     NovaCallEndContent(
         name = callDisplayName(callState.conversationName),
@@ -201,8 +234,10 @@ fun NovaCallEndHost(
         kind = state.kind,
         detail = novaCallEndDetail(state),
         onCallBack = {
-            actionStarted = true
-            callBackFlow.launch()
+            if (mayAct()) {
+                actionStarted = true
+                callBackFlow.launch()
+            }
         },
         onMessage = openConversation,
         onClose = close,
