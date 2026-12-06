@@ -23,6 +23,7 @@ import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.MessageRepository
 import com.wire.kalium.common.functional.Either
+import com.wire.kalium.common.functional.flatMap
 import com.wire.kalium.common.functional.map
 import com.wire.kalium.logic.util.MessageContentEncoder
 
@@ -47,7 +48,9 @@ internal class MessageSendingInterceptorImpl internal constructor(
             return Either.Right(originalMessage)
         }
 
-        return messageRepository.getMessageById(originalMessage.conversationId, quotedReference.quotedMessageId)
+        // The quoted message may have been edited (new id) after the reply was started; id and hash come from one read.
+        return messageRepository.followReplacedMessageId(originalMessage.conversationId, quotedReference.quotedMessageId)
+            .flatMap { currentId -> messageRepository.getMessageById(originalMessage.conversationId, currentId) }
             .map { persistedMessage ->
                 val encodedMessageContent = messageContentEncoder.encodeMessageContent(
                     messageInstant = persistedMessage.date,
@@ -57,6 +60,7 @@ internal class MessageSendingInterceptorImpl internal constructor(
                 originalMessage.copy(
                     content = replyMessageContent.copy(
                         quotedMessageReference = quotedReference.copy(
+                            quotedMessageId = persistedMessage.id,
                             quotedMessageSha256 = encodedMessageContent?.sha256Digest
                         )
                     )

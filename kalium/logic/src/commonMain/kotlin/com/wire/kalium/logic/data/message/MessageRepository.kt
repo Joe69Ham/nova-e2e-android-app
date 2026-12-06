@@ -65,6 +65,9 @@ import kotlin.collections.map
 
 @Suppress("TooManyFunctions")
 internal interface MessageRepository : OutgoingMessages, MessageTransport {
+    /** The current id of [messageId] after edits replaced it; stored quotes of the old id move along. */
+    suspend fun followReplacedMessageId(conversationId: ConversationId, messageId: String): Either<StorageFailure, String>
+
     /**
      * this fun should never be used directly, use PersistMessageUseCase() instead
      * @see PersistMessageUseCase
@@ -378,6 +381,12 @@ internal class MessageDataSource internal constructor(
         wrapStorageRequest {
             messageDAO.markMessageAsDeleted(id = messageUuid, conversationsId = conversationId.toDao())
         }
+
+    override suspend fun followReplacedMessageId(
+        conversationId: ConversationId,
+        messageId: String
+    ): Either<StorageFailure, String> =
+        wrapStorageRequest { messageDAO.followReplacedMessageId(conversationId.toDao(), messageId) }
 
     override suspend fun getMessageById(
         conversationId: ConversationId,

@@ -108,6 +108,12 @@ interface MessageDAO {
 
     suspend fun getMessageById(id: String, conversationId: QualifiedIDEntity): MessageEntity?
 
+    /**
+     * An edit replaces a message's id. Returns the current id of [messageId] (itself if it was never replaced) and moves
+     * stored quotes of the replaced id to it, e.g. a reply that was written while the quoted message was being edited.
+     */
+    suspend fun followReplacedMessageId(conversationId: QualifiedIDEntity, messageId: String): String
+
     suspend fun getConversationIdsWithMessage(id: String): List<ConversationIDEntity>
     fun observeMessageById(id: String, conversationId: QualifiedIDEntity): Flow<MessageEntity?>
     fun getMessagesByConversationAndVisibility(

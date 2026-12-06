@@ -81,6 +81,7 @@ internal class MessageDAOImpl internal constructor(
     private val assetStatusQueries: MessageAssetTransferStatusQueries,
     private val buttonContentQueries: ButtonContentQueries,
     private val pollContentQueries: PollContentQueries,
+    private val replacedMessageIds: ReplacedMessageIds = ReplacedMessageIds(),
 ) : MessageDAO,
     MessageInsertExtension by MessageInsertExtensionImpl(
         queries,
@@ -401,6 +402,16 @@ internal class MessageDAOImpl internal constructor(
         }
     }
 
+    override suspend fun followReplacedMessageId(conversationId: QualifiedIDEntity, messageId: String): String {
+        val currentId = replacedMessageIds.currentId(conversationId, messageId)
+        if (currentId != messageId) {
+            withContext(writeDispatcher.value) {
+                queries.transaction { queries.updateQuotedMessageId(currentId, messageId, conversationId) }
+            }
+        }
+        return currentId
+    }
+
     override suspend fun getConversationIdsWithMessage(id: String): List<ConversationIDEntity> = withContext(readDispatcher.value) {
         queries.selectConversationIdsByMessageId(id).awaitAsList()
     }
@@ -546,6 +557,7 @@ internal class MessageDAOImpl internal constructor(
             )
             updateStatus?.let { queries.updateMessageStatus(it, newMessageId, conversationId) }
         }
+        replacedMessageIds.onReplaced(conversationId, currentMessageId, newMessageId)
     }
 
     override suspend fun updateTextMessageContent(
@@ -963,6 +975,7 @@ internal class MessageDAOImpl internal constructor(
                 }
             }
         }
+        replacedMessageIds.onReplaced(conversationId, currentMessageId, newMessageId)
     }
 
     override suspend fun updateAudioMessageNormalizedLoudness(

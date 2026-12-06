@@ -310,6 +310,64 @@ class MessageTextEditTest : BaseMessageTest() {
         )
     }
 
+    @Test
+    fun givenReplyStartedBeforeTheEdit_whenFollowingTheQuotedId_thenReplyQuotesTheEditedMessage() = runTest {
+        insertInitialData()
+        messageDAO.updateTextMessageContent(
+            editInstant = Instant.DISTANT_FUTURE,
+            conversationId = CONVERSATION_ID,
+            currentMessageId = ORIGINAL_MESSAGE_ID,
+            newTextContent = ORIGINAL_CONTENT.copy(messageBody = "Howdy"),
+            newMessageId = NEW_MESSAGE_ID
+        )
+        // the composer still held the id from before the edit
+        messageDAO.insertOrIgnoreMessage(
+            newRegularMessageEntity(
+                id = "reply",
+                content = MessageEntityContent.Text(messageBody = "Ok", quotedMessageId = ORIGINAL_MESSAGE_ID),
+                conversationId = CONVERSATION_ID,
+                senderUserId = SELF_USER_ID
+            )
+        )
+
+        val currentId = messageDAO.followReplacedMessageId(CONVERSATION_ID, ORIGINAL_MESSAGE_ID)
+
+        assertEquals(NEW_MESSAGE_ID, currentId)
+        val reply = messageDAO.getMessageById("reply", CONVERSATION_ID)!!.content
+        assertIs<MessageEntityContent.Text>(reply)
+        assertEquals(NEW_MESSAGE_ID, reply.quotedMessageId)
+    }
+
+    @Test
+    fun givenMessageEditedTwice_whenFollowingTheFirstId_thenTheNewestIdIsReturned() = runTest {
+        insertInitialData()
+        messageDAO.updateTextMessageContent(
+            editInstant = Instant.DISTANT_FUTURE,
+            conversationId = CONVERSATION_ID,
+            currentMessageId = ORIGINAL_MESSAGE_ID,
+            newTextContent = ORIGINAL_CONTENT.copy(messageBody = "Howdy"),
+            newMessageId = NEW_MESSAGE_ID
+        )
+        messageDAO.updateTextMessageContent(
+            editInstant = Instant.DISTANT_FUTURE,
+            conversationId = CONVERSATION_ID,
+            currentMessageId = NEW_MESSAGE_ID,
+            newTextContent = ORIGINAL_CONTENT.copy(messageBody = "Howdy again"),
+            newMessageId = "newestMessageId"
+        )
+
+        assertEquals("newestMessageId", messageDAO.followReplacedMessageId(CONVERSATION_ID, ORIGINAL_MESSAGE_ID))
+        assertEquals("newestMessageId", messageDAO.followReplacedMessageId(CONVERSATION_ID, NEW_MESSAGE_ID))
+    }
+
+    @Test
+    fun givenMessageNeverEdited_whenFollowingItsId_thenTheSameIdIsReturned() = runTest {
+        insertInitialData()
+
+        assertEquals(ORIGINAL_MESSAGE_ID, messageDAO.followReplacedMessageId(CONVERSATION_ID, ORIGINAL_MESSAGE_ID))
+        assertEquals(ORIGINAL_MESSAGE_ID, messageDAO.followReplacedMessageId(TEST_CONVERSATION_2.id, ORIGINAL_MESSAGE_ID))
+    }
+
     override suspend fun insertInitialData() {
         super.insertInitialData()
         messageDAO.insertOrIgnoreMessage(ORIGINAL_MESSAGE)
