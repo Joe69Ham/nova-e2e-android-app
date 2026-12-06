@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
     private val requestCameraOnConnect: RequestCameraOnConnectUseCase,
+    private val cancelCameraOnConnect: CancelCameraOnConnectUseCase,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -71,8 +73,8 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
-    /** "Mit Video" chosen; the camera follows only after connecting (kalium RequestCameraOnConnectUseCase). */
-    private var acceptWithVideo = false
+    /** How the next accept treats the camera; the camera itself follows only after connecting (R9e). */
+    private var acceptMode = AcceptMode.Default
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -112,9 +114,9 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
-    /** Called before the accept flow starts: true for "Mit Video", false for "Nur Audio" and "Annehmen". */
-    fun setAcceptWithVideo(withVideo: Boolean) {
-        acceptWithVideo = withVideo
+    /** Called before the accept flow starts. */
+    fun setAcceptMode(mode: AcceptMode) {
+        acceptMode = mode
     }
 
     fun declineCall() {
@@ -164,7 +166,11 @@ class IncomingCallViewModel @AssistedInject constructor(
                 servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
                 // Stored on this call only; the camera follows once it is connected (R9e).
-                if (acceptWithVideo) requestCameraOnConnect(conversationId)
+                when (acceptMode) {
+                    AcceptMode.WithVideo -> requestCameraOnConnect(conversationId)
+                    AcceptMode.AudioOnly -> cancelCameraOnConnect(conversationId)
+                    AcceptMode.Default -> Unit // keeps a camera choice made with the camera button
+                }
                 acceptCall(conversationId = conversationId)
                 incomingCallState = incomingCallState.copy(
                     flowState = IncomingCallState.FlowState.CallAccepted(conversationId)
@@ -188,3 +194,6 @@ class IncomingCallViewModel @AssistedInject constructor(
 sealed interface IncomingCallViewActions {
     data class RejectedCall(val conversationId: ConversationId) : IncomingCallViewActions
 }
+
+/** "Annehmen" (audio sheet, keeps a camera-button choice), "Nur Audio" (drops it), "Mit Video" (sets it). */
+enum class AcceptMode { Default, AudioOnly, WithVideo }

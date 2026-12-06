@@ -194,7 +194,9 @@ class SharedCallingViewModel @AssistedInject constructor(
     private suspend fun applyCameraOnConnect(status: CallStatus) {
         if (status == CallStatus.ESTABLISHED && consumeCameraOnConnect(conversationId) && !callState.isCameraOn) {
             appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
-            toggleVideo()
+            // Same coroutine as the consume, so the choice cannot be taken and then lost before the start.
+            callState = callState.copy(isCameraOn = true)
+            updateVideoState(conversationId, VideoState.STARTED)
         }
     }
 
@@ -248,9 +250,20 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     fun toggleVideo() {
-        if (callState.isIncomingCall && callState.callStatus in CAMERA_WAITS_FOR_CONNECT) {
-            toggleCameraOnConnect()
-            return
+        when {
+            // Switching the camera off is always allowed.
+            callState.isCameraOn -> Unit
+            callState.isIncomingCall && callState.callStatus in CAMERA_WAITS_FOR_CONNECT -> {
+                toggleCameraOnConnect()
+                return
+            }
+            // Only a connected call, or an own outgoing call while it rings or connects, may start the camera now.
+            // Before the first call state is known (CLOSED default) or in any other state, a tap does nothing (R9e).
+            !(callState.callStatus == CallStatus.ESTABLISHED ||
+                    (!callState.isIncomingCall && callState.callStatus in OWN_PREVIEW_STATUSES)) -> {
+                appLogger.i("SharedCallingViewModel: camera tap ignored in ${callState.callStatus}")
+                return
+            }
         }
         viewModelScope.launch {
             appLogger.i("SharedCallingViewModel: toggling video to ${!callState.isCameraOn}..")
@@ -305,3 +318,4 @@ sealed interface SharedCallingViewActions {
 }
 
 private val CAMERA_WAITS_FOR_CONNECT = setOf(CallStatus.INCOMING, CallStatus.ANSWERED)
+private val OWN_PREVIEW_STATUSES = setOf(CallStatus.STARTED, CallStatus.ANSWERED)

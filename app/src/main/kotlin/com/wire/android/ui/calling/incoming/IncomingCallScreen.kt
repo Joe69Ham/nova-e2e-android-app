@@ -270,11 +270,15 @@ fun IncomingCallScreen(
             toggleVideo = ::toggleVideo,
             declineCall = incomingCallViewModel::declineCall,
             acceptCall = {
-                incomingCallViewModel.setAcceptWithVideo(false)
+                incomingCallViewModel.setAcceptMode(AcceptMode.Default)
+                beginAccept()
+            },
+            acceptAudioOnly = {
+                incomingCallViewModel.setAcceptMode(AcceptMode.AudioOnly)
                 beginAccept()
             },
             acceptWithVideo = {
-                incomingCallViewModel.setAcceptWithVideo(true)
+                incomingCallViewModel.setAcceptMode(AcceptMode.WithVideo)
                 beginAccept()
             },
             onVideoPreviewCreated = ::setVideoPreview,
@@ -345,6 +349,7 @@ internal fun IncomingCallContent(
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
     acceptWithVideo: () -> Unit = acceptCall,
+    acceptAudioOnly: () -> Unit = acceptCall,
 ) {
     BackHandler {
         // DO NOTHING
@@ -379,7 +384,7 @@ internal fun IncomingCallContent(
             label = stringResource(R.string.calling_halo_audio_only),
             contentDescription = stringResource(R.string.calling_halo_audio_only),
             style = NovaHaloButtonStyle.Neutral,
-            onClick = acceptCall,
+            onClick = acceptAudioOnly,
         ),
         NovaHaloButton(
             icon = R.drawable.ic_camera_on,

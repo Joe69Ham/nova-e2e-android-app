@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
+import com.wire.kalium.logic.feature.call.usecase.CancelCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
@@ -88,6 +89,9 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var requestCameraOnConnect: RequestCameraOnConnectUseCase
 
+        @MockK
+        lateinit var cancelCameraOnConnect: CancelCameraOnConnectUseCase
+
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
 
@@ -98,6 +102,7 @@ class IncomingCallViewModelTest {
             coEvery { observeEstablishedCalls.invoke() } returns flowOf(emptyList())
             coEvery { muteCall(any(), any()) } returns Unit
             coEvery { requestCameraOnConnect(any()) } returns true
+            coEvery { cancelCameraOnConnect(any()) } returns Unit
         }
 
         fun withEstablishedCalls(flow: Flow<List<Call>>) = apply {
@@ -120,6 +125,7 @@ class IncomingCallViewModelTest {
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
             requestCameraOnConnect = requestCameraOnConnect,
+            cancelCameraOnConnect = cancelCameraOnConnect,
         )
     }
 
@@ -164,7 +170,7 @@ class IncomingCallViewModelTest {
     fun `given a video call, when the user accepts with video, then the wish is stored on the call before answering`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
-        viewModel.setAcceptWithVideo(true)
+        viewModel.setAcceptMode(AcceptMode.WithVideo)
         viewModel.acceptCall()
         advanceUntilIdle()
 
@@ -178,11 +184,14 @@ class IncomingCallViewModelTest {
     fun `given a video call, when the user accepts audio only, then no camera wish is stored`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
-        viewModel.setAcceptWithVideo(false)
+        viewModel.setAcceptMode(AcceptMode.AudioOnly)
         viewModel.acceptCall()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { arrangement.acceptCall(conversationId = dummyConversationId) }
+        coVerifyOrder {
+            arrangement.cancelCameraOnConnect(dummyConversationId)
+            arrangement.acceptCall(conversationId = dummyConversationId)
+        }
         coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
     }
 

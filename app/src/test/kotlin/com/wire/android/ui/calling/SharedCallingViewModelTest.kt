@@ -204,6 +204,19 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given no call state yet, when the camera is tapped, then nothing starts`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+
+        sharedCallingViewModel.toggleVideo()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
+        sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
+    }
+
+    @Test
     fun `given an own outgoing call still ringing, when the camera is tapped, then the preview starts as before`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         advanceUntilIdle()
@@ -220,7 +233,7 @@ class SharedCallingViewModelTest {
     @Test
     fun `given camera is turned off, when toggling video, then turn on video`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
-        sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
+        sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false, callStatus = CallStatus.ESTABLISHED)
 
         sharedCallingViewModel.toggleVideo()
         advanceUntilIdle()
