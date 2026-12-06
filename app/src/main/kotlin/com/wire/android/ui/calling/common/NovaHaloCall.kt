@@ -748,10 +748,12 @@ fun NovaHaloCompactControlBar(
 }
 
 /**
- * Ongoing video and group calls. The 58761 row: one line, no scroll.
- * At 300 dp and wider, five circles stay 56 dp and the row spaces them evenly.
- * Below 5 × 56 dp the circles are 48 dp and the leftover is the gap, never under 1 dp.
- * Circles keep the Design D glass. Labels stay off. Hang-up is last and stays in the row.
+ * Ongoing video and group calls: the buttons sit in the Design D glass card, like the ringing card
+ * (radius 28, border, veil, gloss, shadow; no blur, because Compose cannot sample the camera surface).
+ * Same horizontal insets as the ringing card, 16 dp inside, at most 560 dp wide on tablets, centred.
+ * No E2E line here: in a running video call it is in the header. Labels under the circles.
+ * The row does not scroll: the gap shrinks to 4 dp, then the circles to 48 dp; reactions go first when a
+ * narrow window cannot hold all circles.
  */
 @Composable
 internal fun NovaHaloFixedControlRow(
@@ -763,32 +765,61 @@ internal fun NovaHaloFixedControlRow(
     onDroppableHidden: () -> Unit = {},
 ) {
     val glass = rememberNovaHaloGlassFlags()
+    val wide = isCallWideLayout()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(maxWidth.value, buttons.size)
+        val chrome = novaHaloButtonChrome(
+            windowWidthDp = maxWidth.value,
+            buttonCount = buttons.size,
+            primaryCount = novaHaloPrimaryCount(buttons),
+            wide = wide,
+        )
+        val innerWidth = chrome.contentWidthDp
+        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(innerWidth, buttons.size)
         val shown = if (dropped) buttons - droppableWhenNarrow else buttons
         if (dropped) SideEffect { onDroppableHidden() }
-        val fit = novaHaloFixedRow(maxWidth.value, shown.size)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (fit.even) {
-                Arrangement.SpaceEvenly
-            } else {
-                Arrangement.spacedBy(fit.gapDp.dp, Alignment.CenterHorizontally)
-            },
-            verticalAlignment = Alignment.CenterVertically,
+        val fit = novaHaloFixedRow(innerWidth, shown.size)
+        val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
+        val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
+        val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.CardFill
+        Box(
+            modifier = Modifier
+                .padding(horizontal = chrome.outerInsetDp.dp)
+                .widthIn(max = if (wide) NOVA_HALO_CARD_MAX_WIDTH_DP.dp else Dp.Unspecified)
+                .fillMaxWidth()
+                .graphicsLayer { clip = false }
+                .novaHaloCardShadow()
         ) {
-            shown.forEach { button ->
-                NovaHaloRoundButton(
-                    button = button,
-                    size = fit.buttonDp.dp,
-                    showLabel = false,
-                    labelLines = 0,
-                    glass = glass,
-                )
+            Box(modifier = Modifier.matchParentSize().clip(shape).background(fill).novaHaloGloss())
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .border(1.dp, borderColor, shape)
+                    .padding(
+                        horizontal = chrome.cardPadHDp.dp,
+                        vertical = NOVA_HALO_COMPACT_PAD_V_DP.dp,
+                    ),
+                horizontalArrangement = if (fit.even) {
+                    Arrangement.SpaceEvenly
+                } else {
+                    Arrangement.spacedBy(fit.gapDp.dp, Alignment.CenterHorizontally)
+                },
+                verticalAlignment = Alignment.Top,
+            ) {
+                shown.forEach { button ->
+                    NovaHaloRoundButton(
+                        button = button,
+                        size = fit.buttonDp.dp,
+                        showLabel = !chrome.fit.hideLabels,
+                        labelLines = 1,
+                        glass = glass,
+                    )
+                }
             }
         }
     }

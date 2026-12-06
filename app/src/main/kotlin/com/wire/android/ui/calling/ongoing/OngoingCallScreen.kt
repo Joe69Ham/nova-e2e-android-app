@@ -839,7 +839,7 @@ private fun CallingControls(
         listOfNotNull(mic, camera, speaker, reactions, end)
     }
     if (!designDSheet) {
-        // Video and group calls: one row of glass circles. No scroll, no Design D card.
+        // Video and group calls: one row in the Design D glass card (no E2E line, no blur over video).
         Column(modifier = modifier) {
             NovaHaloFixedControlRow(
                 buttons = buttons,
