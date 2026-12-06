@@ -885,6 +885,39 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenRingingOwnCall_whenNovaDeclineAndAnswerRace_thenExactlyOneWinsAndClosedStays() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(
+                    data = mapOf(Arrangement.conversationId to createCallMetadata().copy(callStatus = CallStatus.STARTED))
+                )
+            )
+            .arrange()
+
+        val declineWon = callRepository.claimCallStatus(Arrangement.conversationId, CallStatus.STARTED, CallStatus.CLOSED)
+        val secondClaim = callRepository.claimCallStatus(Arrangement.conversationId, CallStatus.STARTED, CallStatus.CLOSED)
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ANSWERED) // the late answer
+
+        assertTrue(declineWon)
+        assertFalse(secondClaim)
+        assertEquals(CallStatus.CLOSED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
+    fun givenAnsweredCall_whenNovaDeclineClaimsRinging_thenItLosesAndChangesNothing() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(
+                    data = mapOf(Arrangement.conversationId to createCallMetadata().copy(callStatus = CallStatus.ANSWERED))
+                )
+            )
+            .arrange()
+
+        assertFalse(callRepository.claimCallStatus(Arrangement.conversationId, CallStatus.STARTED, CallStatus.CLOSED))
+        assertEquals(CallStatus.ANSWERED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
     fun givenClosedCall_whenUpdatingToActiveStatus_thenKeepCallClosed() = runTest {
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(

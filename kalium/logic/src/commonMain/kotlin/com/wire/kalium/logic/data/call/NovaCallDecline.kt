@@ -21,17 +21,16 @@ package com.wire.kalium.logic.data.call
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
+import kotlin.time.Instant
 
 /**
  * Nova decline signal, wire format v1 (docs: grok-auftraege/anruf-ablehnen-klingeln-20261206/NOVA-REJECT-SCHEMA.md).
@@ -48,24 +47,47 @@ import kotlinx.serialization.json.booleanOrNull
  */
 internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
 
-    /** The last offer received in a conversation: who sent it, from which client, and its session id. */
-    data class IncomingOffer(val callerId: UserId, val callerClientId: ClientId, val sessid: String)
+    /** The newest offer received in a conversation: who sent it, from which client, when, and its session id. */
+    data class IncomingOffer(val callerId: UserId, val callerClientId: ClientId, val sessid: String, val time: Instant)
 
-    private val ownOffers = MutableStateFlow<Map<ConversationId, String>>(emptyMap())
+    private data class OwnOffers(
+        val current: Map<ConversationId, String> = emptyMap(),
+        /** Session ids already declined, so AVS re-sending the same offer cannot arm it again. */
+        val consumed: List<String> = emptyList(),
+    )
+
+    private val ownOffers = MutableStateFlow(OwnOffers())
     private val incomingOffers = MutableStateFlow<Map<ConversationId, IncomingOffer>>(emptyMap())
-    private val _declinedByCallee = MutableSharedFlow<ConversationId>(extraBufferCapacity = EVENT_BUFFER)
+    private val _declinedByCallee = MutableStateFlow<Set<ConversationId>>(emptySet())
 
-    /** Conversations whose own outgoing call the callee declined with a valid Nova signal, once per attempt. */
-    val declinedByCallee: SharedFlow<ConversationId> = _declinedByCallee.asSharedFlow()
+    /**
+     * Conversations whose last own outgoing call the callee declined with a valid Nova signal. Kept until the
+     * next own call starts there, so a screen that subscribes late still sees the reason.
+     */
+    val declinedByCallee: StateFlow<Set<ConversationId>> = _declinedByCallee.asStateFlow()
+
+    /**
+     * A call is being created in [conversationId]. The previous decline no longer describes it; for a new own
+     * call ([isOwnOutgoing]) the previous attempt's offer is forgotten too.
+     */
+    fun onCallCreated(conversationId: ConversationId, isOwnOutgoing: Boolean) {
+        if (isOwnOutgoing) ownOffers.update { it.copy(current = it.current - conversationId) }
+        _declinedByCallee.update { it - conversationId }
+    }
 
     /** This client sent an offer (SETUP or CONFSTART, not an answer) with [sessid] in [conversationId]. */
     fun onOwnOffer(conversationId: ConversationId, sessid: String) {
-        ownOffers.update { it.putBounded(conversationId, sessid) }
+        ownOffers.update { offers ->
+            if (sessid in offers.consumed) offers else offers.copy(current = offers.current.putBounded(conversationId, sessid))
+        }
     }
 
-    /** An offer from another user's client arrived in [conversationId]. */
+    /** An offer from another user's client arrived in [conversationId]; an older one never replaces a newer one. */
     fun onIncomingOffer(conversationId: ConversationId, offer: IncomingOffer) {
-        incomingOffers.update { it.putBounded(conversationId, offer) }
+        incomingOffers.update { offers ->
+            val known = offers[conversationId]
+            if (known != null && known.time > offer.time) offers else offers.putBounded(conversationId, offer)
+        }
     }
 
     /** Removes and returns the offer the local decline answers; null if none is known. */
@@ -78,19 +100,21 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
     }
 
     /**
-     * True exactly once for a decline that names the own offer in [conversationId]: the offer is consumed, so a
-     * duplicate or replayed signal for the same attempt finds nothing anymore.
+     * True exactly once for a decline that names the current own offer in [conversationId]: the offer is
+     * consumed and remembered, so a duplicate, a replay or a re-sent offer cannot match again.
      */
     fun consumeOwnOffer(conversationId: ConversationId, sessid: String): Boolean {
         while (true) {
-            val current = ownOffers.value
-            if (current[conversationId] != sessid) return false
-            if (ownOffers.compareAndSet(current, current - conversationId)) return true
+            val offers = ownOffers.value
+            if (offers.current[conversationId] != sessid) return false
+            val next = OwnOffers(current = offers.current - conversationId, consumed = (offers.consumed + sessid).takeLast(maxEntries))
+            if (ownOffers.compareAndSet(offers, next)) return true
         }
     }
 
-    fun notifyDeclinedByCallee(conversationId: ConversationId) {
-        _declinedByCallee.tryEmit(conversationId)
+    /** Records the reason before the native cleanup runs, so nothing later can replace it. */
+    fun markDeclinedByCallee(conversationId: ConversationId) {
+        _declinedByCallee.update { it + conversationId }
     }
 
     private fun <V> Map<ConversationId, V>.putBounded(key: ConversationId, value: V): Map<ConversationId, V> {
@@ -104,7 +128,6 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         const val TYPE = "NOVA_REJECT"
         const val VERSION = 1
         private const val MAX_ENTRIES = 32
-        private const val EVENT_BUFFER = 8
         private val OFFER_TYPES = setOf("SETUP", "CONFSTART")
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -119,7 +142,8 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         fun offerSessid(payload: String): String? = runCatching {
             json.decodeFromString(AvsMessage.serializer(), payload)
         }.getOrNull()?.takeIf { message ->
-            message.type in OFFER_TYPES && (message.resp as? JsonPrimitive)?.booleanOrNull != true
+            // Only a missing resp or the JSON boolean false marks an offer; anything else is not trusted.
+            message.type in OFFER_TYPES && (message.resp == null || message.resp == JsonPrimitive(false))
         }?.sessid?.takeIf { it.isNotBlank() }
     }
 

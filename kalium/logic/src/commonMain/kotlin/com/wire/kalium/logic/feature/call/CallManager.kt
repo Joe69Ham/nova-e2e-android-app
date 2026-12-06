@@ -50,6 +50,12 @@ internal interface CallManager {
     suspend fun answerCall(conversationId: ConversationId, isAudioCbr: Boolean, isVideoCall: Boolean = false)
     suspend fun endCall(conversationId: ConversationId)
     suspend fun rejectCall(conversationId: ConversationId)
+
+    /**
+     * Tells a Nova caller that this user declined the 1:1 call ringing in [conversationId] (NOVA-REJECT-SCHEMA v1).
+     * Call only after this client itself moved that call from INCOMING to REJECTED. Default: not supported.
+     */
+    suspend fun sendNovaDecline(conversationId: ConversationId) = Unit
     suspend fun muteCall(shouldMute: Boolean)
     suspend fun setVideoSendState(conversationId: ConversationId, videoState: VideoState)
     suspend fun requestVideoStreams(conversationId: ConversationId, callClients: CallClientList)

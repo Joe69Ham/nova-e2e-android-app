@@ -26,6 +26,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 class NovaCallDeclineTest {
 
@@ -50,6 +51,8 @@ class NovaCallDeclineTest {
         assertNull(NovaCallDecline.offerSessid("""{"type":"REJECT","sessid":"s5"}"""))
         assertNull(NovaCallDecline.offerSessid("""{"type":"SETUP","resp":false,"sessid":""}"""))
         assertNull(NovaCallDecline.offerSessid("garbage"))
+        assertNull(NovaCallDecline.offerSessid("""{"type":"SETUP","resp":[],"sessid":"s6"}"""))
+        assertNull(NovaCallDecline.offerSessid("""{"type":"SETUP","resp":"false","sessid":"s7"}"""))
     }
 
     @Test
@@ -62,14 +65,42 @@ class NovaCallDeclineTest {
         assertFalse(decline.consumeOwnOffer(OTHER_CONVERSATION, "second"))
         assertTrue(decline.consumeOwnOffer(CONVERSATION, "second"))
         assertFalse(decline.consumeOwnOffer(CONVERSATION, "second"))
+
+        decline.onOwnOffer(CONVERSATION, "second") // AVS re-sends the declined offer
+        assertFalse(decline.consumeOwnOffer(CONVERSATION, "second"))
+    }
+
+    @Test
+    fun givenNewOwnCall_whenCreated_thenThePreviousOfferAndDeclineAreForgotten() {
+        val decline = NovaCallDecline()
+        decline.onOwnOffer(CONVERSATION, "previous")
+        decline.markDeclinedByCallee(CONVERSATION)
+
+        decline.onCallCreated(CONVERSATION, isOwnOutgoing = true)
+
+        assertFalse(decline.consumeOwnOffer(CONVERSATION, "previous"))
+        assertTrue(decline.declinedByCallee.value.isEmpty())
+    }
+
+    @Test
+    fun givenIncomingCallCreated_whenItWasDeclinedBefore_thenTheDeclineIsForgottenButOwnOfferKept() {
+        val decline = NovaCallDecline()
+        decline.onOwnOffer(CONVERSATION, "own")
+        decline.markDeclinedByCallee(CONVERSATION)
+
+        decline.onCallCreated(CONVERSATION, isOwnOutgoing = false)
+
+        assertTrue(decline.declinedByCallee.value.isEmpty())
+        assertTrue(decline.consumeOwnOffer(CONVERSATION, "own"))
     }
 
     @Test
     fun givenIncomingOffer_whenTaking_thenTheLatestIsReturnedOnce() {
         val decline = NovaCallDecline()
-        val latest = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("caller-client"), "latest")
-        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "older"))
+        val latest = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("caller-client"), "latest", Instant.fromEpochSeconds(200))
+        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "older", time = Instant.fromEpochSeconds(100)))
         decline.onIncomingOffer(CONVERSATION, latest)
+        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "late-delivered-old", time = Instant.fromEpochSeconds(150)))
 
         assertEquals(latest, decline.takeIncomingOffer(CONVERSATION))
         assertNull(decline.takeIncomingOffer(CONVERSATION))

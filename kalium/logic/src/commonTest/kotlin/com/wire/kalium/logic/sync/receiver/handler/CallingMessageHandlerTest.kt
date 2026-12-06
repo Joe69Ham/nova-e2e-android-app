@@ -52,9 +52,6 @@ import dev.mokkery.mock
 import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -345,10 +342,11 @@ class CallingMessageHandlerTest {
         val content = callingContent(SETUP_OFFER)
         val (arrangement, handler) = Arrangement().arrange()
 
-        handler.handle(CALLER_MESSAGE.copy(content = content), content)
+        val message = CALLER_MESSAGE.copy(content = content)
+        handler.handle(message, content)
 
         assertEquals(
-            NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, "caller-session"),
+            NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, "caller-session", message.date),
             arrangement.novaCallDecline.takeIncomingOffer(TestCall.CONVERSATION_ID)
         )
     }
@@ -366,37 +364,55 @@ class CallingMessageHandlerTest {
     @Test
     fun givenValidNovaDecline_whenOwnOneOnOneCallRings_thenEndItExactlyOnceAndNeverPassItToAvs() = runTest {
         val (arrangement, handler) = Arrangement().withCall(ringingOwnCall()).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
-            .arrange()
+            .withClaim(true).arrange()
         arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
-        val declined = mutableListOf<ConversationId>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { arrangement.novaCallDecline.declinedByCallee.toList(declined) }
         val content = callingContent(NOVA_REJECT_V1)
 
         handler.handle(CALLER_MESSAGE.copy(content = content), content)
         handler.handle(CALLER_MESSAGE.copy(content = content), content) // duplicate or replay
+        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session") // AVS re-sends the same offer
+        handler.handle(CALLER_MESSAGE.copy(content = content), content)
 
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.claimCallStatus(TestCall.CONVERSATION_ID, CallStatus.STARTED, CallStatus.CLOSED)
+        }
         verifySuspend(VerifyMode.exactly(1)) { arrangement.endCall(TestCall.CONVERSATION_ID) }
         verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
-        assertEquals(listOf(TestCall.CONVERSATION_ID), declined)
+        assertEquals(setOf(TestCall.CONVERSATION_ID), arrangement.novaCallDecline.declinedByCallee.value)
+    }
+
+    @Test
+    fun givenAnswerWinsTheCallLockFirst_whenNovaDeclineArrives_thenTheCallKeepsRunning() = runTest {
+        // The answer took the per-call lock first (STARTED -> ANSWERED), so the claim fails.
+        val (arrangement, handler) = Arrangement().withCall(ringingOwnCall()).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
+            .withClaim(false).arrange()
+        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+        val content = callingContent(NOVA_REJECT_V1)
+
+        handler.handle(CALLER_MESSAGE.copy(content = content), content)
+
+        verifySuspend(VerifyMode.not) { arrangement.endCall(any()) }
+        assertTrue(arrangement.novaCallDecline.declinedByCallee.value.isEmpty())
     }
 
     @Test
     fun givenNovaDeclineThatDoesNotQualify_whenHandling_thenIgnoreItAndKeepTheOffer() = runTest {
         val cases = listOf(
             "other attempt" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("caller-session", "older-session"), CALLER_MESSAGE),
-            "answered" to Triple(ringingOwnCall().copy(callStatus = CallStatus.ANSWERED), NOVA_REJECT_V1, CALLER_MESSAGE),
             "incoming, not own" to Triple(
                 ringingOwnCall().copy(callStatus = CallStatus.INCOMING, callerId = TestUser.OTHER_USER_ID), NOVA_REJECT_V1, CALLER_MESSAGE
             ),
             "group" to Triple(ringingOwnCall().copy(conversationType = Conversation.Type.Group.Regular), NOVA_REJECT_V1, CALLER_MESSAGE),
             "no call" to Triple(null, NOVA_REJECT_V1, CALLER_MESSAGE),
             "newer version" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":2"), CALLER_MESSAGE),
+            "version as text" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":\"x\""), CALLER_MESSAGE),
             "from own client" to Triple(ringingOwnCall(), NOVA_REJECT_V1, OWN_OTHER_CLIENT_MESSAGE),
             "third user" to Triple(ringingOwnCall(), NOVA_REJECT_V1, CALLER_MESSAGE.copy(senderUserId = THIRD_USER)),
         )
         cases.forEach { (name, case) ->
             val (call, payload, message) = case
-            val (arrangement, handler) = Arrangement().withCall(call).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID).arrange()
+            val (arrangement, handler) = Arrangement().withCall(call).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
+                .withClaim(true).arrange()
             arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
             val content = callingContent(payload)
 
@@ -424,6 +440,10 @@ class CallingMessageHandlerTest {
 
         fun withCall(call: CallMetadata?) = apply {
             every { callRepository.getCallMetadata(any()) } returns call
+        }
+
+        fun withClaim(result: Boolean) = apply {
+            everySuspend { callRepository.claimCallStatus(any(), any(), any()) } returns result
         }
 
         fun withMembers(vararg members: UserId) = apply {

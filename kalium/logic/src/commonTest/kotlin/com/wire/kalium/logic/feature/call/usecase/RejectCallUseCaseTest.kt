@@ -18,6 +18,7 @@
 
 package com.wire.kalium.logic.feature.call.usecase
 
+import dev.mokkery.matcher.any
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
@@ -57,6 +58,7 @@ class RejectCallUseCaseTest {
         everySuspend {
             callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
         } returns (Unit)
+        everySuspend { callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED) } returns false
 
         rejectCallUseCase.invoke(conversationId)
 
@@ -67,6 +69,22 @@ class RejectCallUseCaseTest {
         verifySuspend(VerifyMode.exactly(1)) {
             callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
         }
+        verifySuspend(VerifyMode.not) { callManager.sendNovaDecline(any()) }
+    }
+
+    @Test
+    fun givenCallStillRinging_whenRejecting_thenClaimItAndTellTheCallerAfterAvsOnce() = runTest(TestKaliumDispatcher.main) {
+        val conversationId = ConversationId("someone", "wire.com")
+        everySuspend { callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED) } returns true
+
+        rejectCallUseCase.invoke(conversationId)
+
+        verifySuspend(VerifyMode.order) {
+            callRepository.claimCallStatus(conversationId, CallStatus.INCOMING, CallStatus.REJECTED)
+            callManager.rejectCall(conversationId)
+            callManager.sendNovaDecline(conversationId)
+        }
+        verifySuspend(VerifyMode.not) { callRepository.updateCallStatusById(any(), any()) }
     }
 
 }

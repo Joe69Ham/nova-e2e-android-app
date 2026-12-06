@@ -223,6 +223,9 @@ internal class ReceivedMessageHandler(
         val value = content.decodeCallingValue(callingJson).getOrNull() ?: return
         // The NSE has no active call. Remote mute, like in-call reactions, has no durable effect.
         if (value.type == "REMOTEMUTE") return
+        // Nova decline signal (NOVA-REJECT-SCHEMA v1): only the live CallingMessageHandler may act on it, against
+        // the ringing attempt. It must never be journaled for AVS; dropping it here keeps the normal timeout.
+        if (value.type == NOVA_DECLINE_TYPE) return
         // Match the shared app's authorization: only our own devices can address another
         // conversation through the calling payload (for example, rejecting via SELF).
         val targetId = if (message.senderUserId == selfUserId) content.conversationId?.toDao() ?: carrier.id else carrier.id
@@ -621,3 +624,6 @@ data class ReceivedMessageResult(
 enum class ReceivedNotificationType { MESSAGE, CONVERSATION_DELETED, CONNECTION_REQUEST }
 
 private val callingJson = Json { ignoreUnknownKeys = true }
+
+/** Same value as NovaCallDecline.TYPE in kalium logic, which this module cannot depend on. */
+private const val NOVA_DECLINE_TYPE = "NOVA_REJECT"

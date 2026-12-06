@@ -17,6 +17,7 @@
  */
 package com.wire.kalium.logic.feature.call.scenario
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.calling.CallClosedReason
 import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.logic.data.call.CallMetadata
@@ -77,6 +78,25 @@ class OnCloseCallTest {
             verifySuspend(VerifyMode.not) {
                 arrangement.callRepository.leaveMlsConference(conversationId)
             }
+        }
+
+    @Test
+    fun givenOwnCallDeclinedByCalleeWithNovaSignal_whenAvsClosesIt_thenDoNotPersistMissedCall() =
+        testScope.runTest {
+            // Without the decline this state would persist a missed call (closed, never established).
+            val closedUnanswered = callMetadata.copy(callStatus = CallStatus.CLOSED, establishedTime = null, callAnsweredElsewhere = false)
+            val (withoutDecline, plainClose) = Arrangement(testScope).withGetCallMetadata(closedUnanswered).arrange()
+            plainClose.onClosedCall(CallClosedReason.NORMAL.avsValue, conversationIdString, time, userIdString, clientId, null)
+            yield()
+            verifySuspend(VerifyMode.exactly(1)) { withoutDecline.callRepository.persistMissedCall(conversationId) }
+
+            val (arrangement, onCloseCall) = Arrangement(testScope).withGetCallMetadata(closedUnanswered).arrange()
+            arrangement.novaCallDecline.markDeclinedByCallee(conversationId)
+
+            onCloseCall.onClosedCall(CallClosedReason.NORMAL.avsValue, conversationIdString, time, userIdString, clientId, null)
+            yield()
+
+            verifySuspend(VerifyMode.not) { arrangement.callRepository.persistMissedCall(conversationId) }
         }
 
     @Test
@@ -469,9 +489,12 @@ class OnCloseCallTest {
         val createAndPersistRecentlyEndedCallMetadata = mock<CreateAndPersistRecentlyEndedCallMetadataUseCase>(mode = MockMode.autoUnit)
         val qualifiedIdMapper = QualifiedIdMapper(TestUser.SELF.id)
 
+        val novaCallDecline = NovaCallDecline()
+
         init {
             withGetCallMetadata(callMetadata)
             withNetworkState(NetworkState.ConnectedWithInternet)
+            every { callRepository.novaCallDecline } returns novaCallDecline
         }
 
         fun arrange() = this to OnCloseCall(

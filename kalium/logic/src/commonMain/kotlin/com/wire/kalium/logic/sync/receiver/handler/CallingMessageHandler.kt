@@ -96,15 +96,17 @@ internal class CallingMessageHandlerImpl internal constructor(
         val sessid = NovaCallDecline.offerSessid(content.value) ?: return
         callRepository.novaCallDecline.onIncomingOffer(
             conversationId,
-            NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid)
+            NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid, message.date)
         )
     }
 
     /**
-     * The callee declined. Ends the own outgoing 1:1 call only if it is still ringing, the sender is the other
-     * member of that 1:1 and the signal names this client's own offer (NOVA-REJECT-SCHEMA v1). Anything else,
-     * including duplicates and replays, is ignored.
+     * The callee declined. Ends the own outgoing 1:1 call only if the sender is the other member of that 1:1,
+     * the signal names this client's current offer and the call is still ringing (NOVA-REJECT-SCHEMA v1).
+     * The last step claims STARTED -> CLOSED under the call's lock, the same lock an answer (ANSWERED) takes,
+     * so exactly one of them wins; CLOSED cannot be overwritten afterwards. Anything else is ignored.
      */
+    @Suppress("ReturnCount")
     private suspend fun handleNovaDecline(
         message: Message.Signaling,
         content: MessageContent.Calling,
@@ -112,18 +114,14 @@ internal class CallingMessageHandlerImpl internal constructor(
     ) {
         val signal = NovaCallDecline.decodeSignal(content.value)
         val sessid = signal?.sessid?.takeIf { it.isNotBlank() }
-        if (sessid == null || signal.version != NovaCallDecline.VERSION) {
+        if (signal == null || sessid == null || signal.version != NovaCallDecline.VERSION) {
             callingLogger.i("$tagWithUserId: Nova decline ignored: unsupported or incomplete")
             return
         }
         if (message.isSelfMessage || message.senderUserId == selfUserId) return
         val call = callRepository.getCallMetadata(conversationId)
-        val isOwnRingingOneOnOne = call != null &&
-                call.conversationType == Conversation.Type.OneOnOne &&
-                call.callStatus == CallStatus.STARTED &&
-                call.callerId == selfUserId
-        if (!isOwnRingingOneOnOne) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: no own ringing 1:1 call")
+        if (call == null || call.conversationType != Conversation.Type.OneOnOne || call.callerId != selfUserId) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: no own 1:1 call")
             return
         }
         val members = conversationRepository.getConversationMembers(conversationId).getOrNull()?.toSet()
@@ -135,9 +133,12 @@ internal class CallingMessageHandlerImpl internal constructor(
             callingLogger.i("$tagWithUserId: Nova decline ignored: not the current offer")
             return
         }
+        if (!callRepository.claimCallStatus(conversationId, expected = CallStatus.STARTED, status = CallStatus.CLOSED)) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: call no longer ringing")
+            return
+        }
         callingLogger.i("$tagWithUserId: Nova decline accepted, ending the ringing call")
-        // The reason is published before the native cleanup, so a later AVS close cannot replace it.
-        callRepository.novaCallDecline.notifyDeclinedByCallee(conversationId)
+        callRepository.novaCallDecline.markDeclinedByCallee(conversationId)
         endCall(conversationId)
     }
 

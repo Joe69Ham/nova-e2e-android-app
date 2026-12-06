@@ -148,6 +148,13 @@ internal interface CallRepository {
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
+
+    /**
+     * Sets [status] only if the call in [conversationId] is currently [expected], under the same per-conversation
+     * lock as [updateCallStatusById]. Returns whether it did. Used where a transition must win exactly once,
+     * e.g. a Nova decline against an answer.
+     */
+    suspend fun claimCallStatus(conversationId: ConversationId, expected: CallStatus, status: CallStatus): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
@@ -333,6 +340,8 @@ internal class CallDataSource(
             )
         }
     ) {
+        // A new attempt: an offer or decline of the previous attempt must never match or describe it.
+        novaCallDecline.onCallCreated(conversationId, isOwnOutgoing = status == CallStatus.STARTED)
         val conversation = conversationRepository.getConversationById(conversationId).fold(
             fnL = {
                 callingLogger.w("[CallRepository][createCall] -> Conversation not found: ${conversationId.toLogString()}")
@@ -445,6 +454,17 @@ internal class CallDataSource(
             return@withLock
         }
 
+        applyCallStatus(conversationId, status)
+    }
+
+    override suspend fun claimCallStatus(conversationId: ConversationId, expected: CallStatus, status: CallStatus): Boolean =
+        mutexProvider.withLock(conversationId) {
+            if (_callMetadataProfile.value[conversationId]?.callStatus != expected) return@withLock false
+            applyCallStatus(conversationId, status)
+            true
+        }
+
+    private suspend fun applyCallStatus(conversationId: ConversationId, status: CallStatus) {
         updateCallStatusInDatabaseById(conversationId, status)
 
         _callMetadataProfile.update(conversationId) { metadata ->

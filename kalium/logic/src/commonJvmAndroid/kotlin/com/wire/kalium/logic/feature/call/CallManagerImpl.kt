@@ -479,19 +479,18 @@ internal class CallManagerImpl internal constructor(
             inst = deferredHandle.await(),
             conversationId = federatedIdMapper.parseToFederatedId(conversationId)
         )
-        sendNovaDeclineToCaller(conversationId)
     }
 
     /**
      * Tells a Nova caller right away that this user declined, so its ringing stops (NOVA-REJECT-SCHEMA v1).
-     * Only for a 1:1 call that this client was offered and is declining by an explicit tap; the signal names
+     * The caller of [sendNovaDecline] guarantees that this client itself just ended the ringing. The signal names
      * the caller's own offer and goes only to the caller's offering client (Proteus) or into the 1:1 (MLS).
      */
-    private suspend fun sendNovaDeclineToCaller(conversationId: ConversationId) {
+    override suspend fun sendNovaDecline(conversationId: ConversationId) {
         val offer = callRepository.novaCallDecline.takeIncomingOffer(conversationId) ?: return
         val metadata = callRepository.getCallMetadata(conversationId)
         val isDecliningOneOnOne = metadata?.conversationType == Conversation.Type.OneOnOne &&
-                metadata.callStatus in DECLINABLE_STATUSES &&
+                metadata.callStatus == CallStatus.REJECTED &&
                 metadata.callerId == offer.callerId
         if (!isDecliningOneOnOne) return
         callingMessageSender.sendNovaSignal(
@@ -810,9 +809,6 @@ internal class CallManagerImpl internal constructor(
         internal const val TAG = "CallManager"
         internal const val DEFAULT_NETWORK_QUALITY_INTERVAL_SECONDS = 5
         internal const val UTF8_ENCODING = "UTF-8"
-
-        /** RejectCallUseCase marks the call REJECTED just before AVS is told; a still ringing call is INCOMING. */
-        private val DECLINABLE_STATUSES = setOf(CallStatus.INCOMING, CallStatus.REJECTED)
 
         /** About 30 s in total: covers a short network loss while the caller is still ringing. */
         internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)
