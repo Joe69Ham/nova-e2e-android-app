@@ -34,6 +34,8 @@ import com.wire.kalium.messaging.sending.MessageSender
 import com.wire.kalium.common.functional.Either
 import com.wire.kalium.common.functional.flatMap
 import com.wire.kalium.common.functional.foldToEitherWhileRight
+import com.wire.kalium.common.functional.onFailure
+import com.wire.kalium.common.functional.onSuccess
 import com.wire.kalium.messaging.sending.MessageTarget
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +57,18 @@ internal interface CallingMessageSender {
         avsSelfUserId: UserId,
         avsSelfClientId: ClientId,
         messageTarget: CallingMessageTarget,
+    )
+
+    /**
+     * Sends a Nova-only calling payload (no AVS request behind it, so AVS gets no wcall_resp).
+     * Best-effort: a failure is only logged.
+     */
+    fun sendNovaSignal(
+        conversationId: ConversationId,
+        messageString: String,
+        selfUserId: UserId,
+        selfClientId: ClientId,
+        messageTarget: MessageTarget,
     )
 }
 
@@ -94,6 +108,20 @@ internal fun CallingMessageSender(
                     messageTarget,
                 )
             )
+        }
+    }
+
+    override fun sendNovaSignal(
+        conversationId: ConversationId,
+        messageString: String,
+        selfUserId: UserId,
+        selfClientId: ClientId,
+        messageTarget: MessageTarget,
+    ) {
+        callingScope.launch {
+            sendCallingMessage(conversationId, selfUserId, selfClientId, messageString, messageTarget, conversationId)
+                .onFailure { logger.w("Nova signal not sent: ${it::class.simpleName}") }
+                .onSuccess { logger.i("Nova signal sent") }
         }
     }
 

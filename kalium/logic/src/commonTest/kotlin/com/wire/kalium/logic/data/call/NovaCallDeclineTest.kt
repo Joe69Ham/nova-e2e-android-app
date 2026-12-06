@@ -1,0 +1,97 @@
+/*
+ * Nova E2E
+ * Copyright (C) 2026 Avegando AI Labs LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+
+package com.wire.kalium.logic.data.call
+
+import com.wire.kalium.logic.data.conversation.ClientId
+import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.framework.TestUser
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NovaCallDeclineTest {
+
+    @Test
+    fun givenSessid_whenEncoding_thenItIsExactlyTheSharedV1Example() {
+        assertEquals(EXAMPLE_V1, NovaCallDecline.encode("caller-session"))
+    }
+
+    @Test
+    fun givenSharedV1Example_whenDecoding_thenAllFieldsAreRead() {
+        assertEquals(NovaCallDecline.Signal("NOVA_REJECT", 1, "caller-session"), NovaCallDecline.decodeSignal(EXAMPLE_V1))
+        assertNull(NovaCallDecline.decodeSignal("""{"type":"REJECT","sessid":"x"}"""))
+        assertNull(NovaCallDecline.decodeSignal("not json"))
+    }
+
+    @Test
+    fun givenAvsMessages_whenReadingTheOfferSessid_thenOnlyOffersCount() {
+        assertEquals("s1", NovaCallDecline.offerSessid("""{"version":"3.0","type":"SETUP","resp":false,"sessid":"s1"}"""))
+        assertEquals("s2", NovaCallDecline.offerSessid("""{"type":"SETUP","sessid":"s2"}"""))
+        assertEquals("s3", NovaCallDecline.offerSessid("""{"type":"CONFSTART","resp":false,"sessid":"s3","props":{}}"""))
+        assertNull(NovaCallDecline.offerSessid("""{"type":"SETUP","resp":true,"sessid":"s4"}"""))
+        assertNull(NovaCallDecline.offerSessid("""{"type":"REJECT","sessid":"s5"}"""))
+        assertNull(NovaCallDecline.offerSessid("""{"type":"SETUP","resp":false,"sessid":""}"""))
+        assertNull(NovaCallDecline.offerSessid("garbage"))
+    }
+
+    @Test
+    fun givenOwnOffer_whenConsuming_thenOnlyTheSameAttemptMatchesAndOnlyOnce() {
+        val decline = NovaCallDecline()
+        decline.onOwnOffer(CONVERSATION, "first")
+        decline.onOwnOffer(CONVERSATION, "second")
+
+        assertFalse(decline.consumeOwnOffer(CONVERSATION, "first"))
+        assertFalse(decline.consumeOwnOffer(OTHER_CONVERSATION, "second"))
+        assertTrue(decline.consumeOwnOffer(CONVERSATION, "second"))
+        assertFalse(decline.consumeOwnOffer(CONVERSATION, "second"))
+    }
+
+    @Test
+    fun givenIncomingOffer_whenTaking_thenTheLatestIsReturnedOnce() {
+        val decline = NovaCallDecline()
+        val latest = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("caller-client"), "latest")
+        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "older"))
+        decline.onIncomingOffer(CONVERSATION, latest)
+
+        assertEquals(latest, decline.takeIncomingOffer(CONVERSATION))
+        assertNull(decline.takeIncomingOffer(CONVERSATION))
+    }
+
+    @Test
+    fun givenMoreConversationsThanTheLimit_whenRemembering_thenTheOldestIsDropped() {
+        val decline = NovaCallDecline(maxEntries = 2)
+        decline.onOwnOffer(conversation(1), "a")
+        decline.onOwnOffer(conversation(2), "b")
+        decline.onOwnOffer(conversation(3), "c")
+
+        assertFalse(decline.consumeOwnOffer(conversation(1), "a"))
+        assertTrue(decline.consumeOwnOffer(conversation(2), "b"))
+        assertTrue(decline.consumeOwnOffer(conversation(3), "c"))
+    }
+
+    private companion object {
+        /** Identical to nova-reject-v1-beispiel.json (shared with iOS). */
+        const val EXAMPLE_V1 = """{"type":"NOVA_REJECT","nova_v":1,"sessid":"caller-session"}"""
+        val CONVERSATION = conversation(0)
+        val OTHER_CONVERSATION = conversation(99)
+        fun conversation(index: Int) = ConversationId("conversation-$index", "domain")
+    }
+}

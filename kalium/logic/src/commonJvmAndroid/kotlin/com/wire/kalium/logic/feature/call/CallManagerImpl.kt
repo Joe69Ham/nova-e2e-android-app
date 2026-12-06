@@ -43,6 +43,7 @@ import com.wire.kalium.logic.data.call.CallClientList
 import com.wire.kalium.logic.data.call.CallHelperImpl
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.logic.data.call.CallType
 import com.wire.kalium.logic.data.call.EpochInfo
 import com.wire.kalium.logic.data.call.Participant
@@ -53,6 +54,7 @@ import com.wire.kalium.logic.data.call.mapper.CallMapper
 import com.wire.kalium.logic.data.call.mapper.ParticipantMapperImpl
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.Conversation
+import com.wire.kalium.logic.data.conversation.Recipient
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
 import com.wire.kalium.logic.data.id.FederatedIdMapper
@@ -85,6 +87,7 @@ import com.wire.kalium.logic.util.ServerTimeHandler
 import com.wire.kalium.logic.util.ServerTimeHandlerImpl
 import com.wire.kalium.logic.util.toInt
 import com.wire.kalium.messaging.sending.MessageSender
+import com.wire.kalium.messaging.sending.MessageTarget
 import com.wire.kalium.network.NetworkStateObserver
 import com.wire.kalium.network.tools.KtxSerializer
 import com.wire.kalium.util.KaliumDispatcher
@@ -224,7 +227,8 @@ internal class CallManagerImpl internal constructor(
                     selfClientId = selfClientId,
                     callMapper = callMapper,
                     callingMessageSender = callingMessageSender,
-                    jsonDecoder = jsonDecoder
+                    jsonDecoder = jsonDecoder,
+                    novaCallDecline = callRepository.novaCallDecline
                 ).keepingStrongReference(),
                 sftRequestHandler = OnSFTRequest(deferredHandle, calling, callRepository, scope, networkStateObserver)
                     .keepingStrongReference(),
@@ -474,6 +478,28 @@ internal class CallManagerImpl internal constructor(
         wcall_reject(
             inst = deferredHandle.await(),
             conversationId = federatedIdMapper.parseToFederatedId(conversationId)
+        )
+        sendNovaDeclineToCaller(conversationId)
+    }
+
+    /**
+     * Tells a Nova caller right away that this user declined, so its ringing stops (NOVA-REJECT-SCHEMA v1).
+     * Only for a 1:1 call that this client was offered and is declining by an explicit tap; the signal names
+     * the caller's own offer and goes only to the caller's offering client (Proteus) or into the 1:1 (MLS).
+     */
+    private suspend fun sendNovaDeclineToCaller(conversationId: ConversationId) {
+        val offer = callRepository.novaCallDecline.takeIncomingOffer(conversationId) ?: return
+        val metadata = callRepository.getCallMetadata(conversationId)
+        val isDecliningOneOnOne = metadata?.conversationType == Conversation.Type.OneOnOne &&
+                metadata.callStatus in DECLINABLE_STATUSES &&
+                metadata.callerId == offer.callerId
+        if (!isDecliningOneOnOne) return
+        callingMessageSender.sendNovaSignal(
+            conversationId = conversationId,
+            messageString = NovaCallDecline.encode(offer.sessid),
+            selfUserId = selfUserId,
+            selfClientId = clientId.await(),
+            messageTarget = MessageTarget.Client(listOf(Recipient(offer.callerId, listOf(offer.callerClientId)))),
         )
     }
 
@@ -784,6 +810,9 @@ internal class CallManagerImpl internal constructor(
         internal const val TAG = "CallManager"
         internal const val DEFAULT_NETWORK_QUALITY_INTERVAL_SECONDS = 5
         internal const val UTF8_ENCODING = "UTF-8"
+
+        /** RejectCallUseCase marks the call REJECTED just before AVS is told; a still ringing call is INCOMING. */
+        private val DECLINABLE_STATUSES = setOf(CallStatus.INCOMING, CallStatus.REJECTED)
 
         /** About 30 s in total: covers a short network loss while the caller is still ringing. */
         internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)

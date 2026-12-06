@@ -22,7 +22,11 @@ import com.wire.kalium.common.functional.getOrNull
 import com.wire.kalium.common.functional.right
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
+import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
+import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallDecline
+import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
@@ -30,8 +34,10 @@ import com.wire.kalium.logic.data.id.CurrentClientIdProvider
 import com.wire.kalium.logic.data.message.Message
 import com.wire.kalium.logic.data.message.MessageContent
 import com.wire.kalium.logic.data.message.decodeCallingValue
+import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
+import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.framework.TestCall
 import com.wire.kalium.logic.framework.TestClient
@@ -46,7 +52,13 @@ import dev.mokkery.mock
 import dev.mokkery.verify
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.verifySuspend
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.test.Test
 
@@ -328,6 +340,76 @@ class CallingMessageHandlerTest {
         verify(VerifyMode.not) { arrangement.callRepository.noteCallHandledOnAnotherSelfClient(any(), any()) }
     }
 
+    @Test
+    fun givenIncomingOfferFromCaller_whenHandling_thenRememberItForANovaDecline() = runTest {
+        val content = callingContent(SETUP_OFFER)
+        val (arrangement, handler) = Arrangement().arrange()
+
+        handler.handle(CALLER_MESSAGE.copy(content = content), content)
+
+        assertEquals(
+            NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, "caller-session"),
+            arrangement.novaCallDecline.takeIncomingOffer(TestCall.CONVERSATION_ID)
+        )
+    }
+
+    @Test
+    fun givenOwnOrAnswerSetup_whenHandling_thenNoOfferIsRememberedForANovaDecline() = runTest {
+        val (arrangement, handler) = Arrangement().arrange()
+
+        callingContent(SETUP_ANSWER).let { handler.handle(CALLER_MESSAGE.copy(content = it), it) }
+        callingContent(SETUP_OFFER).let { handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = it), it) }
+
+        assertNull(arrangement.novaCallDecline.takeIncomingOffer(TestCall.CONVERSATION_ID))
+    }
+
+    @Test
+    fun givenValidNovaDecline_whenOwnOneOnOneCallRings_thenEndItExactlyOnceAndNeverPassItToAvs() = runTest {
+        val (arrangement, handler) = Arrangement().withCall(ringingOwnCall()).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID)
+            .arrange()
+        arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+        val declined = mutableListOf<ConversationId>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { arrangement.novaCallDecline.declinedByCallee.toList(declined) }
+        val content = callingContent(NOVA_REJECT_V1)
+
+        handler.handle(CALLER_MESSAGE.copy(content = content), content)
+        handler.handle(CALLER_MESSAGE.copy(content = content), content) // duplicate or replay
+
+        verifySuspend(VerifyMode.exactly(1)) { arrangement.endCall(TestCall.CONVERSATION_ID) }
+        verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+        assertEquals(listOf(TestCall.CONVERSATION_ID), declined)
+    }
+
+    @Test
+    fun givenNovaDeclineThatDoesNotQualify_whenHandling_thenIgnoreItAndKeepTheOffer() = runTest {
+        val cases = listOf(
+            "other attempt" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("caller-session", "older-session"), CALLER_MESSAGE),
+            "answered" to Triple(ringingOwnCall().copy(callStatus = CallStatus.ANSWERED), NOVA_REJECT_V1, CALLER_MESSAGE),
+            "incoming, not own" to Triple(
+                ringingOwnCall().copy(callStatus = CallStatus.INCOMING, callerId = TestUser.OTHER_USER_ID), NOVA_REJECT_V1, CALLER_MESSAGE
+            ),
+            "group" to Triple(ringingOwnCall().copy(conversationType = Conversation.Type.Group.Regular), NOVA_REJECT_V1, CALLER_MESSAGE),
+            "no call" to Triple(null, NOVA_REJECT_V1, CALLER_MESSAGE),
+            "newer version" to Triple(ringingOwnCall(), NOVA_REJECT_V1.replace("\"nova_v\":1", "\"nova_v\":2"), CALLER_MESSAGE),
+            "from own client" to Triple(ringingOwnCall(), NOVA_REJECT_V1, OWN_OTHER_CLIENT_MESSAGE),
+            "third user" to Triple(ringingOwnCall(), NOVA_REJECT_V1, CALLER_MESSAGE.copy(senderUserId = THIRD_USER)),
+        )
+        cases.forEach { (name, case) ->
+            val (call, payload, message) = case
+            val (arrangement, handler) = Arrangement().withCall(call).withMembers(TestUser.SELF.id, TestUser.OTHER_USER_ID).arrange()
+            arrangement.novaCallDecline.onOwnOffer(TestCall.CONVERSATION_ID, "caller-session")
+            val content = callingContent(payload)
+
+            handler.handle(message.copy(content = content), content)
+
+            verifySuspend(VerifyMode.not) { arrangement.endCall(any()) }
+            verifySuspend(VerifyMode.not) { arrangement.callManager.onCallingMessageReceived(any(), any()) }
+            assertTrue(arrangement.novaCallDecline.consumeOwnOffer(TestCall.CONVERSATION_ID, "caller-session"), name)
+        }
+    }
+
+    private fun ringingOwnCall() = TestCall.oneOnOneCallMetadata().copy(callStatus = CallStatus.STARTED, callerId = TestUser.SELF.id)
+
     private inner class Arrangement {
 
         val currentClientIdProvider: CurrentClientIdProvider = mock(MockMode.autoUnit)
@@ -337,6 +419,16 @@ class CallingMessageHandlerTest {
         val muteCallUseCase: MuteCallUseCase = mock(MockMode.autoUnit)
         val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = mock(MockMode.autoUnit)
         val callRepository: CallRepository = mock(MockMode.autoUnit)
+        val endCall: EndCallUseCase = mock(MockMode.autoUnit)
+        val novaCallDecline = NovaCallDecline()
+
+        fun withCall(call: CallMetadata?) = apply {
+            every { callRepository.getCallMetadata(any()) } returns call
+        }
+
+        fun withMembers(vararg members: UserId) = apply {
+            everySuspend { conversationRepository.getConversationMembers(any()) } returns members.toList().right()
+        }
 
         fun withShouldRemoteMuteCheckerReturning(shouldRemoteMute: Boolean) = apply {
             everySuspend {
@@ -359,6 +451,7 @@ class CallingMessageHandlerTest {
         init {
             withCurrentClientIdProviderReturning(TestClient.CLIENT_ID)
             withIsConversationMemberAdminReturning(false)
+            every { callRepository.novaCallDecline } returns novaCallDecline
         }
 
         fun arrange() = this to CallingMessageHandlerImpl(
@@ -369,6 +462,7 @@ class CallingMessageHandlerTest {
             callModerationActionsRepository = callModerationActionsRepository,
             muteCall = muteCallUseCase,
             callRepository = callRepository,
+            endCall = endCall,
             shouldRemoteMuteChecker = shouldRemoteMuteChecker,
         )
     }
@@ -377,6 +471,9 @@ class CallingMessageHandlerTest {
         // Realistic econn ids: answer and REJECT carry the answering client's own session, not the caller's.
         const val SETUP_OFFER = """{"version":"3.0","type":"SETUP","resp":false,"sessid":"caller-session"}"""
         const val SETUP_ANSWER = """{"version":"3.0","type":"SETUP","resp":true,"sessid":"answering-client-session"}"""
+        /** Identical to nova-reject-v1-beispiel.json, which iOS tests against too. */
+        const val NOVA_REJECT_V1 = """{"type":"NOVA_REJECT","nova_v":1,"sessid":"caller-session"}"""
+        val THIRD_USER = TestUser.USER_ID.copy(value = "thirdValue")
         const val REJECT = """{"version":"3.0","type":"REJECT","resp":false,"sessid":"answering-client-session"}"""
         val OTHER_OWN_CLIENT = ClientId("other-own-client")
 

@@ -79,7 +79,7 @@ class InvalidApplicationMessageSyncTest {
         val applications = mock<ApplicationMessageHandler>(MockMode.autoUnit)
         val calling = CallingMessageHandlerImpl(
             TestUser.SELF.id, mock(), lazy { mock(MockMode.autoUnit) }, conversationRepository, mock(), mock(),
-            mock(MockMode.autoUnit),
+            mock(MockMode.autoUnit), mock(MockMode.autoUnit),
         )
         everySuspend { conversationRepository.getConversationProtocolInfo(any()) } returns Either.Right(TestConversation.MLS_PROTOCOL_INFO)
         everySuspend { mlsRepository.decryptMessage(any(), any(), any()) } calls { call ->

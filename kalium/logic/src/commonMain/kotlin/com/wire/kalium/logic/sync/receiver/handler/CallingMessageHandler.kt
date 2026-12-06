@@ -24,6 +24,9 @@ import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
 import com.wire.kalium.logic.data.call.CallRepository
+import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallDecline
+import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
@@ -34,6 +37,7 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteChecker
 import com.wire.kalium.logic.feature.call.ShouldRemoteMuteCheckerImpl
+import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
@@ -55,6 +59,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     private val callModerationActionsRepository: CallModerationActionsRepository,
     private val muteCall: MuteCallUseCase,
     private val callRepository: CallRepository,
+    private val endCall: EndCallUseCase,
     private val shouldRemoteMuteChecker: ShouldRemoteMuteChecker = ShouldRemoteMuteCheckerImpl(),
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : CallingMessageHandler {
@@ -74,11 +79,66 @@ internal class CallingMessageHandlerImpl internal constructor(
                 callingValue = callingValue
             )
 
+            // Nova-only; never handed to AVS, whatever the outcome.
+            NovaCallDecline.TYPE -> handleNovaDecline(message, content, targetConversationId)
+
             else -> {
                 callManager.value.onCallingMessageReceived(message = message, content = content)
                 noteForMissedCallCheck(message, content, targetConversationId)
+                noteForNovaDecline(message, content, targetConversationId)
             }
         }
+    }
+
+    /** Remembers an offer from another user's client, so a local decline can name exactly that attempt. */
+    private fun noteForNovaDecline(message: Message.Signaling, content: MessageContent.Calling, conversationId: ConversationId) {
+        if (message.isSelfMessage || message.senderUserId == selfUserId) return
+        val sessid = NovaCallDecline.offerSessid(content.value) ?: return
+        callRepository.novaCallDecline.onIncomingOffer(
+            conversationId,
+            NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid)
+        )
+    }
+
+    /**
+     * The callee declined. Ends the own outgoing 1:1 call only if it is still ringing, the sender is the other
+     * member of that 1:1 and the signal names this client's own offer (NOVA-REJECT-SCHEMA v1). Anything else,
+     * including duplicates and replays, is ignored.
+     */
+    private suspend fun handleNovaDecline(
+        message: Message.Signaling,
+        content: MessageContent.Calling,
+        conversationId: ConversationId,
+    ) {
+        val signal = NovaCallDecline.decodeSignal(content.value)
+        val sessid = signal?.sessid?.takeIf { it.isNotBlank() }
+        if (sessid == null || signal.version != NovaCallDecline.VERSION) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: unsupported or incomplete")
+            return
+        }
+        if (message.isSelfMessage || message.senderUserId == selfUserId) return
+        val call = callRepository.getCallMetadata(conversationId)
+        val isOwnRingingOneOnOne = call != null &&
+                call.conversationType == Conversation.Type.OneOnOne &&
+                call.callStatus == CallStatus.STARTED &&
+                call.callerId == selfUserId
+        if (!isOwnRingingOneOnOne) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: no own ringing 1:1 call")
+            return
+        }
+        val members = conversationRepository.getConversationMembers(conversationId).getOrNull()?.toSet()
+        if (members != setOf(selfUserId, message.senderUserId)) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: sender is not the other member")
+            return
+        }
+        if (!callRepository.novaCallDecline.consumeOwnOffer(conversationId, sessid)) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: not the current offer")
+            return
+        }
+        callingLogger.i("$tagWithUserId: Nova decline accepted, ending the ringing call")
+        // The reason is published before the native cleanup, so a later AVS close cannot replace it.
+        callRepository.novaCallDecline.notifyDeclinedByCallee(conversationId)
+        endCall(conversationId)
     }
 
     /**

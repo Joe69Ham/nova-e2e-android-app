@@ -176,6 +176,9 @@ internal interface CallRepository {
      */
     fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant)
 
+    /** Offers remembered for the Nova decline signal; see [NovaCallDecline]. In-memory only. */
+    val novaCallDecline: NovaCallDecline
+
     /**
      * Another own client answered or rejected the call ringing in [conversationId] at [time].
      * That call is then not stored as missed. If it was already stored by this process, exactly that one
@@ -225,6 +228,7 @@ internal class CallDataSource(
     initialCallMetadataProfile: CallMetadataProfile = CallMetadataProfile(), // For testing purposes
     private val notificationEventsManager: NotificationEventsManager,
     private val missedCallsHandledElsewhere: MissedCallsHandledElsewhere = MissedCallsHandledElsewhere(),
+    override val novaCallDecline: NovaCallDecline = NovaCallDecline(),
 ) : CallRepository {
 
     private var _callMetadataProfile: MutableStateFlow<CallMetadataProfile> = MutableStateFlow(initialCallMetadataProfile)
