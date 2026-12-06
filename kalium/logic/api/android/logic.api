@@ -2791,6 +2791,8 @@ public abstract interface class com/wire/kalium/logic/feature/backup/VerifyBacku
 public final class com/wire/kalium/logic/feature/call/CallsScope {
 	public final fun getAllCallsWithSortedParticipants ()Lcom/wire/kalium/logic/feature/call/usecase/ObserveEstablishedCallWithSortedParticipantsUseCase;
 	public final fun getAnswerCall ()Lcom/wire/kalium/logic/feature/call/usecase/AnswerCallUseCase;
+	public final fun getCancelCameraOnConnect ()Lcom/wire/kalium/logic/feature/call/usecase/CancelCameraOnConnectUseCase;
+	public final fun getConsumeCameraOnConnect ()Lcom/wire/kalium/logic/feature/call/usecase/ConsumeCameraOnConnectUseCase;
 	public final fun getEndCall ()Lcom/wire/kalium/logic/feature/call/usecase/EndCallUseCase;
 	public final fun getEndCallOnConversationChange ()Lcom/wire/kalium/logic/feature/call/usecase/EndCallOnConversationChangeUseCase;
 	public final fun getEstablishedCall ()Lcom/wire/kalium/logic/feature/call/usecase/ObserveEstablishedCallsUseCase;
@@ -2814,6 +2816,7 @@ public final class com/wire/kalium/logic/feature/call/CallsScope {
 	public final fun getObserveSpeaker ()Lcom/wire/kalium/logic/feature/call/usecase/ObserveSpeakerUseCase;
 	public final fun getObserveStaleOpenCallsCleanup ()Lcom/wire/kalium/logic/feature/call/usecase/ObserveStaleOpenCallsCleanupUseCase;
 	public final fun getRejectCall ()Lcom/wire/kalium/logic/feature/call/usecase/RejectCallUseCase;
+	public final fun getRequestCameraOnConnect ()Lcom/wire/kalium/logic/feature/call/usecase/RequestCameraOnConnectUseCase;
 	public final fun getRequestVideoStreams ()Lcom/wire/kalium/logic/feature/call/usecase/RequestVideoStreamsUseCase;
 	public final fun getSetBackground ()Lcom/wire/kalium/logic/feature/call/usecase/SetBackgroundUseCase;
 	public final fun getSetCallQualityInterval ()Lcom/wire/kalium/logic/feature/call/usecase/SetCallQualityIntervalUseCase;
@@ -2836,6 +2839,10 @@ public final class com/wire/kalium/logic/feature/call/CallsScope {
 }
 
 public abstract interface class com/wire/kalium/logic/feature/call/usecase/AnswerCallUseCase {
+	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class com/wire/kalium/logic/feature/call/usecase/CancelCameraOnConnectUseCase {
 	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
@@ -2871,6 +2878,10 @@ public final class com/wire/kalium/logic/feature/call/usecase/ConferenceCallingR
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/wire/kalium/logic/feature/call/usecase/ConsumeCameraOnConnectUseCase {
+	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public abstract interface class com/wire/kalium/logic/feature/call/usecase/EndCallOnConversationChangeUseCase {
@@ -2985,6 +2996,10 @@ public abstract interface class com/wire/kalium/logic/feature/call/usecase/Obser
 
 public final class com/wire/kalium/logic/feature/call/usecase/RejectCallUseCase {
 	public final fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public abstract interface class com/wire/kalium/logic/feature/call/usecase/RequestCameraOnConnectUseCase {
+	public abstract fun invoke (Lcom/wire/kalium/logic/data/id/QualifiedID;Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
 public final class com/wire/kalium/logic/feature/call/usecase/RequestVideoStreamsUseCase {
