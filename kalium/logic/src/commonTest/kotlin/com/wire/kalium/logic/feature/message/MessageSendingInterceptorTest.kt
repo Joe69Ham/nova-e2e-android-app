@@ -89,6 +89,24 @@ class MessageSendingInterceptorTest {
     }
 
     @Test
+    fun givenMultipartReplyToEditedMessage_whenPreparing_thenQuoteUsesTheCurrentIdAndHash() = runTest {
+        everySuspend { messageRepository.followReplacedMessageId(any(), any()) } returns Either.Right(EDITED_ID)
+        everySuspend { messageRepository.getMessageById(any(), any()) } returns Either.Right(quoted)
+        val multipartReply = reply.copy(
+            content = MessageContent.Multipart(
+                value = "ok",
+                quotedMessageReference = MessageContent.QuoteReference(ORIGINAL_ID, null, true)
+            )
+        )
+
+        interceptor.prepareMessage(multipartReply).shouldSucceed { prepared ->
+            val reference = ((prepared as Message.Regular).content as MessageContent.Multipart).quotedMessageReference
+            assertEquals(EDITED_ID, reference?.quotedMessageId)
+            assertNotNull(reference?.quotedMessageSha256)
+        }
+    }
+
+    @Test
     fun givenQuotedMessageIsGone_whenPreparing_thenPreparationFails() = runTest {
         everySuspend { messageRepository.followReplacedMessageId(any(), any()) } returns Either.Right(ORIGINAL_ID)
         everySuspend { messageRepository.getMessageById(any(), any()) } returns Either.Left(StorageFailure.DataNotFound)

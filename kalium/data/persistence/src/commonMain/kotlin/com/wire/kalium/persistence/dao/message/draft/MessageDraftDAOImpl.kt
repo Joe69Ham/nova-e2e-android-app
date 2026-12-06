@@ -48,7 +48,11 @@ class MessageDraftDAOImpl internal constructor(
         withContext(writeDispatcher.value) {
             // a reply started before the quoted message was edited still holds its earlier id
             val current = messageDraft.quotedMessageId?.let { quotedId ->
-                messageDraft.copy(quotedMessageId = replacedMessageIds.currentId(messageDraft.conversationId, quotedId))
+                val currentId = replacedMessageIds.currentId(messageDraft.conversationId, quotedId)
+                // only if the edit was stored: an entry left by a rolled-back edit must not replace a valid quote
+                val stored = currentId != quotedId &&
+                    messagesQueries.getMessage(currentId, messageDraft.conversationId).awaitAsOneOrNull() != null
+                if (stored) messageDraft.copy(quotedMessageId = currentId) else messageDraft
             } ?: messageDraft
             val conversationExists = conversationsQueries.selectConversationByQualifiedId(current.conversationId)
                 .awaitAsOneOrNull() != null

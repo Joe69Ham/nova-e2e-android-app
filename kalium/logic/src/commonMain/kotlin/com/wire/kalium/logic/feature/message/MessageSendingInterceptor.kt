@@ -39,15 +39,12 @@ internal class MessageSendingInterceptorImpl internal constructor(
 
     override suspend fun prepareMessage(originalMessage: Message.Sendable): Either<CoreFailure, Message.Sendable> {
 
-        val replyMessageContent = originalMessage.content
-
-        val quotedReference = (replyMessageContent as? MessageContent.Text)?.quotedMessageReference
-        if (replyMessageContent !is MessageContent.Text
-            || originalMessage !is Message.Regular
-            || quotedReference == null
-        ) {
-            return Either.Right(originalMessage)
-        }
+        if (originalMessage !is Message.Regular) return Either.Right(originalMessage)
+        val quotedReference = when (val content = originalMessage.content) {
+            is MessageContent.Text -> content.quotedMessageReference
+            is MessageContent.Multipart -> content.quotedMessageReference
+            else -> null
+        } ?: return Either.Right(originalMessage)
 
         // The quoted message may have been edited (new id) after the reply was started; id and hash come from one read.
         return readCurrentQuotedMessage(originalMessage.conversationId, quotedReference.quotedMessageId)
@@ -56,15 +53,16 @@ internal class MessageSendingInterceptorImpl internal constructor(
                     messageInstant = persistedMessage.date,
                     messageContent = persistedMessage.content
                 )
-
-                originalMessage.copy(
-                    content = replyMessageContent.copy(
-                        quotedMessageReference = quotedReference.copy(
-                            quotedMessageId = persistedMessage.id,
-                            quotedMessageSha256 = encodedMessageContent?.sha256Digest
-                        )
-                    )
+                val currentReference = quotedReference.copy(
+                    quotedMessageId = persistedMessage.id,
+                    quotedMessageSha256 = encodedMessageContent?.sha256Digest
                 )
+                when (val content = originalMessage.content) {
+                    is MessageContent.Text -> originalMessage.copy(content = content.copy(quotedMessageReference = currentReference))
+                    is MessageContent.Multipart ->
+                        originalMessage.copy(content = content.copy(quotedMessageReference = currentReference))
+                    else -> originalMessage
+                }
             }
     }
 
