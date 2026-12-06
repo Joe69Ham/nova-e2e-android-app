@@ -55,7 +55,6 @@ import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
-import com.wire.android.ui.calling.common.TrackCallVideoBeforeConnect
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
 import com.wire.android.ui.calling.common.NovaHaloPhase
 import com.wire.android.ui.calling.common.NovaHaloStage
@@ -391,7 +390,6 @@ internal fun IncomingCallContent(
     }
 
     // 58761 hid the contact photo whenever the camera status was set. The initials circle stays.
-    TrackCallVideoBeforeConnect(callState.conversationId, callState.isCameraOn)
     val passContactPhoto = novaHaloPassContactPhoto(callState.isCameraOn)
     // Same as 9f90d2e17: the local preview is on while the camera flag is on, for 1:1 and groups.
     // Design D draws it full-bleed under the 0.35 veil. The connect-time camera lock is a later build.

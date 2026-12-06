@@ -312,9 +312,12 @@ internal fun novaHaloFitButtons(
             // gaps is at least 1 here. The previous branches handle a single button.
             val squeezedGap = ((contentWidthDp - minSum) / gaps.toFloat())
                 .coerceIn(NOVA_HALO_ROW_GUTTER_FLOOR_DP, gutter)
+            // Narrower than 48 dp circles with 1 dp gaps allow: every circle shrinks the same way,
+            // so hang-up stays whole inside the card instead of being squeezed to nothing.
+            val circle = min(floor, (contentWidthDp - squeezedGap * gaps) / (gaps + 1)).coerceAtLeast(0f)
             NovaHaloButtonFit(
-                regularDp = floor,
-                primaryDp = floor,
+                regularDp = circle,
+                primaryDp = circle,
                 gapDp = squeezedGap,
                 scrolls = false,
                 hideLabels = true,
