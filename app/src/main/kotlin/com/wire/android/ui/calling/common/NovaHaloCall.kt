@@ -1159,6 +1159,15 @@ internal fun NovaHaloAnchoredIdentity(
         // A card taller than the view keeps its bottom on screen, so the buttons stay tappable.
         val cardY = boxHeight - cardBottomPx - cardHeightPx
         val preferredNameTop = centerInBox + diameterPx / 2 + NOVA_HALO_CIRCLE_TO_NAME_DP.dp.roundToPx()
+        // Never above the wordmark: on a very low window with large text the title gets the room between
+        // wordmark and card and scrolls inside it, so name and security lines stay reachable.
+        val titleTopLimit = wordmarkTopPx + wordmark.height + NOVA_HALO_TITLE_BELOW_WORDMARK_DP.dp.roundToPx()
+        val titleRoom = cardY - NOVA_HALO_STATUS_TO_CARD_DP.dp.roundToPx() - titleTopLimit
+        if (titleRoom > 0 && shownTitle.height > titleRoom) {
+            shownTitle = subcompose("title-scroll") {
+                Box(modifier = Modifier.verticalScroll(rememberScrollState())) { titleBlock(true) }
+            }.first().measure(loose.copy(maxWidth = titleMaxWidth, maxHeight = titleRoom))
+        }
         // Security is the bottom of the title. Keep that bottom 16 dp above the card.
         val nameTop = with(this) {
             novaHaloIdentityNameTopDp(
@@ -1166,7 +1175,7 @@ internal fun NovaHaloAnchoredIdentity(
                 titleHeightDp = shownTitle.height.toDp().value,
                 cardTopDp = cardY.toDp().value,
             ).dp.roundToPx()
-        }
+        }.coerceAtLeast(titleTopLimit)
         val circleBottom = centerInBox + diameterPx / 2
         layout(boxWidth, boxHeight) {
             val wordmarkX = (boxWidth - wordmark.width) / 2
@@ -1745,6 +1754,9 @@ internal const val NOVA_HALO_BUTTON_MIN_DP = 48f
 internal const val NOVA_HALO_BUTTON_FLOOR_DP = NOVA_HALO_BUTTON_MIN_DP
 
 internal const val NOVA_HALO_ROW_GUTTER_DP = 4f
+
+/** Smallest gap between the wordmark block and the name block. */
+internal const val NOVA_HALO_TITLE_BELOW_WORDMARK_DP = 8f
 
 /** Narrowest gap once 48 dp circles no longer fit with a 4 dp gap. */
 internal const val NOVA_HALO_ROW_GUTTER_FLOOR_DP = 1f
