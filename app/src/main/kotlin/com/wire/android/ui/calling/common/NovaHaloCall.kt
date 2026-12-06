@@ -935,6 +935,8 @@ fun NovaHaloStage(
     backdrop: @Composable () -> Unit = { NovaHaloBackdrop() },
     blurBackdrop: Boolean = true,
     cardBorder: Color = NovaHalo.CardBorder,
+    /** Circle edge to name. 24 dp on the call screens; the end screen passes 36 dp. */
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
 ) {
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -961,6 +963,7 @@ fun NovaHaloStage(
                 belowTitle = belowTitle,
                 blurBackdrop = blurBackdrop,
                 cardBorder = cardBorder,
+                circleToNameDp = circleToNameDp,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -1009,6 +1012,7 @@ internal fun NovaHaloAnchoredIdentity(
     drawCard: Boolean = true,
     blurBackdrop: Boolean = true,
     cardBorder: Color = NovaHalo.CardBorder,
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
 ) {
     val wide = isCallWideLayout()
     val density = LocalDensity.current
@@ -1076,6 +1080,7 @@ internal fun NovaHaloAnchoredIdentity(
             wordmarkDp = with(this) { wordmark.height.toDp().value },
             fontScale = fontScale,
             extraReserveDp = securityDp,
+            circleToNameDp = circleToNameDp,
         )
         val encryptedPlan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
@@ -1127,6 +1132,7 @@ internal fun NovaHaloAnchoredIdentity(
             cardTopDp = cardTopInView,
             topLimitDp = topLimitInView,
             wantedCenterDp = with(this) { centerPx.toDp().value },
+            circleToNameDp = circleToNameDp,
         )
         var shownTitle = title
         // Circle first. Only then the one-line name. The security block stays in both.
@@ -1143,6 +1149,7 @@ internal fun NovaHaloAnchoredIdentity(
                 cardTopDp = cardTopInView,
                 topLimitDp = topLimitInView,
                 wantedCenterDp = with(this) { centerPx.toDp().value },
+                circleToNameDp = circleToNameDp,
             )
             if (novaHaloChooseIdentity(fullDp, compactDp, securityDp, refit.textLimitDp).compactName) {
                 placed = refit
@@ -1168,7 +1175,7 @@ internal fun NovaHaloAnchoredIdentity(
         val centerInBox = placed.centerYDp.dp.roundToPx() - topInsetPx
         // A card taller than the view keeps its bottom on screen, so the buttons stay tappable.
         val cardY = boxHeight - cardBottomPx - cardHeightPx
-        val preferredNameTop = centerInBox + diameterPx / 2 + NOVA_HALO_CIRCLE_TO_NAME_DP.dp.roundToPx()
+        val preferredNameTop = centerInBox + diameterPx / 2 + circleToNameDp.dp.roundToPx()
         // Never above the wordmark: on a very low window with large text the title gets the room between
         // wordmark and card and scrolls inside it, so name and security lines stay reachable.
         val titleTopLimit = wordmarkTopPx + wordmark.height + NOVA_HALO_TITLE_BELOW_WORDMARK_DP.dp.roundToPx()
@@ -1724,6 +1731,7 @@ private val NOVA_ICONS = setOf(
     R.drawable.ic_nova_lautsprecher, R.drawable.ic_nova_lautsprecher_aus,
     R.drawable.ic_nova_kamera, R.drawable.ic_nova_kamera_aus, R.drawable.ic_nova_kamera_wechseln,
     R.drawable.ic_nova_auflegen, R.drawable.ic_nova_annehmen, R.drawable.ic_nova_nachricht,
+    R.drawable.ic_nova_schliessen,
 )
 
 internal const val NOVA_HALO_ENCRYPTION_TEXT_SP = 14f

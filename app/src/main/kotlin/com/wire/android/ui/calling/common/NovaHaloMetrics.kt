@@ -48,6 +48,9 @@ internal const val NOVA_HALO_CIRCLE_PAD_DP = 8f
 
 internal const val NOVA_HALO_CIRCLE_TO_NAME_DP = 24f
 
+/** End screen only (iOS NovaCallEndedViewController): the name sits 36 dp below the circle. */
+internal const val NOVA_HALO_END_CIRCLE_TO_NAME_DP = 36f
+
 internal const val NOVA_HALO_NAME_TO_ACCENT_DP = 8f
 
 internal const val NOVA_HALO_ACCENT_WIDTH_DP = 36f
@@ -98,7 +101,8 @@ internal fun novaHaloCircleDiameterDp(viewWidthDp: Float, viewHeightDp: Float, w
  * wordmark and 16 dp between the status and the card.
  *
  * [textBelowCircleDp] is the measured block from the top of the name through the status.
- * The 24 dp gap from the circle edge is added here. [cardTopDp] and [topLimitDp] use the
+ * The circle-to-name gap ([circleToNameDp], 24 dp, end screen 36 dp) is added here.
+ * [cardTopDp] and [topLimitDp] use the
  * same top-of-view coordinates as the center. [topLimitDp] is the bottom of the wordmark.
  * [wantedCenterDp] is the center inside this view, from [novaHaloCircleCenterPx]:
  * 36% of the window, measured from the top of the stage.
@@ -115,13 +119,14 @@ internal fun novaHaloPlaceCircle(
     cardTopDp: Float,
     topLimitDp: Float = 0f,
     wantedCenterDp: Float = Float.NaN,
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
 ): NovaHaloCirclePlacement {
     if (viewHeightDp <= 0f) {
         return NovaHaloCirclePlacement(0f, 0f, 0f, NOVA_HALO_STATUS_TO_CARD_DP, textLimitDp = 0f)
     }
     val natural = novaHaloCircleDiameterDp(viewWidthDp, viewHeightDp, wide)
     val text = textBelowCircleDp.coerceAtLeast(0f)
-    val tail = NOVA_HALO_CIRCLE_TO_NAME_DP + text
+    val tail = circleToNameDp + text
     val floorTop = topLimitDp + NOVA_HALO_CIRCLE_PAD_DP
     val ceiling = cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - tail
     val low = floorTop + natural / 2f
@@ -146,7 +151,7 @@ internal fun novaHaloPlaceCircle(
     // A circle under 48 dp would crowd the name. Omit it and keep the text that
     // still ends 16 dp above the card.
     val center = floorTop
-    val nameTop = center + NOVA_HALO_CIRCLE_TO_NAME_DP
+    val nameTop = center + circleToNameDp
     val textLimit = (cardTopDp - NOVA_HALO_STATUS_TO_CARD_DP - nameTop).coerceAtLeast(0f)
     return placement(viewHeightDp, 0f, center, NOVA_HALO_STATUS_TO_CARD_DP, textLimit)
 }
@@ -167,6 +172,7 @@ internal fun novaHaloIdentityFloorDp(fontScale: Float): Float {
  * Height the glass card may use after the system bars and the wordmark.
  * The remainder keeps one name line, the accent, one status line, and the 16 dp gap.
  */
+@Suppress("LongParameterList")
 internal fun novaHaloCardViewportDp(
     viewHeightDp: Float,
     topChromeDp: Float,
@@ -174,10 +180,11 @@ internal fun novaHaloCardViewportDp(
     wordmarkDp: Float,
     fontScale: Float,
     extraReserveDp: Float = 0f,
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
 ): Float {
     if (viewHeightDp <= 0f) return 0f
     val open = (viewHeightDp - topChromeDp - bottomChromeDp - wordmarkDp).coerceAtLeast(0f)
-    val lead = NOVA_HALO_CIRCLE_PAD_DP + NOVA_HALO_CIRCLE_TO_NAME_DP
+    val lead = NOVA_HALO_CIRCLE_PAD_DP + circleToNameDp
     val reserved = lead + novaHaloIdentityFloorDp(fontScale) +
         extraReserveDp.coerceAtLeast(0f) + NOVA_HALO_STATUS_TO_CARD_DP
     return (open - reserved).coerceAtLeast(0f)

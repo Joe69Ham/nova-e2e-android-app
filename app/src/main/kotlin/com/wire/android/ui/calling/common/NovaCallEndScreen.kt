@@ -81,21 +81,21 @@ fun NovaCallEndContent(
     val close = stringResource(R.string.calling_nova_end_close)
     val buttons = listOf(
         NovaHaloButton(
-            icon = R.drawable.ic_call_accept,
+            icon = R.drawable.ic_nova_annehmen,
             label = callBack,
             contentDescription = callBack,
             style = NovaHaloButtonStyle.Accept,
             onClick = onCallBack,
         ),
         NovaHaloButton(
-            icon = R.drawable.ic_conversation,
+            icon = R.drawable.ic_nova_nachricht,
             label = message,
             contentDescription = message,
             style = NovaHaloButtonStyle.Neutral,
             onClick = onMessage,
         ),
         NovaHaloButton(
-            icon = R.drawable.ic_close,
+            icon = R.drawable.ic_nova_schliessen,
             label = close,
             contentDescription = close,
             style = NovaHaloButtonStyle.Neutral,
@@ -112,6 +112,7 @@ fun NovaCallEndContent(
         modifier = modifier,
         statusColor = if (kind == NovaCallEndKind.Missed) NovaHalo.Red else NovaCallEndStatusColor,
         cardBorder = NovaHalo.EndCardBorder,
+        circleToNameDp = NOVA_HALO_END_CIRCLE_TO_NAME_DP,
     )
 }
 

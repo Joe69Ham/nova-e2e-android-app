@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import kotlin.time.Instant
 
@@ -157,6 +158,52 @@ class NovaCallEndTest {
         )
     }
 
+    // --- 36 dp circle-to-name gap (end screen only) -------------------------------------------------------
+
+    @Test
+    fun `the default gap stays 24 dp, the end screen gap is 36 dp`() {
+        assertEquals(24f, NOVA_HALO_CIRCLE_TO_NAME_DP)
+        assertEquals(36f, NOVA_HALO_END_CIRCLE_TO_NAME_DP)
+        val args = Triple(393f, 852f, 600f)
+        val implicit = novaHaloPlaceCircle(
+            args.first, args.second, false, textBelowCircleDp = 90f, cardTopDp = args.third, topLimitDp = 72f,
+        )
+        val explicit = novaHaloPlaceCircle(
+            args.first, args.second, false, textBelowCircleDp = 90f, cardTopDp = args.third, topLimitDp = 72f,
+            circleToNameDp = NOVA_HALO_CIRCLE_TO_NAME_DP,
+        )
+        assertEquals(implicit, explicit)
+        assertEquals(
+            novaHaloCardViewportDp(852f, 24f, 48f, 50f, 1f),
+            novaHaloCardViewportDp(852f, 24f, 48f, 50f, 1f, circleToNameDp = NOVA_HALO_CIRCLE_TO_NAME_DP),
+        )
+        assertEquals(
+            novaHaloCardViewportDp(852f, 24f, 48f, 50f, 1f) - 12f,
+            novaHaloCardViewportDp(852f, 24f, 48f, 50f, 1f, circleToNameDp = NOVA_HALO_END_CIRCLE_TO_NAME_DP),
+            0.01f,
+        )
+    }
+
+    @ParameterizedTest(name = "{0} x {1}")
+    @MethodSource("endScreenSizes")
+    fun `with the 36 dp gap the status still ends at least 16 dp above the card`(width: Float, height: Float, cardTop: Float) {
+        val text = 90f
+        val placed = novaHaloPlaceCircle(
+            viewWidthDp = width,
+            viewHeightDp = height,
+            wide = width >= 600f,
+            textBelowCircleDp = text,
+            cardTopDp = cardTop,
+            topLimitDp = 72f,
+            circleToNameDp = NOVA_HALO_END_CIRCLE_TO_NAME_DP,
+        )
+        val nameTop = placed.centerYDp + placed.diameterDp / 2f + NOVA_HALO_END_CIRCLE_TO_NAME_DP
+        val shownText = minOf(text, placed.textLimitDp)
+        assertTrue(placed.statusToCardDp + 0.01f >= NOVA_HALO_STATUS_TO_CARD_DP)
+        assertTrue(nameTop + shownText <= cardTop - NOVA_HALO_STATUS_TO_CARD_DP + 0.05f, "$width x $height: $placed")
+        assertTrue(placed.diameterDp == 0f || placed.diameterDp + 0.01f >= NOVA_HALO_CIRCLE_MIN_DP)
+    }
+
     // --- duration ------------------------------------------------------------------------------------------
 
     @Test
@@ -218,6 +265,16 @@ class NovaCallEndTest {
             ownHangUpBeforeAnswer = false,
             answeredElsewhere = false,
             missedIncoming = false,
+        )
+
+        @JvmStatic
+        fun endScreenSizes(): List<Arguments> = listOf(
+            Arguments.of(360f, 640f, 440f),
+            Arguments.of(393f, 852f, 620f),
+            Arguments.of(440f, 956f, 720f),
+            Arguments.of(820f, 1180f, 900f),
+            // short window: the circle shrinks or is omitted, the 16 dp gap still wins
+            Arguments.of(640f, 360f, 220f),
         )
 
         @JvmStatic
