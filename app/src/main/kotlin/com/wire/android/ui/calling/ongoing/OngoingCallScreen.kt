@@ -96,6 +96,8 @@ import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.LocalNovaHaloStageFrame
+import com.wire.android.ui.calling.common.NOVA_CALL_END_HANG_UP_FALLBACK_MS
+import com.wire.android.ui.calling.common.NovaCallEndHost
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloButton
@@ -182,6 +184,7 @@ import com.wire.kalium.logic.feature.conversation.SecurityClassificationType
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalLocale
@@ -210,7 +213,8 @@ fun OngoingCallScreen(
     LaunchedEffect(ongoingCallViewModel.state.flowState) {
         when (ongoingCallViewModel.state.flowState) {
             OngoingCallState.FlowState.CallClosed -> {
-                activity.finishAndRemoveTask()
+                // A connected 1:1 call shows the Nova end screen, which closes the activity itself.
+                if (ongoingCallViewModel.state.endScreen == null) activity.finishAndRemoveTask()
             }
 
             OngoingCallState.FlowState.Default -> {
@@ -227,9 +231,22 @@ fun OngoingCallScreen(
         }
     }
 
+    var awaitingEndScreen by remember { mutableStateOf(false) }
     HandleActions(sharedCallingViewModel.actions) { action ->
         when (action) {
-            is SharedCallingViewActions.HungUpCall -> activity.finishAndRemoveTask()
+            is SharedCallingViewActions.HungUpCall -> if (ongoingCallViewModel.endScreenFollowsHangUp()) {
+                // The close of this call brings the end screen; it finishes the activity.
+                awaitingEndScreen = true
+            } else {
+                activity.finishAndRemoveTask()
+            }
+        }
+    }
+    if (awaitingEndScreen) {
+        LaunchedEffect(Unit) {
+            // Safety net: if the close never arrives, finish as before.
+            delay(NOVA_CALL_END_HANG_UP_FALLBACK_MS)
+            if (ongoingCallViewModel.state.endScreen == null) activity.finishAndRemoveTask()
         }
     }
     val onCollapse = remember {
@@ -250,44 +267,49 @@ fun OngoingCallScreen(
         }
     }
 
-    BackHandler {
-        when {
-            scaffoldState.bottomSheetState.currentValue == SheetValue.Expanded -> scope.launch {
-                scaffoldState.bottomSheetState.partialExpand()
+    val endScreen = ongoingCallViewModel.state.endScreen
+    if (endScreen != null) {
+        NovaCallEndHost(state = endScreen, conversationId = conversationId, callState = sharedCallingViewModel.callState)
+    } else {
+        BackHandler {
+            when {
+                scaffoldState.bottomSheetState.currentValue == SheetValue.Expanded -> scope.launch {
+                    scaffoldState.bottomSheetState.partialExpand()
+                }
+
+                ongoingCallViewModel.state.selectedParticipant != null -> ongoingCallViewModel.onSelectedParticipant(null)
+                else -> activity.moveTaskToBack(true)
             }
-
-            ongoingCallViewModel.state.selectedParticipant != null -> ongoingCallViewModel.onSelectedParticipant(null)
-            else -> activity.moveTaskToBack(true)
         }
-    }
 
-    OngoingCallContent(
-        callState = sharedCallingViewModel.callState,
-        inCallReactionsState = inCallReactionsState,
-        scaffoldState = scaffoldState,
-        toggleSpeaker = sharedCallingViewModel::toggleSpeaker,
-        toggleMute = sharedCallingViewModel::toggleMute,
-        hangUpCall = sharedCallingViewModel::hangUpCall,
-        toggleVideo = sharedCallingViewModel::toggleVideo,
-        flipCamera = sharedCallingViewModel::flipCamera,
-        setVideoPreview = sharedCallingViewModel::setVideoPreview,
-        clearVideoPreview = sharedCallingViewModel::clearVideoPreview,
-        onCollapse = onCollapse,
-        requestVideoStreams = ongoingCallViewModel::requestVideoStreams,
-        onSelectedParticipant = ongoingCallViewModel::onSelectedParticipant,
-        selectedParticipantForFullScreen = ongoingCallViewModel.state.selectedParticipant,
-        onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
-        onReactionClick = ongoingCallViewModel::onReactionClick,
-        participants = ongoingCallViewModel.state.participants,
-        recentReactions = ongoingCallViewModel.recentReactions,
-        callQuality = ongoingCallViewModel.state.callQuality.quality,
-        onOpenCallDetails = {
-            callDetailsBottomSheetState.show(CallDetailsSheetState.Details)
-        },
-        othersVideosDisabled = ongoingCallViewModel.state.othersVideosDisabled,
-        toasts = ongoingCallViewModel.toasts.values.toSet(),
-        onToastClick = ongoingCallViewModel::dismissToast,
-    )
+        OngoingCallContent(
+            callState = sharedCallingViewModel.callState,
+            inCallReactionsState = inCallReactionsState,
+            scaffoldState = scaffoldState,
+            toggleSpeaker = sharedCallingViewModel::toggleSpeaker,
+            toggleMute = sharedCallingViewModel::toggleMute,
+            hangUpCall = sharedCallingViewModel::hangUpCall,
+            toggleVideo = sharedCallingViewModel::toggleVideo,
+            flipCamera = sharedCallingViewModel::flipCamera,
+            setVideoPreview = sharedCallingViewModel::setVideoPreview,
+            clearVideoPreview = sharedCallingViewModel::clearVideoPreview,
+            onCollapse = onCollapse,
+            requestVideoStreams = ongoingCallViewModel::requestVideoStreams,
+            onSelectedParticipant = ongoingCallViewModel::onSelectedParticipant,
+            selectedParticipantForFullScreen = ongoingCallViewModel.state.selectedParticipant,
+            onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+            onReactionClick = ongoingCallViewModel::onReactionClick,
+            participants = ongoingCallViewModel.state.participants,
+            recentReactions = ongoingCallViewModel.recentReactions,
+            callQuality = ongoingCallViewModel.state.callQuality.quality,
+            onOpenCallDetails = {
+                callDetailsBottomSheetState.show(CallDetailsSheetState.Details)
+            },
+            othersVideosDisabled = ongoingCallViewModel.state.othersVideosDisabled,
+            toasts = ongoingCallViewModel.toasts.values.toSet(),
+            onToastClick = ongoingCallViewModel::dismissToast,
+        )
+    }
     ObserveRotation(sharedCallingViewModel::setUIRotation)
 
     PermissionPermanentlyDeniedDialog(

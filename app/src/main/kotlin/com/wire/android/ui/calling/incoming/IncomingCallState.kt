@@ -17,11 +17,14 @@
  */
 package com.wire.android.ui.calling.incoming
 
+import com.wire.android.ui.calling.common.NovaCallEndState
 import com.wire.kalium.logic.data.id.ConversationId
 
 data class IncomingCallState(
     val shouldShowJoinCallAnywayDialog: Boolean = false,
     val flowState: FlowState = FlowState.Default,
+    /** Set together with [FlowState.CallClosed] for a missed 1:1 call: the Nova end screen stays until a tap. */
+    val endScreen: NovaCallEndState? = null,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

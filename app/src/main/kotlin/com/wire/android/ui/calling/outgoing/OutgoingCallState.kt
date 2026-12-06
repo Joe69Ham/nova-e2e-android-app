@@ -17,8 +17,12 @@
  */
 package com.wire.android.ui.calling.outgoing
 
+import com.wire.android.ui.calling.common.NovaCallEndState
+
 data class OutgoingCallState(
-    val flowState: FlowState = FlowState.Default
+    val flowState: FlowState = FlowState.Default,
+    /** Set together with [FlowState.CallClosed] when the Nova end screen replaces the immediate close. */
+    val endScreen: NovaCallEndState? = null,
 ) {
     sealed interface FlowState {
         data object Default : FlowState

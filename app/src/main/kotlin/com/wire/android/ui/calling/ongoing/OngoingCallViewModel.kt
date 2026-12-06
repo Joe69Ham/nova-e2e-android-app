@@ -29,6 +29,7 @@ import com.wire.android.appLogger
 import com.wire.android.datastore.GlobalDataStore
 import com.wire.android.di.CurrentAccount
 import com.wire.android.mapper.UICallParticipantMapper
+import com.wire.android.ui.calling.common.novaCallEndForOngoing
 import com.wire.android.ui.calling.model.InCallReaction
 import com.wire.android.ui.calling.model.ReactionSender
 import com.wire.android.ui.calling.model.UICallParticipant
@@ -49,9 +50,11 @@ import com.wire.kalium.logic.data.call.CallQualityData
 import com.wire.kalium.logic.data.call.CallResolutionQuality
 import com.wire.kalium.logic.data.call.CallingParticipantsOrderType
 import com.wire.kalium.logic.data.call.VideoState
+import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveCallModerationActionsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveCallQualityDataUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveInCallReactionsUseCase
@@ -82,6 +85,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
@@ -106,6 +110,7 @@ class OngoingCallViewModel @AssistedInject constructor(
     private val observeCallModerationActions: ObserveCallModerationActionsUseCase,
     private val uiCallParticipantMapper: UICallParticipantMapper,
     private val dispatchers: DispatcherProvider,
+    private val getNovaCallEndInfo: GetNovaCallEndInfoUseCase,
     private val currentTimeProvider: CurrentTimeProvider = CurrentTimeProvider.Default,
 ) : ViewModel() {
     @AssistedFactory
@@ -139,6 +144,9 @@ class OngoingCallViewModel @AssistedInject constructor(
     )
 
     private val orderTypeStateFlow = MutableStateFlow(state.currentOrderType())
+
+    /** The last active call this screen saw; null until the call was seen active. */
+    private var lastSeenCall: Call? = null
 
     init {
         viewModelScope.launch {
@@ -178,6 +186,7 @@ class OngoingCallViewModel @AssistedInject constructor(
     private fun observeCurrentCallFlowState(sharedFlow: SharedFlow<Call?>) {
         viewModelScope.launch {
             sharedFlow
+                .onEach { call -> if (call != null) lastSeenCall = call }
                 .map { it != null }
                 .distinctUntilChanged()
                 .map { isActive ->
@@ -187,10 +196,30 @@ class OngoingCallViewModel @AssistedInject constructor(
                     }
                 }
                 .collectLatest { flowState ->
-                    state = state.copy(flowState = flowState)
+                    state = when {
+                        // A shown end screen stays until it closes the activity, even if a new call starts here.
+                        state.endScreen != null -> state
+                        flowState == OngoingCallState.FlowState.CallClosed -> state.copy(
+                            flowState = flowState,
+                            endScreen = novaCallEndForOngoing(
+                                info = getNovaCallEndInfo(conversationId),
+                                sawCall = lastSeenCall != null,
+                                selfUserId = currentUserId,
+                                now = currentTimeProvider(),
+                            ),
+                        )
+                        else -> state.copy(flowState = flowState)
+                    }
                 }
         }
     }
+
+    /**
+     * True when the own hang-up of the current call is followed by the Nova end screen: a 1:1 call that was
+     * connected. The screen then waits for the close instead of finishing at once.
+     */
+    fun endScreenFollowsHangUp(): Boolean =
+        lastSeenCall?.let { it.conversationType == Conversation.Type.OneOnOne && it.establishedTime != null } == true
 
     fun observeCallQuality() {
         viewModelScope.launch {

@@ -52,6 +52,7 @@ import com.wire.android.ui.common.R as commonR
 import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
+import com.wire.android.ui.calling.common.NovaCallEndHost
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -223,7 +224,8 @@ fun IncomingCallScreen(
     LaunchedEffect(incomingCallViewModel.incomingCallState.flowState) {
         when (incomingCallViewModel.incomingCallState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
-                activity.finishAndRemoveTask()
+                // A missed call shows the Nova end screen, which closes the activity on a tap.
+                if (incomingCallViewModel.incomingCallState.endScreen == null) activity.finishAndRemoveTask()
             }
 
             is IncomingCallState.FlowState.CallAccepted -> {
@@ -263,28 +265,33 @@ fun IncomingCallScreen(
         }
     }
 
-    with(sharedCallingViewModel) {
-        IncomingCallContent(
-            callState = callState,
-            toggleMute = { sharedCallingViewModel.toggleMute(true) },
-            toggleVideo = ::toggleVideo,
-            declineCall = incomingCallViewModel::declineCall,
-            acceptCall = ::beginAccept,
-            onVideoPreviewCreated = ::setVideoPreview,
-            onSelfClearVideoPreview = ::clearVideoPreview,
-            onCameraPermissionPermanentlyDenied = {
-                permissionPermanentlyDeniedDialogState.show(
-                    PermissionPermanentlyDeniedDialogState.Visible(
-                        title = commonR.string.app_permission_dialog_title,
-                        description = R.string.camera_permission_dialog_description
+    val endScreen = incomingCallViewModel.incomingCallState.endScreen
+    if (endScreen != null) {
+        NovaCallEndHost(state = endScreen, conversationId = conversationId, callState = sharedCallingViewModel.callState)
+    } else {
+        with(sharedCallingViewModel) {
+            IncomingCallContent(
+                callState = callState,
+                toggleMute = { sharedCallingViewModel.toggleMute(true) },
+                toggleVideo = ::toggleVideo,
+                declineCall = incomingCallViewModel::declineCall,
+                acceptCall = ::beginAccept,
+                onVideoPreviewCreated = ::setVideoPreview,
+                onSelfClearVideoPreview = ::clearVideoPreview,
+                onCameraPermissionPermanentlyDenied = {
+                    permissionPermanentlyDeniedDialogState.show(
+                        PermissionPermanentlyDeniedDialogState.Visible(
+                            title = commonR.string.app_permission_dialog_title,
+                            description = R.string.camera_permission_dialog_description
+                        )
                     )
-                )
-            },
-            onMinimiseScreen = {
-                activity.moveTaskToBack(true)
-            }
-        )
-        ObserveRotation(::setUIRotation)
+                },
+                onMinimiseScreen = {
+                    activity.moveTaskToBack(true)
+                }
+            )
+            ObserveRotation(::setUIRotation)
+        }
     }
 
     PermissionPermanentlyDeniedDialog(

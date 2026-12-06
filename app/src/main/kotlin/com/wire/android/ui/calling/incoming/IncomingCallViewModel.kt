@@ -27,13 +27,16 @@ import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
+import com.wire.android.ui.calling.common.novaCallEndForIncoming
 import com.wire.android.ui.common.ActionsViewModel
+import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
@@ -61,6 +64,8 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
+    private val getNovaCallEndInfo: GetNovaCallEndInfoUseCase,
+    private val currentTimeProvider: CurrentTimeProvider = CurrentTimeProvider.Default,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -69,6 +74,8 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
+    /** The call was in the incoming list while this screen watched it, i.e. it rang here. */
+    private var sawRinging = false
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -100,9 +107,19 @@ class IncomingCallViewModel @AssistedInject constructor(
     private suspend fun observeIncomingCall() {
         incomingCalls().distinctUntilChanged().collect { calls ->
             calls.find { call -> call.conversationId == conversationId }.also {
-                if (it == null) {
+                if (it != null) {
+                    sawRinging = true
+                } else if (incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed) {
+                    // Left the list without Accept or Decline on this screen: missed, answered elsewhere,
+                    // or handled from the notification. Only a missed 1:1 call gets the end screen.
+                    val endScreen = novaCallEndForIncoming(
+                        info = getNovaCallEndInfo(conversationId),
+                        sawRinging = sawRinging,
+                        selfUserId = currentAccount,
+                        now = currentTimeProvider(),
+                    )
                     incomingCallState =
-                        incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
+                        incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed, endScreen = endScreen)
                 }
             }
         }

@@ -17,6 +17,7 @@
  */
 package com.wire.android.ui.calling.ongoing
 
+import com.wire.android.ui.calling.common.NovaCallEndState
 import com.wire.android.ui.calling.model.UICallParticipant
 import com.wire.android.ui.calling.ongoing.details.CallQualityState
 import com.wire.android.ui.calling.ongoing.fullscreen.SelectedParticipant
@@ -29,6 +30,8 @@ data class OngoingCallState(
     val selectedParticipant: SelectedParticipant? = null,
     val callQuality: CallQualityState = CallQualityState(),
     val othersVideosDisabled: Boolean = false,
+    /** Set together with [FlowState.CallClosed] when a connected 1:1 call ended: the Nova end screen. */
+    val endScreen: NovaCallEndState? = null,
 ) {
     sealed interface FlowState {
         object Default : FlowState

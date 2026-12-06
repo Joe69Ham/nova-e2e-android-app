@@ -25,9 +25,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wire.android.R
 import com.wire.android.appLogger
+import com.wire.android.di.CurrentAccount
 import com.wire.android.media.CallRinger
+import com.wire.android.ui.calling.common.novaCallEndForOutgoing
+import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
@@ -48,12 +53,15 @@ import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
 class OutgoingCallViewModel @AssistedInject constructor(
     @Assisted val conversationId: ConversationId,
+    @CurrentAccount private val currentAccount: UserId,
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val observeOutgoingCall: ObserveOutgoingCallUseCase,
     private val startCall: StartCallUseCase,
     private val endCall: EndCallUseCase,
     private val isLastCallClosed: IsLastCallClosedUseCase,
-    private val callRinger: CallRinger
+    private val getNovaCallEndInfo: GetNovaCallEndInfoUseCase,
+    private val callRinger: CallRinger,
+    private val currentTimeProvider: CurrentTimeProvider = CurrentTimeProvider.Default,
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
@@ -94,7 +102,14 @@ class OutgoingCallViewModel @AssistedInject constructor(
         ).collect { isCurrentCallClosed ->
             if (isCurrentCallClosed && wasCallHangUp.not()) {
                 stopRingerAndMarkCallAsHungUp()
-                state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
+                // Closed without the own hang-up on this screen: declined by the callee or not answered.
+                val endScreen = novaCallEndForOutgoing(
+                    info = getNovaCallEndInfo(conversationId),
+                    selfHungUp = false,
+                    selfUserId = currentAccount,
+                    now = currentTimeProvider(),
+                )
+                state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed, endScreen = endScreen)
             }
         }
     }

@@ -81,6 +81,9 @@ const val NOVA_CALL_END_AUTO_CLOSE_MS = 2_500L
 
 fun novaCallEndAutoCloses(kind: NovaCallEndKind): Boolean = kind != NovaCallEndKind.Missed
 
+/** After the own hang-up of a connected 1:1 call the ongoing screen waits this long for the close, then finishes. */
+const val NOVA_CALL_END_HANG_UP_FALLBACK_MS = 3_000L
+
 /** Waits the 2.5 s and closes; returns at once for a missed call, which stays until a tap. */
 suspend fun novaCallEndAutoClose(kind: NovaCallEndKind, onClose: () -> Unit) {
     if (!novaCallEndAutoCloses(kind)) return
