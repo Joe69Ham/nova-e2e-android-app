@@ -133,7 +133,11 @@ class ConversationAudioMessagePlayer
     }
 
     private var audioMessageStateHistory: Map<MessageIdWrapper, AudioState> = emptyMap()
+    @Volatile
     private var currentAudioMessageId: MessageIdWrapper? = null
+
+    /** True while a message is fetching, playing or paused, i.e. the playing service has something to show. */
+    fun hasPlaybackToShow(): Boolean = currentAudioMessageId != null
     private var deletionObserverJob: Job? = null
 
     private val audioMessageStateUpdate = MutableSharedFlow<AudioMediaPlayerStateUpdate>(

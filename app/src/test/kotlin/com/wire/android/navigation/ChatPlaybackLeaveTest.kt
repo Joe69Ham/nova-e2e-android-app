@@ -31,6 +31,7 @@ import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.navigation.WireNavEntryId
 import com.wire.navigation.WireSessionId
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
@@ -135,6 +136,30 @@ class ChatPlaybackLeaveTest {
         leave.onBackStackChanged(host2, emptyList(), listOf(routeA()))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenTwoWindows_whenTheTaskOfOneIsRemoved_thenTheChatOpenInTheOtherKeepsPlaying() {
+        val removed = mockk<android.app.Activity> { every { isFinishing } returns true; every { isDestroyed } returns false }
+        val remaining = mockk<android.app.Activity> { every { isFinishing } returns false; every { isDestroyed } returns false }
+        leave.onBackStackChanged(removed, emptyList(), listOf(routeA()))
+        leave.onBackStackChanged(remaining, emptyList(), listOf(routeA("b")))
+
+        leave.onTaskRemoved()
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+        verify(exactly = 0) { player.stopAll() }
+    }
+
+    @Test
+    fun givenOneWindow_whenItsTaskIsRemoved_thenTheChatIsLeft() {
+        val removed = mockk<android.app.Activity> { every { isFinishing } returns true; every { isDestroyed } returns false }
+        leave.onBackStackChanged(removed, emptyList(), listOf(routeA()))
+
+        leave.onTaskRemoved()
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+        verify(exactly = 1) { player.stopAll() }
     }
 
     @Test

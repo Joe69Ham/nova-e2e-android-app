@@ -33,6 +33,7 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.wire.android.R
+import com.wire.android.navigation.ChatPlaybackLeave
 import com.wire.android.ui.WireActivity
 import com.wire.android.appLogger
 import com.wire.android.di.metro.wireApplicationGraph
@@ -64,6 +65,9 @@ class PlayingAudioMessageService : Service() {
     @Inject
     lateinit var audioMessagePlayer: ConversationAudioMessagePlayer
 
+    @Inject
+    lateinit var chatPlaybackLeave: ChatPlaybackLeave
+
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
@@ -73,9 +77,8 @@ class PlayingAudioMessageService : Service() {
         super.onCreate()
         appLogger.i("$TAG: starting foreground")
         generateForegroundNotification(null)
-        // only now a plain stopService is safe; until here a stop waits in isStopRequested
+        // only now a plain stopService is safe; until here the service stops itself when nothing is playing
         isServiceStarted = true
-        isStartRequested = false
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -89,11 +92,9 @@ class PlayingAudioMessageService : Service() {
             isServiceStarted = true
             generateForegroundNotification(null)
         }
-        if (isStopRequested) {
-            // stopped while this start was still on its way; now that the service is in the foreground it can stop
-            isStopRequested = false
-            isStartRequested = false
-            if (stopSelfResult(startId)) isServiceStarted = false
+        if (!audioMessagePlayer.hasPlaybackToShow()) {
+            // the playback was stopped while this start was on its way, or the system restarted an empty process
+            stopForegroundService()
             return START_NOT_STICKY
         }
         scope.launch {
@@ -102,6 +103,8 @@ class PlayingAudioMessageService : Service() {
                 .collectLatest { playingAudioMessage ->
                     if (playingAudioMessage is PlayingAudioMessage.Some) {
                         generateForegroundNotification(playingAudioMessage)
+                    } else if (!audioMessagePlayer.hasPlaybackToShow()) {
+                        stopForegroundService()
                     } else {
                         generateForegroundNotification(null)
                     }
@@ -167,12 +170,17 @@ class PlayingAudioMessageService : Service() {
             .build()
     }
 
+    private fun stopForegroundService() {
+        isServiceStarted = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // the chat task was swiped away from recents: the chat is gone, so is its voice message.
+        // A chat task was swiped away from recents: its chats are left, unless another window still shows them.
         // Other tasks of the app (e.g. a call screen with its own task affinity) keep the playback.
         if (rootIntent?.component?.className == WireActivity::class.java.name) {
-            audioMessagePlayer.stopAll()
-            stopSelf()
+            chatPlaybackLeave.onTaskRemoved()
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -192,13 +200,7 @@ class PlayingAudioMessageService : Service() {
         @Volatile
         var isServiceStarted = false
 
-        /** A start was sent and the service has not been created yet. */
-        @Volatile
-        var isStartRequested = false
 
-        /** A stop arrived while [isStartRequested]; the service stops itself once it is in the foreground. */
-        @Volatile
-        var isStopRequested = false
     }
 }
 

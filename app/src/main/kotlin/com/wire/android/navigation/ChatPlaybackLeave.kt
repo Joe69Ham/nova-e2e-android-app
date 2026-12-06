@@ -103,6 +103,17 @@ class ChatPlaybackLeave @Inject constructor(private val player: ConversationAudi
         removed.filterNot(::isOpenSomewhere).forEach(::leave)
     }
 
+    /**
+     * A task of the app was swiped away from recents. Hosts of that task are finishing or destroyed by now; their chats
+     * are left unless another task still shows them. When no host is left at all, nothing can show the chat any more.
+     */
+    fun onTaskRemoved() {
+        hosts.keys
+            .filter { host -> (host as? android.app.Activity)?.let { it.isFinishing || it.isDestroyed } == true }
+            .forEach(::onHostFinished)
+        if (hosts.isEmpty()) player.stopAll()
+    }
+
     /** [host] goes away for a configuration change; it registers again with its restored stack. */
     fun onHostDetached(host: Any) {
         hosts.remove(host)
