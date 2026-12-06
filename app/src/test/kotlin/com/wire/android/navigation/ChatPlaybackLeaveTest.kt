@@ -24,14 +24,15 @@ import com.wire.android.navigation.routes.media.AuthenticatedImportMediaRoute
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.MediaConversationId
 import com.wire.android.ui.home.conversations.ConversationAuxId
-import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
 import com.wire.android.ui.home.conversations.ConversationRoute
 import com.wire.android.ui.home.conversations.ConversationRouteId
+import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
+import com.wire.android.ui.userprofile.UserProfileQualifiedId
+import com.wire.android.ui.userprofile.other.OtherUserProfileRoute
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.navigation.WireNavEntryId
 import com.wire.navigation.WireSessionId
-import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import org.junit.jupiter.api.Test
@@ -43,8 +44,8 @@ class ChatPlaybackLeaveTest {
     private val chatA = ConversationId("chat-a", "wire.example")
     private val player = mockk<ConversationAudioMessagePlayer>(relaxed = true)
     private val leave = ChatPlaybackLeave(player)
-    private val host1 = Any()
-    private val host2 = Any()
+    private val host1 = PlaybackHost("host-1", taskId = 1)
+    private val host2 = PlaybackHost("host-2", taskId = 2)
 
     private fun routeA(entry: String = "a", searched: String? = null) = ConversationRoute(
         sessionId = session,
@@ -53,18 +54,24 @@ class ChatPlaybackLeaveTest {
         entryId = WireNavEntryId(entry),
     )
 
+    private fun profile(entry: String) = OtherUserProfileRoute(
+        sessionId = session,
+        targetUserId = UserProfileQualifiedId("someone", "wire.example"),
+        entryId = WireNavEntryId(entry),
+    )
+
     @Test
     fun givenChatOnStack_whenBackRemovesIt_thenItIsLeft() {
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), emptyList())
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, emptyList())
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }
 
     @Test
     fun givenChatOnStack_whenSearchReplacesItWithTheSameChat_thenItIsNotLeft() {
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(entry = "a2", searched = "message")))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(entry = "a2", searched = "message")))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
@@ -72,8 +79,8 @@ class ChatPlaybackLeaveTest {
     @Test
     fun givenChatOnStack_whenFilesOfAnotherChatOpenOnTop_thenItIsLeft() {
         val filesOfB = ConversationMediaRoute(session, MediaConversationId("chat-b", "wire.example"))
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), filesOfB))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), filesOfB))
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }
@@ -81,8 +88,8 @@ class ChatPlaybackLeaveTest {
     @Test
     fun givenChatOnStack_whenTheDriveFilesLinkOfAnotherChatOpensOnTop_thenItIsLeft() {
         val driveFilesOfB = ConversationFilesRoute(session, CellsFilesArguments(conversationId = "chat-b@wire.example"))
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), driveFilesOfB))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), driveFilesOfB))
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }
@@ -90,8 +97,8 @@ class ChatPlaybackLeaveTest {
     @Test
     fun givenChatOnStack_whenItsOwnDriveFilesOpenOnTop_thenItStaysOpen() {
         val driveFilesOfA = ConversationFilesRoute(session, CellsFilesArguments(conversationId = "chat-a@wire.example"))
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), driveFilesOfA))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), driveFilesOfA))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
@@ -99,9 +106,9 @@ class ChatPlaybackLeaveTest {
     @Test
     fun givenChatOnStack_whenTheShareScreenOpensOnTopAndIsCancelled_thenItStaysOpen() {
         val share = AuthenticatedImportMediaRoute(session)
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), share))
-        leave.onBackStackChanged(host1, listOf(routeA(), share), listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), share))
+        leave.onBackStackChanged(host1, listOf(routeA()))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
@@ -110,53 +117,103 @@ class ChatPlaybackLeaveTest {
     fun givenChatOnStack_whenItsOwnFilesOrSearchOpenOnTop_thenItStaysOpen() {
         val filesOfA = ConversationMediaRoute(session, MediaConversationId("chat-a", "wire.example"))
         val searchInA = SearchConversationMessagesRoute(session, ConversationAuxId("chat-a", "wire.example"))
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host1, listOf(routeA()), listOf(routeA(), filesOfA))
-        leave.onBackStackChanged(host1, listOf(routeA(), filesOfA), listOf(routeA(), filesOfA, searchInA))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), filesOfA))
+        leave.onBackStackChanged(host1, listOf(routeA(), filesOfA, searchInA))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenAProfileIsOpenedFromInsideTheChat_thenItStaysOpen() {
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), profile("p")))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOnStack_whenAnExternalProfileLinkOpensOnTop_thenItIsLeft() {
+        val linked = profile("linked")
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onExternalNavigation(host1, listOf(linked))
+        leave.onBackStackChanged(host1, listOf(routeA(), linked))
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+    }
+
+    @Test
+    fun givenExternalLinkWasRejected_whenTheSameHostLaterOpensAProfileFromTheChat_thenItStaysOpen() {
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onExternalNavigation(host1, listOf(profile("rejected")))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA(), profile("p")))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
 
     @Test
     fun givenChatOpenInTwoHosts_whenOneHostLeavesIt_thenItIsLeftOnlyWhenTheLastHostLeaves() {
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(host2, emptyList(), listOf(routeA("b")))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host2, listOf(routeA("b")))
 
-        leave.onBackStackChanged(host1, listOf(routeA()), emptyList())
+        leave.onBackStackChanged(host1, emptyList())
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
 
-        leave.onBackStackChanged(host2, listOf(routeA("b")), emptyList())
+        leave.onBackStackChanged(host2, emptyList())
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }
 
     @Test
-    fun givenRotation_whenHostDetachesAndRegistersAgain_thenChatIsNotLeft() {
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onHostDetached(host1)
-        leave.onBackStackChanged(host2, emptyList(), listOf(routeA()))
+    fun givenRotation_whenTheHostRegistersAgainUnderItsSavedId_thenChatIsNotLeft() {
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
+    fun givenChatOpenInTwoHosts_whenTheOtherLeavesItWhileTheFirstIsRotating_thenItKeepsPlaying() {
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host2, listOf(routeA("b")))
+
+        // host 1 is being recreated: it keeps its entry and has not registered again yet
+        leave.onBackStackChanged(host2, emptyList())
+        leave.onBackStackChanged(host1, listOf(routeA()))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
     }
 
     @Test
     fun givenTwoWindows_whenTheTaskOfOneIsRemoved_thenTheChatOpenInTheOtherKeepsPlaying() {
-        val removed = mockk<android.app.Activity> { every { isFinishing } returns true; every { isDestroyed } returns false }
-        val remaining = mockk<android.app.Activity> { every { isFinishing } returns false; every { isDestroyed } returns false }
-        leave.onBackStackChanged(removed, emptyList(), listOf(routeA()))
-        leave.onBackStackChanged(remaining, emptyList(), listOf(routeA("b")))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host2, listOf(routeA("b")))
 
-        leave.onTaskRemoved()
+        leave.onTaskRemoved(liveTaskIds = setOf(host2.taskId))
 
         verify(exactly = 0) { player.onChatLeft(any(), any()) }
         verify(exactly = 0) { player.stopAll() }
     }
 
     @Test
-    fun givenOneWindow_whenItsTaskIsRemoved_thenTheChatIsLeft() {
-        val removed = mockk<android.app.Activity> { every { isFinishing } returns true; every { isDestroyed } returns false }
-        leave.onBackStackChanged(removed, emptyList(), listOf(routeA()))
+    fun givenTwoWindowsWithDifferentChats_whenTheTaskOfOneIsRemoved_thenOnlyItsChatIsLeft() {
+        val chatB = ConversationId("chat-b", "wire.example")
+        val routeB = ConversationRoute(session, ConversationRouteId("chat-b", "wire.example"), entryId = WireNavEntryId("b"))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onBackStackChanged(host2, listOf(routeB))
 
-        leave.onTaskRemoved()
+        leave.onTaskRemoved(liveTaskIds = setOf(host2.taskId))
+
+        verify(exactly = 1) { player.onChatLeft(account, chatA) }
+        verify(exactly = 0) { player.onChatLeft(account, chatB) }
+        verify(exactly = 0) { player.stopAll() }
+    }
+
+    @Test
+    fun givenOneWindow_whenItsTaskIsRemoved_thenTheChatIsLeft() {
+        leave.onBackStackChanged(host1, listOf(routeA()))
+
+        leave.onTaskRemoved(liveTaskIds = emptySet())
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
         verify(exactly = 1) { player.stopAll() }
@@ -164,9 +221,9 @@ class ChatPlaybackLeaveTest {
 
     @Test
     fun givenChatOnStack_whenHostFinishes_thenItIsLeft() {
-        leave.onBackStackChanged(host1, emptyList(), listOf(routeA()))
-        leave.onHostFinished(host1)
-        leave.onHostFinished(host1) // releasing twice does nothing more
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onHostFinished(host1.id)
+        leave.onHostFinished(host1.id) // releasing twice does nothing more
 
         verify(exactly = 1) { player.onChatLeft(account, chatA) }
     }

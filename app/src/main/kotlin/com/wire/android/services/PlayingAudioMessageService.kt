@@ -19,6 +19,7 @@
 
 package com.wire.android.services
 
+import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
@@ -108,7 +109,8 @@ class PlayingAudioMessageService : Service() {
                     }
                 }
         }
-        return START_STICKY
+        // the player lives only in this process: a restart after the process died has nothing to play
+        return START_NOT_STICKY
     }
 
     private fun generateForegroundNotification(audio: PlayingAudioMessage.Some?) {
@@ -178,10 +180,19 @@ class PlayingAudioMessageService : Service() {
         // A chat task was swiped away from recents: its chats are left, unless another window still shows them.
         // Other tasks of the app (e.g. a call screen with its own task affinity) keep the playback.
         if (rootIntent?.component?.className == WireActivity::class.java.name) {
-            chatPlaybackLeave.onTaskRemoved()
+            chatPlaybackLeave.onTaskRemoved(liveTaskIds())
         }
         super.onTaskRemoved(rootIntent)
     }
+
+    /** Tasks of this app that still exist; the removed task has already left this list. */
+    private fun liveTaskIds(): Set<Int> = getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
+        .mapNotNullTo(HashSet()) { task ->
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo.taskId
+                else @Suppress("DEPRECATION") task.taskInfo.persistentId
+            }.getOrNull()
+        }
 
     override fun onDestroy() {
         super.onDestroy()
@@ -197,8 +208,6 @@ class PlayingAudioMessageService : Service() {
 
         @Volatile
         var isServiceStarted = false
-
-
     }
 }
 

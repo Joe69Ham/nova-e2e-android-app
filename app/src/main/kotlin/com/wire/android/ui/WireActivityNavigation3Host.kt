@@ -47,6 +47,7 @@ import com.wire.android.di.metro.WireApplicationGraph
 import com.wire.android.di.metro.WireViewModelDiagnostics
 import com.wire.android.feature.SwitchAccountActions
 import com.wire.android.navigation.LoginTypeSelector
+import com.wire.android.navigation.PlaybackHost
 import com.wire.android.navigation.navigation3.WireNavigation3Runtime
 import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import com.wire.android.navigation.navigation3.clearWireViewModelStoreOwner
@@ -177,7 +178,10 @@ private fun WireActivityNavigation3ThemedHost(
         }
     }
     // Voice messages stop when their chat leaves the back stack (back, replace, new root), not on rotation, lock or HOME.
-    val playbackHost = dependencies.activity
+    // The id is saved state: a window recreated for rotation keeps it, so its chats stay open meanwhile.
+    val activity = dependencies.activity
+    val playbackHostId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val playbackHost = remember(playbackHostId, activity) { PlaybackHost(playbackHostId, activity.taskId) }
     val chatPlaybackLeave = dependencies.appGraph.chatPlaybackLeave
     val runtime = rememberWireNavigation3Runtime(
         startRoute = startDestination,
@@ -187,16 +191,15 @@ private fun WireActivityNavigation3ThemedHost(
         },
         onNavigationChanged = { previous, current, change ->
             WireNavigationDiagnostics.navigation(previous, current, change)
-            chatPlaybackLeave.onBackStackChanged(playbackHost, previous, current)
+            chatPlaybackLeave.onBackStackChanged(playbackHost, current)
         },
     )
     DisposableEffect(playbackHost) {
-        chatPlaybackLeave.onBackStackChanged(playbackHost, emptyList(), runtime.backStack.filterIsInstance<WireRoute>())
+        chatPlaybackLeave.onBackStackChanged(playbackHost, runtime.backStack.filterIsInstance<WireRoute>())
         onDispose {
-            if (playbackHost.isFinishing && !playbackHost.isChangingConfigurations) {
-                chatPlaybackLeave.onHostFinished(playbackHost)
-            } else {
-                chatPlaybackLeave.onHostDetached(playbackHost)
+            // a configuration change keeps the entry; the recreated window registers again under the same id
+            if (activity.isFinishing && !activity.isChangingConfigurations) {
+                chatPlaybackLeave.onHostFinished(playbackHost.id)
             }
         }
     }
@@ -377,6 +380,7 @@ private fun WireActivityNavigation3ThemedHost(
         switchAccountActions = rootSwitchActions,
         activitySessionViewModelStoreOwner = sessionLifecycle.sessionViewModelStoreOwner,
         sharedViewModelStoreProvider = sharedViewModelStoreProvider,
+        onExternalNavigation = { destinations -> chatPlaybackLeave.onExternalNavigation(playbackHost, destinations) },
     )
 }
 
@@ -540,6 +544,7 @@ private fun WireActivityNavigation3MainContent(
     switchAccountActions: SwitchAccountActions,
     activitySessionViewModelStoreOwner: ViewModelStoreOwner?,
     sharedViewModelStoreProvider: ViewModelStoreProvider,
+    onExternalNavigation: (List<WireRoute>) -> Unit,
 ) {
     val viewModel = dependencies.viewModel
     val context = LocalContext.current
@@ -629,6 +634,7 @@ private fun WireActivityNavigation3MainContent(
                 currentSessionId = {
                     viewModel.globalAppState.currentUserId?.toWireSessionId()
                 },
+                onExternalNavigation = onExternalNavigation,
             )
         }
     }

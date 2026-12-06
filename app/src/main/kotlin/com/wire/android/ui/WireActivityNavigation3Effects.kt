@@ -54,6 +54,7 @@ internal fun HandleNavigation3ViewActions(
     authenticationRouter: AuthenticationNavigation3Router,
     loginTypeSelector: LoginTypeSelector,
     currentSessionId: () -> WireSessionId?,
+    onExternalNavigation: (List<WireRoute>) -> Unit = {},
 ) {
     val context = LocalContext.current
     HandleActions(actions) { action ->
@@ -62,6 +63,15 @@ internal fun HandleNavigation3ViewActions(
             routes = runtime.navigator.routes,
             currentSessionId = currentSessionId(),
             canUseNewLogin = loginTypeSelector.canUseNewLogin(),
+        )
+        // screens opened by a link or notification are a new start; a chat below them counts as left
+        onExternalNavigation(
+            resolution.mutations.map { mutation ->
+                when (mutation) {
+                    is WireActivityNavigation3Mutation.Navigate -> mutation.command.destination
+                    is WireActivityNavigation3Mutation.ReplaceCurrent -> mutation.route
+                }
+            }
         )
         resolution.mutations.forEach { mutation ->
             when (mutation) {

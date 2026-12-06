@@ -102,15 +102,18 @@ class ConversationAudioMessagePlayerLeaveTest {
     fun givenNobodyWatching_whenTheChatIsLeft_thenTheNextDisplayStartsWithNothingPlaying() = runTest(UnconfinedTestDispatcher()) {
         val (_, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
             .withAudioMediaPlayerReturningTotalTime(1000).arrange()
-        val chatScreen = launch { player.playingAudioMessageFlow.collect {} }
+        val chatScreenSaw = mutableListOf<PlayingAudioMessage>()
+        val chatScreen = launch { player.playingAudioMessageFlow.collect { chatScreenSaw += it } }
         player.playAudio(chatA, "a1")
         chatScreen.cancel() // the chat screen stops collecting when it is left
+        assert(chatScreenSaw.last() is PlayingAudioMessage.Some) // the flow held a playing message before the leave
 
         player.onChatLeft(account, chatA)
         val chatList = mutableListOf<PlayingAudioMessage>()
         val list = launch { player.playingAudioMessageFlow.collect { chatList += it } }
         list.cancel()
 
+        assert(chatList.isNotEmpty() && chatList.first() is PlayingAudioMessage.None)
         assert(chatList.none { it is PlayingAudioMessage.Some })
     }
 

@@ -32,11 +32,11 @@ import com.wire.android.ui.home.conversations.SearchConversationMessagesRoute
 import com.wire.android.ui.home.conversations.details.ConversationDetailsRoute
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
+import com.wire.navigation.WireNavEntryId
 import com.wire.navigation.WireRoute
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import java.util.concurrent.ConcurrentHashMap
 
 /** Account plus chat. Entry id and search arguments are not part of the identity of an open chat. */
 data class OpenChat(val accountId: UserId, val conversationId: ConversationId)
@@ -71,55 +71,86 @@ private fun String.toConversationIdOrNull(): ConversationId? {
 }
 
 /**
- * Chats that are open on this stack. A chat stays open while the screens above it belong to it or to no chat
- * (profile, settings). A screen of another chat on top (e.g. a link to the files of chat B) leaves it.
+ * Chats that are open on this stack. A chat stays open while the screens above it belong to it, or belong to no chat
+ * and were opened from inside the app (profile, settings). A screen of another chat on top leaves it, and so does a
+ * screen that an external link or notification put on top ([external]): such a link is a new start, not a sub-page.
  */
-internal fun List<WireRoute>.openChats(): Set<OpenChat> = mapIndexedNotNull { index, route ->
-    val chat = (route as? ConversationRoute)?.toOpenChat() ?: return@mapIndexedNotNull null
-    val coveredByOtherChat = subList(index + 1, size).any { above ->
-        above.chatScope().let { it != null && it != chat.conversationId }
-    }
-    chat.takeUnless { coveredByOtherChat }
-}.toSet()
+internal fun List<WireRoute>.openChats(external: Set<WireNavEntryId> = emptySet()): Set<OpenChat> =
+    mapIndexedNotNull { index, route ->
+        val chat = (route as? ConversationRoute)?.toOpenChat() ?: return@mapIndexedNotNull null
+        val covered = subList(index + 1, size).any { above ->
+            val scope = above.chatScope()
+            scope != chat.conversationId && (scope != null || above.entryId in external)
+        }
+        chat.takeUnless { covered }
+    }.toSet()
+
+/**
+ * One navigation host (window). [id] is kept in saved state, so it survives rotation and other configuration changes.
+ * [taskId] is the recents task the host lives in.
+ */
+data class PlaybackHost(val id: String, val taskId: Int)
 
 /**
  * Open chats per navigation host, updated on every confirmed back stack change.
- * A chat counts as left when no host shows it any more. Rotation, lock and HOME do not change a back stack.
+ * A chat counts as left when no host shows it any more. Rotation, lock and HOME do not change a back stack, and a host
+ * that is recreated for a configuration change keeps its entry under the same [PlaybackHost.id].
  */
 @SingleIn(AppScope::class)
 class ChatPlaybackLeave @Inject constructor(private val player: ConversationAudioMessagePlayer) {
-    private val hosts = ConcurrentHashMap<Any, Set<OpenChat>>()
+    private class HostState(val taskId: Int, val chats: Set<OpenChat>, val external: Set<WireNavEntryId>)
 
-    /** Called with the stack before and after one confirmed change of [host]. */
-    fun onBackStackChanged(host: Any, previous: List<WireRoute>, current: List<WireRoute>) {
-        val now = current.openChats()
-        hosts[host] = now
-        (previous.openChats() - now).filterNot(::isOpenSomewhere).forEach(::leave)
+    private val hosts = HashMap<String, HostState>()
+
+    /** Called before an external link or notification navigates [host] to [destinations]. */
+    fun onExternalNavigation(host: PlaybackHost, destinations: List<WireRoute>) = synchronized(hosts) {
+        val state = hosts[host.id]
+        hosts[host.id] = HostState(
+            taskId = host.taskId,
+            chats = state?.chats.orEmpty(),
+            external = state?.external.orEmpty() + destinations.map { it.entryId },
+        )
     }
 
-    /** [host] finishes for good (not a configuration change): its chats are left unless another host shows them. */
-    fun onHostFinished(host: Any) {
-        val removed = hosts.remove(host).orEmpty()
-        removed.filterNot(::isOpenSomewhere).forEach(::leave)
+    /** Called with the whole stack after every confirmed change of [host], and when the host registers. */
+    fun onBackStackChanged(host: PlaybackHost, current: List<WireRoute>) {
+        val left = synchronized(hosts) {
+            val state = hosts[host.id]
+            val onStack = current.mapTo(HashSet()) { it.entryId }
+            val external = state?.external.orEmpty().filterTo(HashSet()) { it in onStack }
+            val now = current.openChats(external)
+            hosts[host.id] = HostState(host.taskId, now, external)
+            (state?.chats.orEmpty() - now).filterNot(::isOpenSomewhere)
+        }
+        left.forEach(::leave)
+    }
+
+    /** [hostId] finishes for good (not a configuration change): its chats are left unless another host shows them. */
+    fun onHostFinished(hostId: String) {
+        val left = synchronized(hosts) { removeHosts(setOf(hostId)) }
+        left.forEach(::leave)
     }
 
     /**
-     * A task of the app was swiped away from recents. Hosts of that task are finishing or destroyed by now; their chats
-     * are left unless another task still shows them. When no host is left at all, nothing can show the chat any more.
+     * A task of the app was swiped away from recents. [liveTaskIds] are the tasks of the app that still exist.
+     * Hosts in any other task are gone; their chats are left unless a live task still shows them.
+     * When no host is left at all, nothing can show the chat any more.
      */
-    fun onTaskRemoved() {
-        hosts.keys
-            .filter { host -> (host as? android.app.Activity)?.let { it.isFinishing || it.isDestroyed } == true }
-            .forEach(::onHostFinished)
-        if (hosts.isEmpty()) player.stopAll()
+    fun onTaskRemoved(liveTaskIds: Set<Int>) {
+        val (left, noHostLeft) = synchronized(hosts) {
+            val gone = hosts.filterValues { it.taskId !in liveTaskIds }.keys
+            removeHosts(gone) to hosts.isEmpty()
+        }
+        left.forEach(::leave)
+        if (noHostLeft) player.stopAll()
     }
 
-    /** [host] goes away for a configuration change; it registers again with its restored stack. */
-    fun onHostDetached(host: Any) {
-        hosts.remove(host)
+    private fun removeHosts(ids: Set<String>): List<OpenChat> {
+        val removed = ids.mapNotNull { hosts.remove(it) }.flatMap { it.chats }.toSet()
+        return removed.filterNot(::isOpenSomewhere)
     }
 
-    private fun isOpenSomewhere(chat: OpenChat) = hosts.values.any { chat in it }
+    private fun isOpenSomewhere(chat: OpenChat) = hosts.values.any { chat in it.chats }
 
     private fun leave(chat: OpenChat) = player.onChatLeft(chat.accountId, chat.conversationId)
 }
