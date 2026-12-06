@@ -17,6 +17,8 @@
  */
 package com.wire.android.di.accountScoped
 
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
+import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCase
 import com.wire.android.di.CurrentAccount
 import com.wire.android.di.KaliumCoreLogic
 import com.wire.kalium.logic.CoreLogic
@@ -103,6 +105,14 @@ class CallsModule {
     @Provides
     fun provideRejectCallUseCase(callsScope: CallsScope): RejectCallUseCase =
         callsScope.rejectCall
+
+    @Provides
+    fun provideRequestCameraOnConnectUseCase(callsScope: CallsScope): RequestCameraOnConnectUseCase =
+        callsScope.requestCameraOnConnect
+
+    @Provides
+    fun provideConsumeCameraOnConnectUseCase(callsScope: CallsScope): ConsumeCameraOnConnectUseCase =
+        callsScope.consumeCameraOnConnect
 
     @Provides
     fun provideAcceptCallUseCase(callsScope: CallsScope): AnswerCallUseCase =

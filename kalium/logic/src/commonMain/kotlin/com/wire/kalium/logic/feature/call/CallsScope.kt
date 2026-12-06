@@ -18,6 +18,10 @@
 
 package com.wire.kalium.logic.feature.call
 
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCaseImpl
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
+import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCaseImpl
+import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCase
 import com.wire.kalium.logic.feature.call.usecase.SetCallHandRaisedUseCase
 import com.wire.kalium.logic.configuration.UserConfigRepository
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
@@ -231,6 +235,10 @@ public class CallsScope internal constructor(
     public val unMuteCall: UnMuteCallUseCase get() = UnMuteCallUseCaseImpl(callManager, callRepository)
 
     public val updateVideoState: UpdateVideoStateUseCase get() = UpdateVideoStateUseCase(callRepository)
+
+    public val requestCameraOnConnect: RequestCameraOnConnectUseCase get() = RequestCameraOnConnectUseCaseImpl(callRepository)
+
+    public val consumeCameraOnConnect: ConsumeCameraOnConnectUseCase get() = ConsumeCameraOnConnectUseCaseImpl(callRepository)
     public val setVideoSendState: SetVideoSendStateUseCase get() = SetVideoSendStateUseCase(callManager)
 
     public val setVideoPreview: SetVideoPreviewUseCase get() = SetVideoPreviewUseCase(flowManagerService)

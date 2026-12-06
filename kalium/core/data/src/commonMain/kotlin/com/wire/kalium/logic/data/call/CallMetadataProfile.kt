@@ -46,6 +46,11 @@ data class CallMetadata(
     val callStatus: CallStatus,
     /** The offer was a video call (AVS incoming callback). Says nothing about the own camera. */
     val isVideoCall: Boolean = false,
+    /**
+     * "Mit Video" on an incoming video call: switch the own camera on once this call is connected (Design D R9e).
+     * Lives on this call's metadata only, so a later call never inherits it.
+     */
+    val cameraOnConnect: Boolean = false,
     val callAnsweredElsewhere: Boolean = false,
     val participants: List<ParticipantMinimized> = emptyList(),
     val maxParticipants: Int = 0, // Was used for tracking

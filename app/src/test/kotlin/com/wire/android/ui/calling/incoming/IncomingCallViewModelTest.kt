@@ -18,7 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
-import com.wire.android.ui.calling.common.CameraOnConnectRequests
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestUser
@@ -85,7 +85,8 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var servicesManager: ServicesManager
 
-        val cameraOnConnectRequests = CameraOnConnectRequests()
+        @MockK
+        lateinit var requestCameraOnConnect: RequestCameraOnConnectUseCase
 
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
@@ -96,6 +97,7 @@ class IncomingCallViewModelTest {
             coEvery { incomingCalls.invoke() } returns flowOf(listOf(provideCall()))
             coEvery { observeEstablishedCalls.invoke() } returns flowOf(emptyList())
             coEvery { muteCall(any(), any()) } returns Unit
+            coEvery { requestCameraOnConnect(any()) } returns true
         }
 
         fun withEstablishedCalls(flow: Flow<List<Call>>) = apply {
@@ -117,7 +119,7 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
-            cameraOnConnectRequests = cameraOnConnectRequests,
+            requestCameraOnConnect = requestCameraOnConnect,
         )
     }
 
@@ -159,33 +161,29 @@ class IncomingCallViewModelTest {
     }
 
     @Test
-    fun `given a video call, when the user accepts with video, then only the wish is recorded and the answer stays audio`() = runTest {
+    fun `given a video call, when the user accepts with video, then the wish is stored on the call before answering`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
         viewModel.setAcceptWithVideo(true)
         viewModel.acceptCall()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { arrangement.acceptCall(conversationId = dummyConversationId) }
-        assertTrue(arrangement.cameraOnConnectRequests.take(dummyConversationId))
+        coVerifyOrder {
+            arrangement.requestCameraOnConnect(dummyConversationId)
+            arrangement.acceptCall(conversationId = dummyConversationId)
+        }
     }
 
     @Test
-    fun `given a video wish from before, when the user accepts audio only or declines, then no camera follows`() = runTest {
+    fun `given a video call, when the user accepts audio only, then no camera wish is stored`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
-        arrangement.cameraOnConnectRequests.request(dummyConversationId)
 
         viewModel.setAcceptWithVideo(false)
         viewModel.acceptCall()
         advanceUntilIdle()
-        assertEquals(false, arrangement.cameraOnConnectRequests.take(dummyConversationId))
 
-        arrangement.cameraOnConnectRequests.request(dummyConversationId)
-        val (declining, declineViewModel) = Arrangement().arrange()
-        declining.cameraOnConnectRequests.request(dummyConversationId)
-        declineViewModel.declineCall()
-        advanceUntilIdle()
-        assertEquals(false, declining.cameraOnConnectRequests.take(dummyConversationId))
+        coVerify(exactly = 1) { arrangement.acceptCall(conversationId = dummyConversationId) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
     }
 
     @Test

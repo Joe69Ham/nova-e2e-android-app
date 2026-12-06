@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.common
 
+import com.wire.kalium.logic.feature.call.usecase.ConsumeCameraOnConnectUseCase
 import com.wire.kalium.logic.data.call.CallStatus
 import android.view.View
 import androidx.camera.core.impl.ImageOutputConfig.RotationValue
@@ -88,7 +89,7 @@ class SharedCallingViewModel @AssistedInject constructor(
     private val observeSpeaker: ObserveSpeakerUseCase,
     private val userTypeMapper: UserTypeMapper,
     private val dispatchers: DispatcherProvider,
-    private val cameraOnConnectRequests: CameraOnConnectRequests,
+    private val consumeCameraOnConnect: ConsumeCameraOnConnectUseCase,
 ) : ActionsViewModel<SharedCallingViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -177,16 +178,14 @@ class SharedCallingViewModel @AssistedInject constructor(
             }
     }
 
-    /** "Mit Video" on the incoming screen: the camera starts only now that the call is connected (R9e). */
-    private fun applyCameraOnConnect(status: CallStatus) {
-        when (status) {
-            CallStatus.ESTABLISHED -> if (cameraOnConnectRequests.take(conversationId) && !callState.isCameraOn) {
-                appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
-                toggleVideo()
-            }
-            CallStatus.CLOSED, CallStatus.CLOSED_INTERNALLY, CallStatus.REJECTED, CallStatus.MISSED ->
-                cameraOnConnectRequests.cancel(conversationId)
-            else -> Unit
+    /**
+     * "Mit Video" on the incoming screen: the camera starts only now that the call is connected (R9e). The choice
+     * lives on that call in kalium and is consumed there once, so a later call can never inherit it.
+     */
+    private suspend fun applyCameraOnConnect(status: CallStatus) {
+        if (status == CallStatus.ESTABLISHED && consumeCameraOnConnect(conversationId) && !callState.isCameraOn) {
+            appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
+            toggleVideo()
         }
     }
 

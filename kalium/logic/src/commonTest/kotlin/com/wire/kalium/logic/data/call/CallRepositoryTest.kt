@@ -885,6 +885,34 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenRingingIncomingVideoCall_whenMitVideoIsChosen_thenTheCameraFollowsOnlyOnceConnected() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, isVideoCall = true)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+
+        assertTrue(callRepository.requestCameraOnConnect(Arrangement.conversationId))
+        assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId)) // still ringing
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ANSWERED)
+        assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId)) // connecting
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED)
+
+        assertTrue(callRepository.consumeCameraOnConnect(Arrangement.conversationId))
+        assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId))
+    }
+
+    @Test
+    fun givenAudioCallOrNoRingingCall_whenMitVideoIsChosen_thenNothingIsStored() = runTest {
+        val audio = createCallMetadata().copy(callStatus = CallStatus.INCOMING, isVideoCall = false)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to audio)))
+            .arrange()
+
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.conversationId))
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.randomConversationId))
+    }
+
+    @Test
     fun givenClosedCall_whenUpdatingToActiveStatus_thenKeepCallClosed() = runTest {
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(

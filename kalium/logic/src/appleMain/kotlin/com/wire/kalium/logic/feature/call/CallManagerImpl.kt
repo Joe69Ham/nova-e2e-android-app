@@ -632,6 +632,7 @@ internal class CallManagerImpl internal constructor(
                     callerId = qualifiedIdMapper.fromStringToQualifiedID(userId),
                     isMuted = isMuted,
                     isCameraOn = video,
+                    isVideoCall = video,
                     type = mappedConversationType,
                     isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls
                 )

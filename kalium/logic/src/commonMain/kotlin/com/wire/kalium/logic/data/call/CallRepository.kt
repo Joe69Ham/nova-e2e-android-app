@@ -149,6 +149,12 @@ internal interface CallRepository {
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
+
+    /** Marks the still ringing incoming call in [conversationId] to switch the own camera on once connected. */
+    suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean
+
+    /** True exactly once, when the call in [conversationId] is ESTABLISHED and carries the camera-on-connect mark. */
+    suspend fun consumeCameraOnConnect(conversationId: ConversationId): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
@@ -609,6 +615,22 @@ internal class CallDataSource(
         }
     }
 
+    override suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean =
+        mutexProvider.withLock(conversationId) {
+            val call = _callMetadataProfile[conversationId]
+            if (call?.callStatus != CallStatus.INCOMING || !call.isVideoCall) return@withLock false
+            _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = true) }
+            true
+        }
+
+    override suspend fun consumeCameraOnConnect(conversationId: ConversationId): Boolean =
+        mutexProvider.withLock(conversationId) {
+            val call = _callMetadataProfile[conversationId]
+            if (call?.callStatus != CallStatus.ESTABLISHED || !call.cameraOnConnect) return@withLock false
+            _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = false) }
+            true
+        }
+
     override fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean) {
         _callMetadataProfile.update(conversationId) { callMetadata ->
             callMetadata.copy(isCameraOn = isCameraOn)
@@ -1010,7 +1032,8 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     participants = getFullParticipants(),
     maxParticipants = maxParticipants,
     raisedHands = handState?.raised.orEmpty(),
-    handRaiseGeneration = handState?.generation
+    handRaiseGeneration = handState?.generation,
+    isVideoCall = isVideoCall,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

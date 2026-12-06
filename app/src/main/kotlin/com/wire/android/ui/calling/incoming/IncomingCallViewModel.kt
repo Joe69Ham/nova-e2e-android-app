@@ -18,7 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
-import com.wire.android.ui.calling.common.CameraOnConnectRequests
+import com.wire.kalium.logic.feature.call.usecase.RequestCameraOnConnectUseCase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -62,7 +62,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
-    private val cameraOnConnectRequests: CameraOnConnectRequests,
+    private val requestCameraOnConnect: RequestCameraOnConnectUseCase,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -71,7 +71,7 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
-    /** "Mit Video" chosen; the camera follows only after connecting (CameraOnConnectRequests). */
+    /** "Mit Video" chosen; the camera follows only after connecting (kalium RequestCameraOnConnectUseCase). */
     private var acceptWithVideo = false
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
@@ -118,7 +118,6 @@ class IncomingCallViewModel @AssistedInject constructor(
     }
 
     fun declineCall() {
-        cameraOnConnectRequests.cancel(conversationId)
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -164,7 +163,8 @@ class IncomingCallViewModel @AssistedInject constructor(
                 // Android silences the microphone when the user leaves the app during the first seconds.
                 servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
-                if (acceptWithVideo) cameraOnConnectRequests.request(conversationId) else cameraOnConnectRequests.cancel(conversationId)
+                // Stored on this call only; the camera follows once it is connected (R9e).
+                if (acceptWithVideo) requestCameraOnConnect(conversationId)
                 acceptCall(conversationId = conversationId)
                 incomingCallState = incomingCallState.copy(
                     flowState = IncomingCallState.FlowState.CallAccepted(conversationId)
