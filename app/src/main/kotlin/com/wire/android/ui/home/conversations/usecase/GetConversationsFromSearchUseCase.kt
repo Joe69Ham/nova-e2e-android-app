@@ -40,18 +40,14 @@ import com.wire.kalium.logic.feature.conversation.folder.GetFavoriteFolderUseCas
 import com.wire.kalium.logic.feature.conversation.folder.ObserveConversationsFromFolderUseCase
 import com.wire.kalium.logic.feature.user.GetSelfTeamIdUseCase
 import dev.zacsweers.metro.Inject
-import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class GetConversationsFromSearchUseCase @Inject constructor(
     private val useCase: GetPaginatedFlowOfConversationDetailsWithEventsBySearchQueryUseCase,
@@ -84,28 +80,19 @@ class GetConversationsFromSearchUseCase @Inject constructor(
             ConversationFilter.All,
             ConversationFilter.Groups,
             ConversationFilter.Channels,
-            ConversationFilter.OneOnOne -> joinableCallsFlow
-                // A paging generation keeps the call state it was built with. When a call starts or ends without a
-                // later database change (e.g. the missed-call message is stored just before the call leaves INCOMING),
-                // that generation would keep its "Join" button. Start a fresh generation whenever the set of
-                // conversations with a joinable call changes.
-                .distinctUntilChanged { old, new -> old.keys == new.keys }
-                .flatMapLatest { joinableCallsByConversationId ->
-                    getPaginatedConversationItems(
-                        queryConfig = ConversationQueryConfig(
-                            searchQuery = searchQuery,
-                            fromArchive = fromArchive,
-                            newActivitiesOnTop = newActivitiesOnTop,
-                            onlyInteractionEnabled = onlyInteractionEnabled,
-                            conversationFilter = conversationFilter,
-                        ),
-                        pagingConfig = pagingConfig,
-                        useStrictMlsFilter = useStrictMlsFilter,
-                        selfUserTeamId = selfUserTeamId,
-                        initialJoinableCallsByConversationId = joinableCallsByConversationId,
-                        joinableCallsFlow = joinableCallsFlow
-                    )
-                }
+            ConversationFilter.OneOnOne -> getPaginatedConversationItems(
+                queryConfig = ConversationQueryConfig(
+                    searchQuery = searchQuery,
+                    fromArchive = fromArchive,
+                    newActivitiesOnTop = newActivitiesOnTop,
+                    onlyInteractionEnabled = onlyInteractionEnabled,
+                    conversationFilter = conversationFilter,
+                ),
+                pagingConfig = pagingConfig,
+                useStrictMlsFilter = useStrictMlsFilter,
+                selfUserTeamId = selfUserTeamId,
+                joinableCallsFlow = joinableCallsFlow
+            )
 
             ConversationFilter.Favorites -> {
                 when (val result = getFavoriteFolderUseCase.invoke()) {
@@ -129,7 +116,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
         pagingConfig: PagingConfig,
         useStrictMlsFilter: Boolean,
         selfUserTeamId: TeamId?,
-        initialJoinableCallsByConversationId: Map<ConversationId, Call>,
         joinableCallsFlow: Flow<Map<ConversationId, Call>>
     ): Flow<PagingData<ConversationItem>> {
         return useCase(
@@ -139,7 +125,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
             strictMlsFilter = useStrictMlsFilter
         ).mapToConversationItems(
             selfUserTeamId = selfUserTeamId,
-            initialJoinableCallsByConversationId = initialJoinableCallsByConversationId,
             joinableCallsFlow = joinableCallsFlow
         )
     }
@@ -156,33 +141,23 @@ class GetConversationsFromSearchUseCase @Inject constructor(
         )
     }
 
+    /**
+     * Kalium starts a new paging generation as soon as the set of joinable calls changes, but this app-side subscription
+     * to the call state may not have seen that change yet when the generation is emitted. So the call state is read once
+     * per generation, when its first page loads, which is after the change: the Join button then matches the generation.
+     */
     private fun Flow<PagingData<ConversationDetailsWithEvents>>.mapToConversationItems(
         selfUserTeamId: TeamId?,
-        initialJoinableCallsByConversationId: Map<ConversationId, Call>,
         joinableCallsFlow: Flow<Map<ConversationId, Call>>
-    ): Flow<PagingData<ConversationItem>> = flow {
-        val latestJoinableCallsByConversationId = AtomicReference(initialJoinableCallsByConversationId)
-        coroutineScope {
-            val callsJob = launch {
-                joinableCallsFlow.collect { latestJoinableCallsByConversationId.set(it) }
-            }
-            try {
-                this@mapToConversationItems.collect { pagingData ->
-                    val joinableCallsByConversationId = latestJoinableCallsByConversationId.get()
-                    emit(
-                        pagingData.map {
-                            it.toConversationItem(
-                                userTypeMapper = userTypeMapper,
-                                uiTextResolver = uiTextResolver,
-                                selfUserTeamId = selfUserTeamId,
-                                joinableCallsByConversationId = joinableCallsByConversationId
-                            )
-                        }
-                    )
-                }
-            } finally {
-                callsJob.cancel()
-            }
+    ): Flow<PagingData<ConversationItem>> = map { pagingData ->
+        val generationCalls = GenerationCallState(joinableCallsFlow)
+        pagingData.map {
+            it.toConversationItem(
+                userTypeMapper = userTypeMapper,
+                uiTextResolver = uiTextResolver,
+                selfUserTeamId = selfUserTeamId,
+                joinableCallsByConversationId = generationCalls.get()
+            )
         }
     }
 
@@ -214,4 +189,15 @@ class GetConversationsFromSearchUseCase @Inject constructor(
         const val INITIAL_LOAD_SIZE = 40
         const val PREFETCH_DISTANCE = 5
     }
+}
+
+/** Call state of one paging generation, read on first use and then kept for the whole generation. */
+private class GenerationCallState(private val source: Flow<Map<ConversationId, Call>>) {
+    private val mutex = Mutex()
+
+    @Volatile
+    private var value: Map<ConversationId, Call>? = null
+
+    suspend fun get(): Map<ConversationId, Call> =
+        value ?: mutex.withLock { value ?: source.first().also { value = it } }
 }
