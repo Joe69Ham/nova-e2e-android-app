@@ -163,6 +163,12 @@ internal interface CallRepository {
      */
     suspend fun endOwnRingingCallForNovaDecline(conversationId: ConversationId, sessid: String, endNatively: suspend () -> Unit): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
+
+    /**
+     * Nova end screen: records why the current attempt in [conversationId] ended, before its status is written.
+     * The first cause wins; [local] marks an end by this client and is never cleared for this attempt.
+     */
+    fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
     fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean)
@@ -382,7 +388,8 @@ internal class CallDataSource(
             callStatus = status,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
-            activeSpeakers = mapOf()
+            activeSpeakers = mapOf(),
+            novaAttemptId = callEntity.id,
         )
 
         val isCallInCurrentSession = _callMetadataProfile.value.containsKey(conversationId)
@@ -491,6 +498,7 @@ internal class CallDataSource(
         // close can treat the call as missed; the database write follows the native end.
         if (novaCallDecline.isNativelyAnswered(conversationId)) return@withLock false
         novaCallDecline.markDeclinedByCallee(conversationId)
+        markNovaCallEnd(conversationId, NovaCallEndCause.DECLINED_BY_CALLEE, local = false)
         endNatively()
         applyCallStatus(conversationId, CallStatus.CLOSED)
         // Still under the lock, so a new video attempt cannot have switched the camera on in between.
@@ -509,6 +517,8 @@ internal class CallDataSource(
                     CallStatus.ESTABLISHED -> DateTimeUtil.currentInstant()
                     else -> metadata.establishedTime
                 },
+                novaFirstEstablishedTime = metadata.novaFirstEstablishedTime
+                    ?: DateTimeUtil.currentInstant().takeIf { status == CallStatus.ESTABLISHED },
             )
         }
     }
@@ -642,6 +652,17 @@ internal class CallDataSource(
             throw e
         } catch (e: Exception) {
             callingLogger.w("[CallRepository] -> Could not withdraw the missed call notification: ${e.message}")
+        }
+    }
+
+    override fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean) {
+        _callMetadataProfile.update(conversationId) { metadata ->
+            val first = metadata.novaEndCause == null
+            metadata.copy(
+                novaEndCause = if (first) cause else metadata.novaEndCause,
+                novaEndedTime = if (first) DateTimeUtil.currentInstant() else metadata.novaEndedTime,
+                novaLocalEnd = metadata.novaLocalEnd || local,
+            )
         }
     }
 

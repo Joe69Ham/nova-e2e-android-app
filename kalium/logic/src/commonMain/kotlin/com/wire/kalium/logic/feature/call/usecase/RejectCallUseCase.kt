@@ -23,6 +23,7 @@ import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.util.KaliumDispatcher
 import com.wire.kalium.util.KaliumDispatcherImpl
 import kotlinx.coroutines.withContext
@@ -42,6 +43,8 @@ public class RejectCallUseCase internal constructor(
         // Only a decline that itself ends the ringing (INCOMING -> REJECTED, under the call's lock, so an answer
         // cannot win at the same time) tells the caller, naming the offer taken in that same step. Repeated and
         // late taps send nothing; they keep Wire's behaviour.
+        // Nova end screen: an own decline is never shown as "Missed call".
+        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.REJECTED, local = true)
         val claim = callRepository.claimRingingCallForReject(conversationId)
         if (!claim.claimed) callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
 

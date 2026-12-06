@@ -20,6 +20,7 @@ package com.wire.kalium.logic.feature.call.usecase
 
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.call.EndCallOnMLSResetUseCase
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.feature.call.CallManager
@@ -41,6 +42,7 @@ internal class EndCallOnMLSResetUseCaseImpl(
 
         if (!hasActiveCall) return@withLock
 
+        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true)
         callRepository.updateCallStatusById(conversationId, CallStatus.CLOSED)
         callRepository.updateIsCameraOnById(conversationId, false)
         callManager.value.endCall(conversationId)

@@ -24,6 +24,7 @@ import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.feature.call.CallManager
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.feature.user.ShouldAskCallFeedbackUseCase
 import com.wire.kalium.util.KaliumDispatcher
 import com.wire.kalium.util.KaliumDispatcherImpl
@@ -65,6 +66,8 @@ internal class EndCallUseCaseImpl(
                 CallStatus.ESTABLISHED
             )
         }?.let {
+            // Nova end screen: an own end is never shown as "No answer" or "Missed call".
+            callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true)
             if (it.conversationType is Conversation.Type.Group) {
                 callingLogger.d("[EndCallUseCase] -> Updating call status to CLOSED_INTERNALLY")
                 callRepository.updateCallStatusById(conversationId, CallStatus.CLOSED_INTERNALLY)

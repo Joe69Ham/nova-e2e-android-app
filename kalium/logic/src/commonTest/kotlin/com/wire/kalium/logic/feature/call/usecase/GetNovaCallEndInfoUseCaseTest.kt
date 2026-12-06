@@ -21,7 +21,7 @@ package com.wire.kalium.logic.feature.call.usecase
 import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
-import com.wire.kalium.logic.data.call.NovaCallDecline
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.framework.TestCall
@@ -31,78 +31,96 @@ import dev.mokkery.every
 import dev.mokkery.mock
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class GetNovaCallEndInfoUseCaseTest {
 
     @Test
     fun givenNoCallMetadata_whenReading_thenReturnsNull() {
-        val repository = repository(metadata = null, decline = NovaCallDecline())
-
-        assertNull(GetNovaCallEndInfoUseCaseImpl(repository)(conversationId))
+        assertNull(GetNovaCallEndInfoUseCaseImpl(repository(null))(conversationId))
     }
 
     @Test
-    fun givenEstablishedCall_whenReading_thenCopiesTheEndFacts() {
-        val established = Instant.fromEpochMilliseconds(1_000)
-        val repository = repository(
-            metadata = metadata(status = CallStatus.CLOSED, establishedTime = established, answeredElsewhere = false),
-            decline = NovaCallDecline(),
+    fun givenAnEndedAttempt_whenReading_thenAllFieldsComeFromTheSameEntry() {
+        val first = Instant.fromEpochMilliseconds(1_000)
+        val ended = Instant.fromEpochMilliseconds(9_000)
+        val metadata = metadata(status = CallStatus.CLOSED).copy(
+            novaAttemptId = "attempt-1",
+            establishedTime = Instant.fromEpochMilliseconds(5_000),
+            novaFirstEstablishedTime = first,
+            novaEndCause = NovaCallEndCause.NORMAL,
+            novaEndedTime = ended,
         )
 
-        val info = GetNovaCallEndInfoUseCaseImpl(repository)(conversationId)
+        val info = GetNovaCallEndInfoUseCaseImpl(repository(metadata))(conversationId)
 
         assertEquals(
             NovaCallEndInfo(
+                attemptId = "attempt-1",
                 conversationType = Conversation.Type.OneOnOne,
                 callStatus = CallStatus.CLOSED,
                 callerId = TestCall.CALLER_ID,
-                establishedTime = established,
+                establishedTime = first,
+                endCause = NovaCallEndCause.NORMAL,
+                localEnd = false,
+                endedTime = ended,
                 answeredElsewhere = false,
-                declinedByCallee = false,
             ),
             info,
         )
     }
 
     @Test
-    fun givenCalleeDeclinedWithNovaSignal_whenReading_thenDeclinedByCalleeIsTrue() {
-        val decline = NovaCallDecline().apply { markDeclinedByCallee(conversationId) }
-        val repository = repository(metadata = metadata(status = CallStatus.CLOSED), decline = decline)
+    fun givenNoFirstEstablishedTime_whenReading_thenTheEstablishedTimeIsUsed() {
+        val established = Instant.fromEpochMilliseconds(5_000)
+        val info = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.CLOSED).copy(establishedTime = established))
+        )(conversationId)
 
-        assertEquals(true, GetNovaCallEndInfoUseCaseImpl(repository)(conversationId)?.declinedByCallee)
+        assertEquals(established, info?.establishedTime)
     }
 
     @Test
-    fun givenDeclineInAnotherConversation_whenReading_thenDeclinedByCalleeIsFalse() {
-        val decline = NovaCallDecline().apply { markDeclinedByCallee(ConversationId("other", "domain")) }
-        val repository = repository(metadata = metadata(status = CallStatus.CLOSED), decline = decline)
+    fun givenTheNovaDeclineCause_whenReading_thenDeclinedByCalleeIsTrue() {
+        val info = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.DECLINED_BY_CALLEE))
+        )(conversationId)
 
-        assertEquals(false, GetNovaCallEndInfoUseCaseImpl(repository)(conversationId)?.declinedByCallee)
+        assertTrue(info!!.declinedByCallee)
     }
 
     @Test
-    fun givenAnsweredElsewhere_whenReading_thenTheFlagIsPassedOn() {
-        val repository = repository(
-            metadata = metadata(status = CallStatus.CLOSED, answeredElsewhere = true),
-            decline = NovaCallDecline(),
-        )
+    fun givenALocalEnd_whenReading_thenLocalEndIsPassedOn() {
+        val info = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.LOCAL, novaLocalEnd = true))
+        )(conversationId)
 
-        assertEquals(true, GetNovaCallEndInfoUseCaseImpl(repository)(conversationId)?.answeredElsewhere)
+        assertTrue(info!!.localEnd)
+        assertFalse(info.declinedByCallee)
     }
 
-    private fun repository(metadata: CallMetadata?, decline: NovaCallDecline): CallRepository =
+    @Test
+    fun givenAnsweredElsewhereAsCauseOrFlag_whenReading_thenAnsweredElsewhereIsTrue() {
+        val byFlag = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.CLOSED).copy(callAnsweredElsewhere = true))
+        )(conversationId)
+        val byCause = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.ANSWERED_ELSEWHERE))
+        )(conversationId)
+
+        assertTrue(byFlag!!.answeredElsewhere)
+        assertTrue(byCause!!.answeredElsewhere)
+    }
+
+    private fun repository(metadata: CallMetadata?): CallRepository =
         mock<CallRepository>(mode = MockMode.autoUnit).also { repository ->
             every { repository.getCallMetadata(conversationId) } returns metadata
-            every { repository.novaCallDecline } returns decline
         }
 
-    private fun metadata(
-        status: CallStatus,
-        establishedTime: Instant? = null,
-        answeredElsewhere: Boolean = false,
-    ) = CallMetadata(
+    private fun metadata(status: CallStatus) = CallMetadata(
         callerId = TestCall.CALLER_ID,
         isMuted = false,
         isCameraOn = false,
@@ -111,9 +129,8 @@ class GetNovaCallEndInfoUseCaseTest {
         conversationType = Conversation.Type.OneOnOne,
         callerName = "Caller",
         callerTeamName = null,
-        establishedTime = establishedTime,
+        establishedTime = null,
         callStatus = status,
-        callAnsweredElsewhere = answeredElsewhere,
         protocol = Conversation.ProtocolInfo.Proteus,
     )
 

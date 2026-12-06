@@ -23,6 +23,7 @@ import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.GroupID
@@ -37,6 +38,7 @@ import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.matcher.any
+import dev.mokkery.verify
 import dev.mokkery.verifySuspend
 import dev.mokkery.every
 import dev.mokkery.mock
@@ -466,6 +468,32 @@ class OnCloseCallTest {
     @Test
     fun givenMeeting_whenClosedWithoutJoining_thenDoNotPersistMissedCall() =
         verifyMeetingClose(CallClosedReason.NORMAL, CallStatus.CLOSED)
+
+    @Test
+    fun givenAvsCloseReasons_whenClosing_thenTheNovaEndCauseIsRecordedForTheEndScreen() =
+        testScope.runTest {
+            val expected = mapOf(
+                CallClosedReason.TIMEOUT to NovaCallEndCause.TIMEOUT,
+                CallClosedReason.TIMEOUT_ECONN to NovaCallEndCause.TIMEOUT,
+                CallClosedReason.CANCELLED to NovaCallEndCause.CANCELLED,
+                CallClosedReason.NORMAL to NovaCallEndCause.NORMAL,
+                CallClosedReason.REJECTED to NovaCallEndCause.REJECTED,
+                CallClosedReason.ANSWERED_ELSEWHERE to NovaCallEndCause.ANSWERED_ELSEWHERE,
+                CallClosedReason.ERROR to NovaCallEndCause.ERROR,
+                CallClosedReason.LOST_MEDIA to NovaCallEndCause.ERROR,
+                CallClosedReason.IOERROR to NovaCallEndCause.ERROR,
+            )
+            expected.forEach { (reason, cause) ->
+                val (arrangement, onCloseCall) = Arrangement(testScope).arrange()
+
+                onCloseCall.onClosedCall(reason.avsValue, conversationIdString, time, userIdString, clientId, null)
+                yield()
+
+                verify(VerifyMode.exactly(1)) {
+                    arrangement.callRepository.markNovaCallEnd(conversationId, cause, false)
+                }
+            }
+        }
 
     private fun verifyMeetingClose(reason: CallClosedReason, expectedStatus: CallStatus) = testScope.runTest {
         val (arrangement, onCloseCall) = Arrangement(testScope)
