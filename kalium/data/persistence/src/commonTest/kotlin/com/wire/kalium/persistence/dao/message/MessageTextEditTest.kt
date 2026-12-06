@@ -339,6 +339,32 @@ class MessageTextEditTest : BaseMessageTest() {
     }
 
     @Test
+    fun givenQuotedMessageWasEdited_whenAReplyWithTheEarlierIdIsStored_thenItIsStoredWithTheEditedId() = runTest {
+        insertInitialData()
+        messageDAO.updateTextMessageContent(
+            editInstant = Instant.DISTANT_FUTURE,
+            conversationId = CONVERSATION_ID,
+            currentMessageId = ORIGINAL_MESSAGE_ID,
+            newTextContent = ORIGINAL_CONTENT.copy(messageBody = "Howdy"),
+            newMessageId = NEW_MESSAGE_ID
+        )
+
+        // stored before sending: must already point to the edited message (a restart would forget the replacement)
+        messageDAO.insertOrIgnoreMessage(
+            newRegularMessageEntity(
+                id = "reply",
+                content = MessageEntityContent.Text(messageBody = "Ok", quotedMessageId = ORIGINAL_MESSAGE_ID),
+                conversationId = CONVERSATION_ID,
+                senderUserId = SELF_USER_ID
+            )
+        )
+
+        val reply = messageDAO.getMessageById("reply", CONVERSATION_ID)!!.content
+        assertIs<MessageEntityContent.Text>(reply)
+        assertEquals(NEW_MESSAGE_ID, reply.quotedMessageId)
+    }
+
+    @Test
     fun givenMessageEditedTwice_whenFollowingTheFirstId_thenTheNewestIdIsReturned() = runTest {
         insertInitialData()
         messageDAO.updateTextMessageContent(

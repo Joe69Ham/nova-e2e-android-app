@@ -49,6 +49,6 @@ internal class ReplacedMessageIds(private val maxEntries: Int = MAX_ENTRIES) {
     }
 
     private companion object {
-        const val MAX_ENTRIES = 500
+        const val MAX_ENTRIES = 2000
     }
 }

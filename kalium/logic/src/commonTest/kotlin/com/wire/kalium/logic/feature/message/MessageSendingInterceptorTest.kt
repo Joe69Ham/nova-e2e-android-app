@@ -73,6 +73,22 @@ class MessageSendingInterceptorTest {
     }
 
     @Test
+    fun givenAnotherEditLandsBetweenFollowingAndReading_whenPreparing_thenTheNewestVersionIsQuoted() = runTest {
+        val newest = quoted.copy(id = NEWEST_ID, content = MessageContent.Text("edited again"))
+        everySuspend { messageRepository.followReplacedMessageId(any(), ORIGINAL_ID) } returns Either.Right(EDITED_ID)
+        everySuspend { messageRepository.followReplacedMessageId(any(), EDITED_ID) } returns Either.Right(NEWEST_ID)
+        everySuspend { messageRepository.getMessageById(any(), EDITED_ID) } returns Either.Left(StorageFailure.DataNotFound)
+        everySuspend { messageRepository.getMessageById(any(), NEWEST_ID) } returns Either.Right(newest)
+
+        val result = interceptor.prepareMessage(reply)
+
+        result.shouldSucceed { prepared ->
+            val reference = ((prepared as Message.Regular).content as MessageContent.Text).quotedMessageReference
+            assertEquals(NEWEST_ID, reference?.quotedMessageId)
+        }
+    }
+
+    @Test
     fun givenQuotedMessageIsGone_whenPreparing_thenPreparationFails() = runTest {
         everySuspend { messageRepository.followReplacedMessageId(any(), any()) } returns Either.Right(ORIGINAL_ID)
         everySuspend { messageRepository.getMessageById(any(), any()) } returns Either.Left(StorageFailure.DataNotFound)
@@ -83,5 +99,6 @@ class MessageSendingInterceptorTest {
     private companion object {
         const val ORIGINAL_ID = "original"
         const val EDITED_ID = "edited"
+        const val NEWEST_ID = "newest"
     }
 }
