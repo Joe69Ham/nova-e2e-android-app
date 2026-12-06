@@ -313,6 +313,8 @@ data class ConversationDetailsWithEvents(
     val unreadEventCount: UnreadEventCount = emptyMap(),
     val lastMessage: MessagePreview? = null,
     val hasNewActivitiesToShow: Boolean = false,
+    /** Set by the paginated conversation list from the call snapshot that also ordered the page. */
+    val isInJoinableCall: Boolean = false,
 )
 
 data class ConversationDetailsWithMembers(

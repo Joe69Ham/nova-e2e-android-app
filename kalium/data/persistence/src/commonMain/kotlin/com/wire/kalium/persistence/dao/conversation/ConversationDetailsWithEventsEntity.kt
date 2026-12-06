@@ -27,4 +27,9 @@ data class ConversationDetailsWithEventsEntity(
     val messageDraft: MessageDraftEntity? = null,
     val unreadEvents: ConversationUnreadEventEntity = ConversationUnreadEventEntity(conversationViewEntity.id, mapOf()),
     val hasNewActivitiesToShow: Boolean = false,
+    /**
+     * Whether the conversation had a joinable call in the call snapshot this row was paged with. The same snapshot orders
+     * the page, so the list order and the Join button cannot disagree.
+     */
+    val isInJoinableCall: Boolean = false,
 )

@@ -19,7 +19,6 @@ package com.wire.android.ui.home.conversations.usecase
 
 import androidx.paging.PagingData
 import androidx.paging.testing.asSnapshot
-import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.framework.TestConversation
@@ -51,8 +50,6 @@ import io.mockk.coVerify
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
@@ -271,10 +268,9 @@ class GetConversationsFromSearchUseCaseTest {
     fun givenJoinableGroupCall_whenGettingPaginatedList_thenGroupItemHasOngoingCallMarker() =
         runTest(dispatcherProvider.main()) {
             // Given
-            val conversation = ConversationDetailsWithEvents(TestConversationDetails.GROUP)
+            val conversation = ConversationDetailsWithEvents(TestConversationDetails.GROUP, isInJoinableCall = true)
             val (arrangement, useCase) = Arrangement()
                 .withPaginatedResult(listOf(conversation))
-                .withJoinableCalls(listOf(joinableCall(conversation.conversationDetails.conversation.id)))
                 .arrange()
 
             // When
@@ -298,18 +294,9 @@ class GetConversationsFromSearchUseCaseTest {
     fun givenIncomingOneOnOneCall_whenGettingPaginatedList_thenPrivateItemHasOngoingCallMarker() =
         runTest(dispatcherProvider.main()) {
             // Given
-            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE)
+            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE, isInJoinableCall = true)
             val (arrangement, useCase) = Arrangement()
                 .withPaginatedResult(listOf(conversation))
-                .withJoinableCalls(
-                    listOf(
-                        joinableCall(
-                            conversationId = conversation.conversationDetails.conversation.id,
-                            status = CallStatus.INCOMING,
-                            conversationType = Conversation.Type.OneOnOne
-                        )
-                    )
-                )
                 .arrange()
 
             // When
@@ -338,19 +325,11 @@ class GetConversationsFromSearchUseCaseTest {
                     conversation = TestConversationDetails.CONVERSATION_ONE_ONE.conversation.copy(
                         mutedStatus = MutedConversationStatus.AllMuted
                     )
-                )
+                ),
+                isInJoinableCall = true
             )
             val (arrangement, useCase) = Arrangement()
                 .withPaginatedResult(listOf(conversation))
-                .withJoinableCalls(
-                    listOf(
-                        joinableCall(
-                            conversationId = conversation.conversationDetails.conversation.id,
-                            status = CallStatus.INCOMING,
-                            conversationType = Conversation.Type.OneOnOne
-                        )
-                    )
-                )
                 .arrange()
 
             // When
@@ -401,22 +380,25 @@ class GetConversationsFromSearchUseCaseTest {
         }
 
     @Test
-    fun givenJoinableCallsChangeBeforeGenerationLoads_whenItemsLoad_thenUseCallStateAtFirstLoad() =
+    fun givenAppStillSeesRingingCall_whenPagedRowSnapshotHasNoCall_thenNoJoinButton() =
         runTest(dispatcherProvider.main()) {
-            // Given
-            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE)
-            val call = joinableCall(
-                conversationId = conversation.conversationDetails.conversation.id,
-                status = CallStatus.INCOMING,
-                conversationType = Conversation.Type.OneOnOne
-            )
-            val joinableCallsFlow = MutableStateFlow<Map<ConversationId, Call>>(emptyMap())
-            val pagingDataFlow = MutableSharedFlow<PagingData<ConversationDetailsWithEvents>>()
+            // Given the page was built from a call snapshot without a joinable call (the call already became MISSED),
+            // while the app's own subscription to the call state still holds the INCOMING call
+            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE, isInJoinableCall = false)
             val (_, useCase) = Arrangement()
-                .withPaginatedResultFlow(pagingDataFlow)
-                .withJoinableCallsFlow(joinableCallsFlow)
+                .withPaginatedResult(listOf(conversation))
+                .withJoinableCalls(
+                    listOf(
+                        joinableCall(
+                            conversationId = conversation.conversationDetails.conversation.id,
+                            status = CallStatus.INCOMING,
+                            conversationType = Conversation.Type.OneOnOne
+                        )
+                    )
+                )
                 .arrange()
 
+            // When
             val result = with(ConversationQueryConfig("search")) {
                 useCase(
                     searchQuery = searchQuery,
@@ -424,70 +406,12 @@ class GetConversationsFromSearchUseCaseTest {
                     newActivitiesOnTop = newActivitiesOnTop,
                     onlyInteractionEnabled = onlyInteractionEnabled,
                     useStrictMlsFilter = true
-                )
+                ).asSnapshot()
             }
 
-            result.test {
-                pagingDataFlow.emit(PagingData.from(listOf(conversation)))
-                val generation = awaitItem()
-
-                // When the call starts after the generation was emitted but before its first page loads
-                joinableCallsFlow.value = mapOf(call.conversationId to call)
-
-                // Then the generation shows the call state at its first load
-                val privateConversation = assertInstanceOf<ConversationItem.PrivateConversation>(
-                    flowOf(generation).asSnapshot().first()
-                )
-                assertEquals(true, privateConversation.hasOnGoingCall)
-                cancelAndIgnoreRemainingEvents()
-            }
-        }
-
-    @Test
-    fun givenOneOnOneCallEndsRightAfterMissedCallMessage_whenNextGenerationLoads_thenJoinButtonDisappears() =
-        runTest(dispatcherProvider.main()) {
-            // Given the list shows the ringing call and the missed-call message arrives while it is still INCOMING
-            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE)
-            val call = joinableCall(
-                conversationId = conversation.conversationDetails.conversation.id,
-                status = CallStatus.INCOMING,
-                conversationType = Conversation.Type.OneOnOne
-            )
-            val joinableCallsFlow = MutableStateFlow<Map<ConversationId, Call>>(mapOf(call.conversationId to call))
-            val pagingDataFlow = MutableSharedFlow<PagingData<ConversationDetailsWithEvents>>()
-            val (_, useCase) = Arrangement()
-                .withPaginatedResultFlow(pagingDataFlow)
-                .withJoinableCallsFlow(joinableCallsFlow)
-                .arrange()
-
-            val result = with(ConversationQueryConfig("search")) {
-                useCase(
-                    searchQuery = searchQuery,
-                    fromArchive = fromArchive,
-                    newActivitiesOnTop = newActivitiesOnTop,
-                    onlyInteractionEnabled = onlyInteractionEnabled,
-                    useStrictMlsFilter = true
-                )
-            }
-
-            result.test {
-                pagingDataFlow.emit(PagingData.from(listOf(conversation)))
-                val whileRinging = assertInstanceOf<ConversationItem.PrivateConversation>(
-                    flowOf(awaitItem()).asSnapshot().first()
-                )
-                assertEquals(true, whileRinging.hasOnGoingCall)
-
-                // When the call becomes MISSED and the paging library emits the next generation at once
-                joinableCallsFlow.value = emptyMap()
-                pagingDataFlow.emit(PagingData.from(listOf(conversation)))
-
-                // Then that generation has no Join button
-                val afterCall = assertInstanceOf<ConversationItem.PrivateConversation>(
-                    flowOf(awaitItem()).asSnapshot().first()
-                )
-                assertEquals(false, afterCall.hasOnGoingCall)
-                cancelAndIgnoreRemainingEvents()
-            }
+            // Then the row follows the snapshot of its page
+            val privateConversation = assertInstanceOf<ConversationItem.PrivateConversation>(result.first())
+            assertEquals(false, privateConversation.hasOnGoingCall)
         }
 
     inner class Arrangement {

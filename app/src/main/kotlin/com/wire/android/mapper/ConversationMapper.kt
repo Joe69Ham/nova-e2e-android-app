@@ -56,7 +56,7 @@ fun ConversationDetailsWithEvents.toConversationItem(
     joinableCallsByConversationId: Map<ConversationId, Call> = emptyMap()
 ): ConversationItem = when (val conversationDetails = this.conversationDetails) {
     is Group.Regular -> {
-        val hasJoinableCall = conversationDetails.hasJoinableCall(joinableCallsByConversationId)
+        val hasJoinableCall = conversationDetails.hasJoinableCall(isInJoinableCall, joinableCallsByConversationId)
         Regular(
             groupName = conversationDetails.conversation.name.orEmpty(),
             conversationId = conversationDetails.conversation.id,
@@ -83,7 +83,7 @@ fun ConversationDetailsWithEvents.toConversationItem(
     }
 
     is Group.Channel -> {
-        val hasJoinableCall = conversationDetails.hasJoinableCall(joinableCallsByConversationId)
+        val hasJoinableCall = conversationDetails.hasJoinableCall(isInJoinableCall, joinableCallsByConversationId)
         Channel(
             groupName = conversationDetails.conversation.name.orEmpty(),
             conversationId = conversationDetails.conversation.id,
@@ -111,7 +111,7 @@ fun ConversationDetailsWithEvents.toConversationItem(
     }
 
     is OneOne -> {
-        val hasJoinableCall = joinableCallsByConversationId.containsKey(conversationDetails.conversation.id)
+        val hasJoinableCall = isInJoinableCall || joinableCallsByConversationId.containsKey(conversationDetails.conversation.id)
         PrivateConversation(
             userAvatarData = UserAvatarData(
                 asset = conversationDetails.otherUser.previewPicture?.let { UserAvatarAsset(it) },
@@ -198,8 +198,8 @@ private fun ConversationDetailsWithEvents.adminlessDeleteAwareLastMessage(
     lastMessage.toUIPreview(unreadEventCount, uiTextResolver)
 }
 
-private fun Group.hasJoinableCall(joinableCallsByConversationId: Map<ConversationId, Call>): Boolean =
-    joinableCallsByConversationId.containsKey(conversation.id) && isSelfUserMember
+private fun Group.hasJoinableCall(isInJoinableCall: Boolean, joinableCallsByConversationId: Map<ConversationId, Call>): Boolean =
+    (isInJoinableCall || joinableCallsByConversationId.containsKey(conversation.id)) && isSelfUserMember
 
 private fun Boolean.withJoinableCall(hasJoinableCall: Boolean): Boolean = this || hasJoinableCall
 

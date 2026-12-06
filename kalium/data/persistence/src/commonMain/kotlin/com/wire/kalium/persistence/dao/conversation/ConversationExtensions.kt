@@ -127,6 +127,10 @@ internal class ConversationExtensionsImpl internal constructor(
         initialOffset: Long,
         ongoingCallConversationIds: () -> List<QualifiedIDEntity>
     ) = with(queryConfig) {
+        // One call snapshot per paging source: it orders every page and marks the rows with a joinable call.
+        // A change of the joinable calls invalidates this source, and the next source takes the new snapshot.
+        val callSnapshot = ongoingCallConversationIds()
+        val callSnapshotSet = callSnapshot.toSet()
         AsyncQueryPagingSource(
             countQuery =
                 if (searchQuery.isBlank()) {
@@ -153,7 +157,7 @@ internal class ConversationExtensionsImpl internal constructor(
                         onlyInteractionsEnabled = onlyInteractionEnabled,
                         conversationFilter = conversationFilter.name,
                         newActivitiesOnTop = newActivitiesOnTop,
-                        ongoingCallConversationIds = ongoingCallConversationIds(),
+                        ongoingCallConversationIds = callSnapshot,
                         limit = limit,
                         offset = offset,
                         strict_mls = if (queryConfig.strictMlsFilter) 1 else 0,
@@ -166,13 +170,16 @@ internal class ConversationExtensionsImpl internal constructor(
                         conversationFilter = conversationFilter.name,
                         searchQuery = searchQuery,
                         newActivitiesOnTop = newActivitiesOnTop,
-                        ongoingCallConversationIds = ongoingCallConversationIds(),
+                        ongoingCallConversationIds = callSnapshot,
                         limit = limit,
                         offset = offset,
                         strict_mls = if (queryConfig.strictMlsFilter) 1 else 0,
                         mapper = mapper::fromViewToModel,
                     )
                 }
+            },
+            postProcessor = { rows ->
+                rows.map { row -> row.copy(isInJoinableCall = row.conversationViewEntity.id in callSnapshotSet) }
             }
         )
     }

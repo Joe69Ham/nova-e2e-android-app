@@ -213,6 +213,44 @@ class ConversationExtensionsTest : BaseDatabaseTest() {
     }
 
     @Test
+    fun givenOneOnOneCallEnds_whenCollectingPagingData_thenRowsFollowTheSnapshotOfTheirPage() = runTest(dispatcher) {
+        populateOneOnOneData(count = 2)
+        val callConversationId = ConversationIDEntity("${CONVERSATION_ID_PREFIX}1", "domain")
+        val ongoingCallConversationIds = MutableStateFlow(listOf(callConversationId))
+        val pager = conversationExtensions.getPagerForConversationDetailsWithEventsSearch(
+            pagingConfig = PagingConfig(PAGE_SIZE),
+            queryConfig = ConversationExtensions.QueryConfig(
+                newActivitiesOnTop = true,
+                ongoingCallConversationIds = ongoingCallConversationIds.value,
+                ongoingCallConversationIdsFlow = ongoingCallConversationIds,
+            ),
+        )
+        val refreshEvents = Channel<Unit>(Channel.UNLIMITED)
+        val presenter = object : PagingDataPresenter<ConversationDetailsWithEventsEntity>(dispatcher) {
+            override suspend fun presentPagingDataEvent(event: PagingDataEvent<ConversationDetailsWithEventsEntity>) {
+                if (event is PagingDataEvent.Refresh) refreshEvents.send(Unit)
+            }
+        }
+        val collectionJob = launch {
+            pager.pagingDataFlow.collectLatest(presenter::collectFrom)
+        }
+
+        // While the call rings, the call row is on top and marked
+        refreshEvents.receive()
+        val ringing = presenter.snapshot().items
+        assertEquals(callConversationId, ringing.first().conversationViewEntity.id)
+        assertEquals(listOf(true, false), ringing.map { it.isInJoinableCall })
+
+        // When the call ends, only the call state changes
+        ongoingCallConversationIds.value = emptyList()
+
+        // Then the next generation has no marked row
+        refreshEvents.receive()
+        assertEquals(listOf(false, false), presenter.snapshot().items.map { it.isInJoinableCall })
+        collectionJob.cancel()
+    }
+
+    @Test
     fun givenOneOnOneOngoingCall_whenGettingSearchedPage_thenCallIsMovedToTop() = runTest(dispatcher) {
         populateOneOnOneData(count = 2)
         val ongoingCallConversationId = ConversationIDEntity("${CONVERSATION_ID_PREFIX}1", "domain")

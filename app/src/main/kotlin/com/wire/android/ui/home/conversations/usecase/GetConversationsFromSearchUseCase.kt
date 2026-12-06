@@ -42,12 +42,9 @@ import com.wire.kalium.logic.feature.user.GetSelfTeamIdUseCase
 import dev.zacsweers.metro.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 class GetConversationsFromSearchUseCase @Inject constructor(
     private val useCase: GetPaginatedFlowOfConversationDetailsWithEventsBySearchQueryUseCase,
@@ -91,7 +88,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
                 pagingConfig = pagingConfig,
                 useStrictMlsFilter = useStrictMlsFilter,
                 selfUserTeamId = selfUserTeamId,
-                joinableCallsFlow = joinableCallsFlow
             )
 
             ConversationFilter.Favorites -> {
@@ -116,7 +112,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
         pagingConfig: PagingConfig,
         useStrictMlsFilter: Boolean,
         selfUserTeamId: TeamId?,
-        joinableCallsFlow: Flow<Map<ConversationId, Call>>
     ): Flow<PagingData<ConversationItem>> {
         return useCase(
             queryConfig = queryConfig,
@@ -125,7 +120,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
             strictMlsFilter = useStrictMlsFilter
         ).mapToConversationItems(
             selfUserTeamId = selfUserTeamId,
-            joinableCallsFlow = joinableCallsFlow
         )
     }
 
@@ -142,21 +136,18 @@ class GetConversationsFromSearchUseCase @Inject constructor(
     }
 
     /**
-     * Kalium starts a new paging generation as soon as the set of joinable calls changes, but this app-side subscription
-     * to the call state may not have seen that change yet when the generation is emitted. So the call state is read once
-     * per generation, when its first page loads, which is after the change: the Join button then matches the generation.
+     * The Join button of a paged row comes from the call snapshot Kalium used for that page
+     * ([ConversationDetailsWithEvents.isInJoinableCall]), so order and button always agree and every
+     * change of the joinable calls arrives as a new paging generation.
      */
     private fun Flow<PagingData<ConversationDetailsWithEvents>>.mapToConversationItems(
         selfUserTeamId: TeamId?,
-        joinableCallsFlow: Flow<Map<ConversationId, Call>>
     ): Flow<PagingData<ConversationItem>> = map { pagingData ->
-        val generationCalls = GenerationCallState(joinableCallsFlow)
         pagingData.map {
             it.toConversationItem(
                 userTypeMapper = userTypeMapper,
                 uiTextResolver = uiTextResolver,
                 selfUserTeamId = selfUserTeamId,
-                joinableCallsByConversationId = generationCalls.get()
             )
         }
     }
@@ -191,13 +182,3 @@ class GetConversationsFromSearchUseCase @Inject constructor(
     }
 }
 
-/** Call state of one paging generation, read on first use and then kept for the whole generation. */
-private class GenerationCallState(private val source: Flow<Map<ConversationId, Call>>) {
-    private val mutex = Mutex()
-
-    @Volatile
-    private var value: Map<ConversationId, Call>? = null
-
-    suspend fun get(): Map<ConversationId, Call> =
-        value ?: mutex.withLock { value ?: source.first().also { value = it } }
-}

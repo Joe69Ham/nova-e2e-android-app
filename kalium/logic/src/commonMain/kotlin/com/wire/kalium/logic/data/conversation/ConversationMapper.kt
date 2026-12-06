@@ -398,7 +398,8 @@ internal class ConversationMapperImpl(
                 daoModel.lastMessage != null -> messageMapper.fromEntityToMessagePreview(daoModel.lastMessage!!)
                 else -> null
             },
-            hasNewActivitiesToShow = daoModel.hasNewActivitiesToShow
+            hasNewActivitiesToShow = daoModel.hasNewActivitiesToShow,
+            isInJoinableCall = daoModel.isInJoinableCall
         )
 
     override fun fromDaoModel(daoModel: ProposalTimerEntity): ProposalTimer =
