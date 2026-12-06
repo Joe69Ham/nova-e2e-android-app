@@ -19,8 +19,10 @@ package com.wire.android.navigation
 
 import com.wire.android.feature.cells.navigation.ConversationFilesRoute
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
+import com.wire.android.navigation.routes.media.AuthenticatedImportMediaRoute
 import com.wire.android.navigation.routes.media.ConversationMediaRoute
 import com.wire.android.navigation.routes.media.ImagesPreviewRoute
+import com.wire.android.navigation.routes.media.LoggedOutImportMediaRoute
 import com.wire.android.navigation.routes.media.MediaGalleryRoute
 import com.wire.android.navigation.routes.media.MessageDetailsRoute
 import com.wire.android.ui.home.conversations.AddMembersSearchRoute
@@ -63,6 +65,8 @@ internal fun WireRoute.chatScope(): ConversationId? = when (this) {
     else -> null
 }
 
+private fun WireRoute.isShareScreen() = this is AuthenticatedImportMediaRoute || this is LoggedOutImportMediaRoute
+
 /** Parses the "value@domain" form used by route arguments that carry a chat id as text. */
 private fun String.toConversationIdOrNull(): ConversationId? {
     val at = lastIndexOf('@')
@@ -102,13 +106,17 @@ class ChatPlaybackLeave @Inject constructor(private val player: ConversationAudi
 
     private val hosts = HashMap<String, HostState>()
 
-    /** Called before an external link or notification navigates [host] to [destinations]. */
+    /**
+     * Called before an external link or notification navigates [host] to [destinations].
+     * The share screen is an overlay, not a new start: cancelling it returns to the chat, and picking a chat to share
+     * into opens another chat, which leaves this one anyway.
+     */
     fun onExternalNavigation(host: PlaybackHost, destinations: List<WireRoute>) = synchronized(hosts) {
         val state = hosts[host.id]
         hosts[host.id] = HostState(
             taskId = host.taskId,
             chats = state?.chats.orEmpty(),
-            external = state?.external.orEmpty() + destinations.map { it.entryId },
+            external = state?.external.orEmpty() + destinations.filterNot { it.isShareScreen() }.map { it.entryId },
         )
     }
 

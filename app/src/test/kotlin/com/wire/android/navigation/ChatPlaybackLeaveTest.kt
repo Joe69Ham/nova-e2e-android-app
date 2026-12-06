@@ -114,6 +114,17 @@ class ChatPlaybackLeaveTest {
     }
 
     @Test
+    fun givenChatOnStack_whenTheShareIntentOpensTheShareScreenAndItIsCancelled_thenItStaysOpen() {
+        val share = AuthenticatedImportMediaRoute(session)
+        leave.onBackStackChanged(host1, listOf(routeA()))
+        leave.onExternalNavigation(host1, listOf(share))
+        leave.onBackStackChanged(host1, listOf(routeA(), share))
+        leave.onBackStackChanged(host1, listOf(routeA()))
+
+        verify(exactly = 0) { player.onChatLeft(any(), any()) }
+    }
+
+    @Test
     fun givenChatOnStack_whenItsOwnFilesOrSearchOpenOnTop_thenItStaysOpen() {
         val filesOfA = ConversationMediaRoute(session, MediaConversationId("chat-a", "wire.example"))
         val searchInA = SearchConversationMessagesRoute(session, ConversationAuxId("chat-a", "wire.example"))
