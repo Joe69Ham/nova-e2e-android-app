@@ -20,15 +20,19 @@ package com.wire.android.ui.calling.outgoing
 
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.media.CallRinger
+import com.wire.android.ui.calling.common.NovaCallEndKind
+import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
 import com.wire.kalium.logic.feature.call.usecase.StartCallUseCase
 import io.mockk.MockKAnnotations
 import io.mockk.coEvery
@@ -36,14 +40,18 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(CoroutineTestExtension::class)
@@ -69,6 +77,73 @@ class OutgoingCallViewModelTest {
                 coVerify(exactly = 1) { callRinger.stop() }
             }
             assertTrue { viewModel.state.flowState is OutgoingCallState.FlowState.CallClosed }
+            assertNull(viewModel.state.endScreen)
+        }
+
+    @Test
+    fun `given the callee declined with the Nova signal, when the call closes, then the declined end screen shows`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(declinedByCallee = true))
+                .withLastCallClosed()
+                .arrange()
+            advanceUntilIdle()
+
+            assertTrue { viewModel.state.flowState is OutgoingCallState.FlowState.CallClosed }
+            assertEquals(NovaCallEndKind.Declined, viewModel.state.endScreen?.kind)
+        }
+
+    @Test
+    fun `given the call closed unanswered without a decline, when it closes, then the no answer end screen shows`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(declinedByCallee = false))
+                .withLastCallClosed()
+                .arrange()
+            advanceUntilIdle()
+
+            assertEquals(NovaCallEndKind.NoAnswer, viewModel.state.endScreen?.kind)
+            assertNull(viewModel.state.endScreen?.durationMs)
+        }
+
+    @Test
+    fun `given a group call closed unanswered, when it closes, then no end screen shows`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(declinedByCallee = false, type = Conversation.Type.Group.Regular))
+                .withLastCallClosed()
+                .arrange()
+            advanceUntilIdle()
+
+            assertTrue { viewModel.state.flowState is OutgoingCallState.FlowState.CallClosed }
+            assertNull(viewModel.state.endScreen)
+        }
+
+    @Test
+    fun `given the own hang-up, when the call then reports closed, then no end screen shows`() =
+        runTest {
+            val closed = MutableStateFlow(false)
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withEndingCall()
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(declinedByCallee = false))
+                .withLastCallClosedFlow(closed)
+                .arrange()
+            advanceUntilIdle()
+
+            viewModel.hangUpCall()
+            advanceUntilIdle()
+            closed.value = true
+            advanceUntilIdle()
+
+            assertNull(viewModel.state.endScreen)
         }
 
     @ParameterizedTest
@@ -129,6 +204,8 @@ class OutgoingCallViewModelTest {
         @MockK
         lateinit var endCall: EndCallUseCase
 
+        var novaCallEndInfo: NovaCallEndInfo? = null
+
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
 
         val outgoingCallViewModel by lazy {
@@ -139,7 +216,10 @@ class OutgoingCallViewModelTest {
                 startCall = startCall,
                 endCall = endCall,
                 isLastCallClosed = isLastCallClosed,
-                callRinger = callRinger
+                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+                callRinger = callRinger,
+                currentAccount = UserId("self", "domain"),
+                currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },
             )
         }
 
@@ -167,10 +247,35 @@ class OutgoingCallViewModelTest {
             coEvery { observeOutgoingCall() } returns flowOf(calls)
         }
 
+        fun withEndInfo(info: NovaCallEndInfo?) = apply {
+            novaCallEndInfo = info
+        }
+
+        fun withLastCallClosed() = apply {
+            coEvery { isLastCallClosed.invoke(any(), any()) } returns flowOf(true)
+            every { callRinger.stop() } returns Unit
+        }
+
+        fun withLastCallClosedFlow(closed: MutableStateFlow<Boolean>) = apply {
+            coEvery { isLastCallClosed.invoke(any(), any()) } returns closed
+            every { callRinger.stop() } returns Unit
+        }
+
         fun arrange() = this to outgoingCallViewModel
     }
 
     companion object {
+        private const val NOW_MS = 1_000_000L
+
+        fun endInfo(declinedByCallee: Boolean, type: Conversation.Type = Conversation.Type.OneOnOne) = NovaCallEndInfo(
+            conversationType = type,
+            callStatus = CallStatus.CLOSED,
+            callerId = UserId("self", "domain"),
+            establishedTime = null,
+            answeredElsewhere = false,
+            declinedByCallee = declinedByCallee,
+        )
+
         @JvmStatic
         fun callStartFailures(): List<StartCallUseCase.Result> = listOf(
             StartCallUseCase.Result.SyncFailure,

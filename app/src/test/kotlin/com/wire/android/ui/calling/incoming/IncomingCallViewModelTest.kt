@@ -23,6 +23,8 @@ import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.ServicesManager
+import com.wire.android.ui.calling.common.NovaCallEndKind
+import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
@@ -31,7 +33,9 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import io.mockk.MockKAnnotations
@@ -47,12 +51,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(CoroutineTestExtension::class)
@@ -84,6 +91,8 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var servicesManager: ServicesManager
 
+        var novaCallEndInfo: NovaCallEndInfo? = null
+
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
 
@@ -97,6 +106,10 @@ class IncomingCallViewModelTest {
 
         fun withEstablishedCalls(flow: Flow<List<Call>>) = apply {
             coEvery { observeEstablishedCalls.invoke() } returns flow
+        }
+
+        fun withEndInfo(info: NovaCallEndInfo?) = apply {
+            novaCallEndInfo = info
         }
 
         fun withEndCall(action: suspend () -> Unit) = apply {
@@ -114,6 +127,8 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
+            getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+            currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },
         )
     }
 
@@ -310,8 +325,98 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
     }
 
+    private fun TestScope.closeRingingCall(info: NovaCallEndInfo?): IncomingCallViewModel {
+        val arrangement = Arrangement().withEndInfo(info)
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        advanceUntilIdle()
+        calls.value = emptyList()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun `given a 1to1 call rang and the caller cancelled, when it leaves the list, then the missed end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED))
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+        assertEquals(Instant.fromEpochMilliseconds(NOW_MS), viewModel.incomingCallState.endScreen?.endedAt)
+        assertEquals(TestUser.SELF_USER_ID, viewModel.incomingCallState.endScreen?.selfUserId)
+    }
+
+    @Test
+    fun `given a call answered on another own device, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, answeredElsewhere = true))
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a call declined from the notification, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.REJECTED))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a call answered from the notification, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.ANSWERED))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a group call rang and was cancelled, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED, type = Conversation.Type.Group.Regular))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given the screen never saw the call ring, when the list has no call, then no end screen shows`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withEndInfo(endInfo(status = CallStatus.MISSED))
+            .also { coEvery { it.incomingCalls() } returns flowOf(emptyList()) }
+            .arrange()
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given the user declined on this screen, then no end screen shows`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withEndInfo(endInfo(status = CallStatus.REJECTED))
+            .arrange()
+
+        viewModel.declineCall()
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
     companion object {
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+
+        private const val NOW_MS = 1_000_000L
+
+        private fun endInfo(
+            status: CallStatus,
+            type: Conversation.Type = Conversation.Type.OneOnOne,
+            answeredElsewhere: Boolean = false,
+        ) = NovaCallEndInfo(
+            conversationType = type,
+            callStatus = status,
+            callerId = UserId("caller", "domain"),
+            establishedTime = null,
+            answeredElsewhere = answeredElsewhere,
+            declinedByCallee = false,
+        )
 
         private fun provideCall(id: ConversationId = dummyConversationId, status: CallStatus = CallStatus.INCOMING) = Call(
             conversationId = id,
