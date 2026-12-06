@@ -121,7 +121,7 @@ class AudioMessageViewModelTest {
         viewModel.changeAudioSpeed(audioSpeed)
 
         coVerify(exactly = 1) {
-            arrangement.audioMessagePlayer.setSpeed(audioSpeed)
+            arrangement.audioMessagePlayer.setSpeed(any(), any(), audioSpeed)
         }
     }
 

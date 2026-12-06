@@ -137,7 +137,7 @@ class AudioMessageViewModelImpl @AssistedInject constructor(
 
     override fun changeAudioSpeed(audioSpeed: AudioSpeed) {
         viewModelScope.launch {
-            audioMessagePlayer.setSpeed(audioSpeed)
+            audioMessagePlayer.setSpeed(args.conversationId, args.messageId, audioSpeed)
         }
     }
 }

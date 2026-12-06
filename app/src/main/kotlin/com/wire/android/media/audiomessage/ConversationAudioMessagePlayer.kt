@@ -152,11 +152,18 @@ class ConversationAudioMessagePlayer
             }
         }
 
-    suspend fun runIfIdle(block: () -> Unit): Boolean = controlMutex.withLock {
+    suspend fun runIfIdle(block: () -> Unit): Boolean = runIfIdleElse(idle = block, busy = {})
+
+    /**
+     * Runs [idle] or [busy] under the control lock, decided by whether a message is still current. Deciding and acting in
+     * one lock keeps a leave (which stops the service under the same lock) from slipping in between the two.
+     */
+    suspend fun runIfIdleElse(idle: () -> Unit, busy: () -> Unit): Boolean = controlMutex.withLock {
         if (currentAudioMessageId == null) {
-            block()
+            idle()
             true
         } else {
+            busy()
             false
         }
     }
@@ -315,8 +322,14 @@ class ConversationAudioMessagePlayer
         finishPlayRequest(request)
     }
 
-    suspend fun setSpeed(speed: AudioSpeed) {
-        controlMutex.withLock { setSpeedLocked(speed) }
+    /**
+     * Changes the speed of [messageId] only while it is the started message: a tap that arrives after a stop (e.g. the
+     * chat was left at the same moment) must neither touch the reset native player nor change another message.
+     */
+    suspend fun setSpeed(conversationId: ConversationId, messageId: String, speed: AudioSpeed) {
+        controlMutex.withLock {
+            if (isStarted(MessageIdWrapper(conversationId, messageId))) setSpeedLocked(speed)
+        }
     }
 
     private suspend fun setSpeedLocked(speed: AudioSpeed) {
