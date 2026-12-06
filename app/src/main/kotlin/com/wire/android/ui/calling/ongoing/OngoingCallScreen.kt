@@ -425,6 +425,12 @@ private fun OngoingCallContent(
         anyLiveVideo = anyLiveVideo,
         videoLatched = videoLatched,
     )
+    // screen sharing alone keeps the 58761 row; the 1:1 video row needs a video call
+    val oneToOneVideoRow = !isGroupCall && !audioOnly && (videoLatched || anyCamera)
+    // the 1:1 video row has no reactions button, so an open panel would lose its toggle: close it
+    if (oneToOneVideoRow && showInCallReactionsPanel) {
+        SideEffect { showInCallReactionsPanel = false }
+    }
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
         modifier = Modifier
@@ -492,8 +498,7 @@ private fun OngoingCallContent(
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 designDSheet = novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall),
-                // screen sharing alone keeps the 58761 row; the 1:1 video row needs a video call
-                oneToOneVideo = !isGroupCall && !audioOnly && (videoLatched || anyCamera),
+                oneToOneVideo = oneToOneVideoRow,
                 groupCall = isGroupCall,
                 topBarHeightPx = topBarHeight,
                 flipCamera = flipCamera,
@@ -509,6 +514,7 @@ private fun OngoingCallContent(
                     }
                 },
                 onCameraPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+                onReactionsButtonHidden = { showInCallReactionsPanel = false },
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .widthIn(max = dimensions().callingControlPanelMaxWidth)
@@ -782,6 +788,7 @@ private fun CallingControls(
     onToggleVideo: () -> Unit,
     onCallReactionsClick: () -> Unit,
     onCameraPermissionPermanentlyDenied: () -> Unit,
+    onReactionsButtonHidden: () -> Unit = {},
     topBarHeightPx: Float = 0f,
     modifier: Modifier = Modifier
 ) {
@@ -834,7 +841,11 @@ private fun CallingControls(
     if (!designDSheet) {
         // Video and group calls: one row of glass circles. No scroll, no Design D card.
         Column(modifier = modifier) {
-            NovaHaloFixedControlRow(buttons = buttons, droppableWhenNarrow = reactions)
+            NovaHaloFixedControlRow(
+                buttons = buttons,
+                droppableWhenNarrow = reactions,
+                onDroppableHidden = onReactionsButtonHidden,
+            )
             SecurityClassificationBannerForConversation(conversationId = conversationId)
         }
         return

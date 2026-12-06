@@ -36,6 +36,7 @@ import com.wire.android.R
 import com.wire.android.ui.common.R as commonR
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
+import com.wire.android.ui.calling.common.novaHaloPassContactPhoto
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
@@ -175,7 +176,8 @@ internal fun OutgoingCallContent(
     NovaHaloStage(
         name = callDisplayName(callState.conversationName),
         status = ringingSubtitle(null, callState.conversationTypeForCall),
-        avatarAsset = callState.avatarAssetId,
+        // as at 58761 and on the ringing screen: no contact photo while the camera is on, the initials stay
+        avatarAsset = callState.avatarAssetId.takeIf { novaHaloPassContactPhoto(callState.isCameraOn) },
         accentId = callState.accentId,
         phase = NovaHaloPhase.Ringing,
         buttons = buttons,

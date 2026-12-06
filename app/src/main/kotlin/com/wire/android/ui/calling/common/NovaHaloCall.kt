@@ -72,6 +72,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -758,6 +759,8 @@ internal fun NovaHaloFixedControlRow(
     modifier: Modifier = Modifier,
     /** An extra button (reactions) that is left out when the row cannot hold all circles at 48 dp. */
     droppableWhenNarrow: NovaHaloButton? = null,
+    /** Called while [droppableWhenNarrow] is left out, e.g. to close the panel it toggles. */
+    onDroppableHidden: () -> Unit = {},
 ) {
     val glass = rememberNovaHaloGlassFlags()
     BoxWithConstraints(
@@ -765,11 +768,9 @@ internal fun NovaHaloFixedControlRow(
             .fillMaxWidth()
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
     ) {
-        val shown = if (droppableWhenNarrow != null && !novaHaloFixedRowFits(maxWidth.value, buttons.size)) {
-            buttons - droppableWhenNarrow
-        } else {
-            buttons
-        }
+        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(maxWidth.value, buttons.size)
+        val shown = if (dropped) buttons - droppableWhenNarrow else buttons
+        if (dropped) SideEffect { onDroppableHidden() }
         val fit = novaHaloFixedRow(maxWidth.value, shown.size)
         Row(
             modifier = Modifier.fillMaxWidth(),
