@@ -157,6 +157,13 @@ object NovaHalo {
     val Veil = Color(0xFF0A0C0F)
     val OpaqueCard = Color(0xFF1A1D22)
     val CardFill = Veil.copy(alpha = 0.45f)
+
+    /**
+     * Video/group bar on Android: iOS darkens with material blur, Android cannot blur the camera surface and
+     * the bar may sit on the light sheet. 0.62 keeps the labels at about 5:1 even over white (Vorgaben: text
+     * at least 4.5:1); 0.45 would give 2.8:1 there.
+     */
+    val VideoBarFill = Veil.copy(alpha = 0.62f)
     val CardBorder = Color.White.copy(alpha = 0.18f)
     val CardBorderStrong = Color.White.copy(alpha = 0.55f)
     val NeutralButton = Color.White.copy(alpha = 0.40f)
@@ -772,20 +779,26 @@ internal fun NovaHaloFixedControlRow(
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val chrome = novaHaloButtonChrome(
+        val allChrome = novaHaloButtonChrome(
             windowWidthDp = maxWidth.value,
             buttonCount = buttons.size,
             primaryCount = novaHaloPrimaryCount(buttons),
             wide = wide,
         )
-        val innerWidth = chrome.contentWidthDp
-        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(innerWidth, buttons.size)
+        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(allChrome.contentWidthDp, buttons.size)
         val shown = if (dropped) buttons - droppableWhenNarrow else buttons
         if (dropped) SideEffect { onDroppableHidden() }
-        val fit = novaHaloFixedRow(innerWidth, shown.size)
+        // Insets, labels and circle size follow the buttons that are actually shown.
+        val chrome = novaHaloButtonChrome(
+            windowWidthDp = maxWidth.value,
+            buttonCount = shown.size,
+            primaryCount = novaHaloPrimaryCount(shown),
+            wide = wide,
+        )
+        val fit = novaHaloFixedRow(chrome.contentWidthDp, shown.size)
         val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
         val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
-        val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.CardFill
+        val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.VideoBarFill
         Box(
             modifier = Modifier
                 .padding(horizontal = chrome.outerInsetDp.dp)
@@ -816,7 +829,8 @@ internal fun NovaHaloFixedControlRow(
                         button = button,
                         size = fit.buttonDp.dp,
                         showLabel = !chrome.fit.hideLabels,
-                        labelLines = 1,
+                        // Up to two lines, so "Reaktionen" or large fonts are not cut; circles stay top-aligned.
+                        labelLines = 2,
                         glass = glass,
                     )
                 }
@@ -884,7 +898,6 @@ private fun NovaHaloRoundButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(size)
-            .alpha(if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -903,6 +916,8 @@ private fun NovaHaloRoundButton(
             modifier = Modifier
                 // Follows the measured column. requiredSize would draw past the click target.
                 .size(size)
+                // Only the circle dims when disabled; the label keeps its contrast (Vorgaben: text 4.5:1).
+                .alpha(if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA)
                 .clip(CircleShape)
                 .background(veil)
                 .background(fill)

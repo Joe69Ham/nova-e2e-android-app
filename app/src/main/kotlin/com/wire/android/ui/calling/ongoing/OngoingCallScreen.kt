@@ -84,6 +84,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.zIndex
@@ -517,7 +518,14 @@ private fun OngoingCallContent(
                 onReactionsButtonHidden = { showInCallReactionsPanel = false },
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .widthIn(max = dimensions().callingControlPanelMaxWidth)
+                    // The video/group glass card has its own 560 dp cap; the 480 dp panel cap stays for audio.
+                    .widthIn(
+                        max = if (novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall)) {
+                            dimensions().callingControlPanelMaxWidth
+                        } else {
+                            Dp.Unspecified
+                        }
+                    )
                     .onGloballyPositioned {
                         sheetPeekHeight = it.positionInParent().y + it.size.height.toFloat()
                     }
