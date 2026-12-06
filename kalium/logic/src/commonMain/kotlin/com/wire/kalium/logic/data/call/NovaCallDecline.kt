@@ -63,6 +63,10 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
     private val ownOffers = MutableStateFlow(OwnOffers())
     private val incomingOffers = MutableStateFlow<Map<ConversationId, IncomingOffer>>(emptyMap())
     private val _declinedByCallee = MutableStateFlow<Set<ConversationId>>(emptySet())
+    /** Set synchronously from the AVS answered callback, before the ANSWERED status coroutine runs. */
+    private val nativelyAnswered = MutableStateFlow<Set<ConversationId>>(emptySet())
+    /** The user and client AVS is ringing for, set synchronously from the AVS incoming callback. */
+    private val ringingFrom = MutableStateFlow<Map<ConversationId, Pair<UserId, ClientId>>>(emptyMap())
 
     /**
      * Conversations whose last own outgoing call the callee declined with a valid Nova signal. Kept until the
@@ -75,8 +79,40 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
      * call ([isOwnOutgoing]) the previous attempt's offer is forgotten too.
      */
     fun onCallCreated(conversationId: ConversationId, isOwnOutgoing: Boolean) {
-        if (isOwnOutgoing) ownOffers.update { it.copy(current = it.current - conversationId) }
+        if (isOwnOutgoing) {
+            // Retire the previous attempt's offer: a late send callback of it must not make it current again.
+            ownOffers.update { offers ->
+                val previous = offers.current[conversationId]
+                OwnOffers(
+                    current = offers.current - conversationId,
+                    consumed = (if (previous != null) offers.consumed + previous else offers.consumed).takeLast(maxEntries),
+                )
+            }
+            nativelyAnswered.update { it - conversationId }
+        }
         _declinedByCallee.update { it - conversationId }
+    }
+
+    /** AVS reported that the own outgoing call in [conversationId] was answered. Called on the AVS thread. */
+    fun onNativeAnswered(conversationId: ConversationId) {
+        nativelyAnswered.update { it + conversationId }
+    }
+
+    fun isNativelyAnswered(conversationId: ConversationId): Boolean = conversationId in nativelyAnswered.value
+
+    /** AVS started ringing in [conversationId] for [userId]'s client [clientId]. Called on the AVS thread. */
+    fun onNativeRinging(conversationId: ConversationId, userId: UserId, clientId: ClientId) {
+        ringingFrom.update { it.putBounded(conversationId, userId to clientId) }
+    }
+
+    /**
+     * Takes the offer of exactly the attempt AVS is ringing for: same user and same client. If that is unclear,
+     * returns null and the decline stays a plain AVS reject (the caller then rings until its timeout).
+     */
+    fun takeRingingOffer(conversationId: ConversationId): IncomingOffer? {
+        val ringing = ringingFrom.value[conversationId] ?: return null
+        val offer = takeIncomingOffer(conversationId) ?: return null
+        return offer.takeIf { it.callerId == ringing.first && it.callerClientId == ringing.second }
     }
 
     /** This client sent an offer (SETUP or CONFSTART, not an answer) with [sessid] in [conversationId]. */

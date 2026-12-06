@@ -88,6 +88,42 @@ class NovaCallDeclineTest {
     }
 
     @Test
+    fun givenNewOwnCall_whenALateOfferCallbackOfThePreviousAttemptArrives_thenItCannotBecomeCurrent() {
+        val decline = NovaCallDecline()
+        decline.onOwnOffer(CONVERSATION, "attempt-a")
+        decline.onCallCreated(CONVERSATION, isOwnOutgoing = true) // attempt B starts
+        decline.onOwnOffer(CONVERSATION, "attempt-a") // late send callback of A
+
+        assertFalse(decline.consumeOwnOffer(CONVERSATION, "attempt-a"))
+    }
+
+    @Test
+    fun givenNativeAnswer_whenANewOwnCallStarts_thenTheAnswerFlagIsReset() {
+        val decline = NovaCallDecline()
+        decline.onNativeAnswered(CONVERSATION)
+        assertTrue(decline.isNativelyAnswered(CONVERSATION))
+
+        decline.onCallCreated(CONVERSATION, isOwnOutgoing = true)
+
+        assertFalse(decline.isNativelyAnswered(CONVERSATION))
+    }
+
+    @Test
+    fun givenRingingClient_whenTakingTheOfferToDecline_thenOnlyTheOfferOfThatClientIsUsed() {
+        val decline = NovaCallDecline()
+        val ringing = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("phone"), "ringing", Instant.fromEpochSeconds(100))
+        decline.onIncomingOffer(CONVERSATION, ringing)
+        decline.onNativeRinging(CONVERSATION, TestUser.OTHER_USER_ID, ClientId("phone"))
+        assertEquals(ringing, decline.takeRingingOffer(CONVERSATION))
+
+        // A newer offer from the same user's tablet replaced it, but AVS rings for the phone: send nothing.
+        decline.onIncomingOffer(CONVERSATION, ringing)
+        decline.onIncomingOffer(CONVERSATION, ringing.copy(callerClientId = ClientId("tablet"), sessid = "other", time = Instant.fromEpochSeconds(101)))
+        assertNull(decline.takeRingingOffer(CONVERSATION))
+        assertNull(NovaCallDecline().takeRingingOffer(CONVERSATION))
+    }
+
+    @Test
     fun givenIncomingCallCreated_whenItWasDeclinedBefore_thenTheDeclineIsForgottenButOwnOfferKept() {
         val decline = NovaCallDecline()
         decline.onOwnOffer(CONVERSATION, "own")

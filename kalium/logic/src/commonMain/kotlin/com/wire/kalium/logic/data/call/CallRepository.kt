@@ -469,7 +469,7 @@ internal class CallDataSource(
             val call = _callMetadataProfile.value[conversationId]
             if (call?.callStatus != CallStatus.INCOMING) return@withLock RejectClaim(claimed = false, offer = null)
             applyCallStatus(conversationId, CallStatus.REJECTED)
-            val offer = novaCallDecline.takeIncomingOffer(conversationId)
+            val offer = novaCallDecline.takeRingingOffer(conversationId)
                 ?.takeIf { call.conversationType == Conversation.Type.OneOnOne && it.callerId == call.callerId }
             RejectClaim(claimed = true, offer = offer)
         }
@@ -482,7 +482,9 @@ internal class CallDataSource(
         val call = _callMetadataProfile.value[conversationId]
         // STARTED is only ever an own outgoing call that nobody answered yet.
         val isOwnRingingOneOnOne = call != null && call.callStatus == CallStatus.STARTED &&
-                call.conversationType == Conversation.Type.OneOnOne
+                call.conversationType == Conversation.Type.OneOnOne &&
+                // AVS may already have reported the answer while the ANSWERED coroutine has not run yet.
+                !novaCallDecline.isNativelyAnswered(conversationId)
         if (!isOwnRingingOneOnOne || !novaCallDecline.consumeOwnOffer(conversationId, sessid)) return@withLock false
         // The reason is recorded before CLOSED becomes visible, so no close in between can treat it as missed.
         novaCallDecline.markDeclinedByCallee(conversationId)

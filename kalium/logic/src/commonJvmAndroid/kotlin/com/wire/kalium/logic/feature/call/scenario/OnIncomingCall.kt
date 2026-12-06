@@ -18,6 +18,7 @@
 
 package com.wire.kalium.logic.feature.call.scenario
 
+import com.wire.kalium.logic.data.conversation.ClientId
 import com.sun.jna.Pointer
 import com.wire.kalium.calling.callbacks.IncomingCallHandler
 import com.wire.kalium.calling.types.Uint32_t
@@ -58,6 +59,14 @@ internal class OnIncomingCall(
         val isMuted = setOf(ConversationTypeForCall.Conference, ConversationTypeForCall.ConferenceMls).contains(mappedConversationType)
         val status = if (shouldRing) CallStatus.INCOMING else CallStatus.STILL_ONGOING
         val qualifiedConversationId = qualifiedIdMapper.fromStringToQualifiedID(conversationId)
+        if (shouldRing) {
+            // Ties a later Nova decline to exactly the offer AVS rings for (user and client).
+            callRepository.novaCallDecline.onNativeRinging(
+                qualifiedConversationId,
+                qualifiedIdMapper.fromStringToQualifiedID(userId),
+                ClientId(clientId)
+            )
+        }
         scope.launch {
             callRepository.createCall(
                 conversationId = qualifiedConversationId,

@@ -922,6 +922,20 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenAvsAlreadyReportedTheAnswer_whenNovaDeclineArrivesBeforeTheAnsweredStatus_thenTheCallIsNotEnded() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne())))
+            .arrange()
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+        callRepository.novaCallDecline.onNativeAnswered(Arrangement.conversationId) // status still STARTED
+        var nativeEnds = 0
+
+        assertFalse(callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ })
+        assertEquals(0, nativeEnds)
+        assertEquals(CallStatus.STARTED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
     fun givenAnsweredCall_whenNovaDeclineArrives_thenItLosesAndChangesNothing() = runTest {
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(
@@ -944,6 +958,7 @@ class CallRepositoryTest {
             .arrange()
         val offer = NovaCallDecline.IncomingOffer(incoming.callerId, ClientId("caller-client"), "offer-a", Instant.fromEpochSeconds(1))
         callRepository.novaCallDecline.onIncomingOffer(Arrangement.conversationId, offer)
+        callRepository.novaCallDecline.onNativeRinging(Arrangement.conversationId, incoming.callerId, ClientId("caller-client"))
 
         val first = callRepository.claimRingingCallForReject(Arrangement.conversationId)
         val second = callRepository.claimRingingCallForReject(Arrangement.conversationId)

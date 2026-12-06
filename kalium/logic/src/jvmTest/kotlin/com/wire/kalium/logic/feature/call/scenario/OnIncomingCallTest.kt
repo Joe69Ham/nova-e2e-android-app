@@ -17,6 +17,8 @@
  */
 package com.wire.kalium.logic.feature.call.scenario
 
+import dev.mokkery.every
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.calling.ConversationTypeCalling
 import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.logic.data.call.CallRepository
@@ -105,7 +107,9 @@ class OnIncomingCallTest {
     }
 
     private class Arrangement(val testScope: TestScope) {
-        val callRepository: CallRepository = mock<CallRepository>(mode = MockMode.autoUnit)
+        val callRepository: CallRepository = mock<CallRepository>(mode = MockMode.autoUnit).also {
+            every { it.novaCallDecline } returns NovaCallDecline()
+        }
 
         val kaliumConfigs = KaliumConfigs()
 

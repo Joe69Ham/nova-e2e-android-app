@@ -18,6 +18,7 @@
 
 package com.wire.kalium.logic.feature.call
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.calling.Calling
 import com.wire.kalium.calling.CallTypeCalling
 import com.wire.kalium.calling.ConversationTypeCalling
@@ -301,7 +302,9 @@ internal class CallManagerTest {
 
     inner class Arrangement(private val kaliumTestDispatcher: KaliumDispatcher) {
         internal val calling = mock<Calling>(MockMode.autoUnit)
-        internal val callRepository = mock<CallRepository>()
+        internal val callRepository = mock<CallRepository>().also {
+            every { it.novaCallDecline } returns NovaCallDecline()
+        }
         internal val messageSender = mock<MessageSender>()
         internal val currentClientIdProvider = mock<CurrentClientIdProvider>()
         internal val mediaManagerService = mock<MediaManagerService>(MockMode.autoUnit)
