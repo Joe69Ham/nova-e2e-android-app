@@ -40,6 +40,7 @@ import com.wire.kalium.logic.feature.message.GetMessageByIdUseCase
 import com.wire.kalium.logic.feature.message.ObserveMessageByIdUseCase
 import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import io.mockk.MockKAnnotations
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -518,11 +519,36 @@ class ConversationAudioMessagePlayerTest {
             .withAudioMediaPlayerReturningParams(params)
             .arrange()
 
+        conversationAudioMessagePlayer.playAudio(ConversationId("value", "domain"), "speed-message")
+        // starting the playback applies the current speed itself; count only the speed change
+        clearMocks(arrangement.mediaPlayer, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true)
+
         // when
-        conversationAudioMessagePlayer.setSpeed(AudioSpeed.MAX)
+        conversationAudioMessagePlayer.setSpeed(ConversationId("value", "domain"), "speed-message", AudioSpeed.MAX)
 
         // then
         verify(exactly = 1) { arrangement.mediaPlayer.playbackParams = params.setSpeed(2F) }
+    }
+
+    @Test
+    fun givenStoppedMessage_whenALateSpeedTapArrives_thenTheResetPlayerIsNotTouched() = runTest(dispatcher) {
+        val params = PlaybackParams()
+        val (arrangement, conversationAudioMessagePlayer) = Arrangement(tempDir)
+            .withSuccessfulAssetFetch()
+            .withCurrentSession()
+            .withAudioMediaPlayerReturningParams(params)
+            .arrange()
+        val conversationId = ConversationId("value", "domain")
+        conversationAudioMessagePlayer.playAudio(conversationId, "speed-message")
+        conversationAudioMessagePlayer.forceToStopCurrentAudioMessage()
+        clearMocks(arrangement.mediaPlayer, answers = false, recordedCalls = true, childMocks = false, verificationMarks = true)
+
+        // when
+        conversationAudioMessagePlayer.setSpeed(conversationId, "speed-message", AudioSpeed.MAX)
+        conversationAudioMessagePlayer.setSpeed(conversationId, "other-message", AudioSpeed.MAX)
+
+        // then
+        verify(exactly = 0) { arrangement.mediaPlayer.playbackParams = any() }
     }
 
     @Test
