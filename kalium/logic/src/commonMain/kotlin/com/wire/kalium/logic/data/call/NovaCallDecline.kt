@@ -18,6 +18,7 @@
 
 package com.wire.kalium.logic.data.call
 
+import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
@@ -118,14 +119,28 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
      * rings until its timeout), which is the safe side.
      */
     fun takeRingingOffer(conversationId: ConversationId): IncomingOffer? {
-        val ringing = ringingFrom.value[conversationId] ?: return null
+        val ringing = ringingFrom.value[conversationId]
+        if (ringing == null) {
+            callingLogger.i("[NovaCallDecline] no decline signal: AVS ringing identity unknown")
+            return null
+        }
         while (true) {
             val current = incomingOffers.value
-            val matching = current[conversationId].orEmpty().filter {
+            val offers = current[conversationId].orEmpty()
+            val matching = offers.filter {
                 it.callerId == ringing.userId && it.callerClientId == ringing.clientId &&
                         it.time.epochSeconds == ringing.messageEpochSeconds
             }
-            val offer = matching.singleOrNull() ?: return null
+            val offer = matching.singleOrNull()
+            if (offer == null) {
+                // Diagnosis without ids: which part of the binding did not match.
+                val summary = offers.joinToString { o ->
+                    "user=${o.callerId == ringing.userId} client=${o.callerClientId == ringing.clientId} " +
+                        "secondDelta=${o.time.epochSeconds - ringing.messageEpochSeconds}"
+                }
+                callingLogger.i("[NovaCallDecline] no decline signal: ${matching.size} matches of ${offers.size} [$summary]")
+                return null
+            }
             if (incomingOffers.compareAndSet(current, current - conversationId)) return offer
         }
     }
