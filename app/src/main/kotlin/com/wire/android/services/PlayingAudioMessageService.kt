@@ -99,7 +99,10 @@ class PlayingAudioMessageService : Service() {
                 .distinctUntilChanged { old, new -> old.isSameAs(new) }
                 .collectLatest { playingAudioMessage ->
                     if (playingAudioMessage is PlayingAudioMessage.Some) {
-                        generateForegroundNotification(playingAudioMessage)
+                        // a late update of a message that was stopped meanwhile must not bring its notification back
+                        audioMessagePlayer.runIfCurrent(playingAudioMessage.conversationId, playingAudioMessage.messageId) {
+                            generateForegroundNotification(playingAudioMessage)
+                        }
                     } else if (!audioMessagePlayer.runIfIdle(::stopForegroundService)) {
                         generateForegroundNotification(null)
                     }

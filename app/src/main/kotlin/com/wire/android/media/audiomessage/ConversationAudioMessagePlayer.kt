@@ -141,6 +141,17 @@ class ConversationAudioMessagePlayer
      * control lock: a play request waits until [block] is done, so its own service start comes after this stop.
      * Returns whether [block] ran.
      */
+    /** Runs [block] under the control lock only while [conversationId]/[messageId] is still the current message. */
+    suspend fun runIfCurrent(conversationId: ConversationId, messageId: String, block: () -> Unit): Boolean =
+        controlMutex.withLock {
+            if (currentAudioMessageId == MessageIdWrapper(conversationId, messageId)) {
+                block()
+                true
+            } else {
+                false
+            }
+        }
+
     suspend fun runIfIdle(block: () -> Unit): Boolean = controlMutex.withLock {
         if (currentAudioMessageId == null) {
             block()
