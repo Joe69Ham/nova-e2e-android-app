@@ -18,6 +18,7 @@
 package com.wire.android.ui.calling.common
 
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
@@ -33,7 +34,9 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
+import java.util.TimeZone
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -48,81 +51,100 @@ class NovaCallEndTest {
     }
 
     @Test
-    fun `every combination of the seven facts maps to a screen or none, groups and answered elsewhere never`() {
+    fun `every combination of the nine facts respects the invariants`() {
         allFacts().forEach { facts ->
             val kind = novaCallEndKind(facts)
             if (facts.isGroup || facts.answeredElsewhere) assertNull(kind, facts.toString())
-            if (kind == NovaCallEndKind.Missed) assertFalse(facts.isOwnOutgoing || facts.wasConnected, facts.toString())
-            if (kind == NovaCallEndKind.Declined || kind == NovaCallEndKind.NoAnswer) {
-                assertTrue(facts.isOwnOutgoing && !facts.ownHangUpBeforeAnswer && !facts.wasConnected, facts.toString())
+            if (facts.localEnd && !facts.wasConnected) assertNull(kind, facts.toString())
+            when (kind) {
+                NovaCallEndKind.Missed -> assertTrue(
+                    !facts.isOwnOutgoing && !facts.wasConnected && facts.rangHere && (facts.remoteCancel || facts.remoteTimeout),
+                    facts.toString(),
+                )
+                NovaCallEndKind.NoAnswer ->
+                    assertTrue(facts.isOwnOutgoing && facts.remoteTimeout && !facts.declinedByCallee, facts.toString())
+                NovaCallEndKind.Declined -> assertTrue(facts.isOwnOutgoing && facts.declinedByCallee, facts.toString())
+                NovaCallEndKind.Ended -> assertTrue(facts.wasConnected, facts.toString())
+                null -> Unit
             }
         }
     }
 
-    // --- per screen mapping --------------------------------------------------------------------------------
+    // --- per screen mapping: real end causes ----------------------------------------------------------------
 
     @Test
     fun `outgoing declined by the callee shows declined without duration`() {
-        val end = novaCallEndForOutgoing(info(declinedByCallee = true), selfHungUp = false, selfUserId = self, now = now)
+        val end = novaCallEndForOutgoing(info(cause = NovaCallEndCause.DECLINED_BY_CALLEE), false, self, now)
 
-        assertEquals(NovaCallEndState(NovaCallEndKind.Declined, endedAt = now, selfUserId = self), end)
+        assertEquals(NovaCallEndState(NovaCallEndKind.Declined, endedAt = now, selfUserId = self, attemptId = ATTEMPT), end)
     }
 
     @Test
-    fun `outgoing timeout shows no answer`() {
-        assertEquals(
-            NovaCallEndKind.NoAnswer,
-            novaCallEndForOutgoing(info(), selfHungUp = false, selfUserId = self, now = now)?.kind,
-        )
+    fun `outgoing AVS timeout without a local end shows no answer`() {
+        assertEquals(NovaCallEndKind.NoAnswer, novaCallEndForOutgoing(info(cause = NovaCallEndCause.TIMEOUT), false, self, now)?.kind)
     }
 
     @Test
-    fun `outgoing own hang-up before an answer shows nothing`() {
-        assertNull(novaCallEndForOutgoing(info(), selfHungUp = true, selfUserId = self, now = now))
+    fun `outgoing local end before the answer shows nothing, from this screen or from anywhere else`() {
+        // Hang-up on this screen.
+        assertNull(novaCallEndForOutgoing(info(cause = NovaCallEndCause.TIMEOUT), true, self, now))
+        // Hang-up via notification, Telecom or service: kalium recorded the local end first.
+        assertNull(novaCallEndForOutgoing(info(cause = NovaCallEndCause.LOCAL, localEnd = true), false, self, now))
+        // Even if AVS later reports a timeout for it.
+        assertNull(novaCallEndForOutgoing(info(cause = NovaCallEndCause.TIMEOUT, localEnd = true), false, self, now))
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = NovaCallEndCause::class, names = ["ERROR", "NORMAL", "REJECTED", "CANCELLED"])
+    fun `outgoing technical error or another unanswered end shows nothing`(cause: NovaCallEndCause) {
+        assertNull(novaCallEndForOutgoing(info(cause = cause), false, self, now))
     }
 
     @Test
-    fun `outgoing without call metadata shows nothing`() {
-        assertNull(novaCallEndForOutgoing(null, selfHungUp = false, selfUserId = self, now = now))
+    fun `outgoing without a recorded cause or without metadata shows nothing`() {
+        assertNull(novaCallEndForOutgoing(info(cause = null), false, self, now))
+        assertNull(novaCallEndForOutgoing(null, false, self, now))
     }
 
     @Test
-    fun `outgoing that connected shows ended with the duration`() {
+    fun `outgoing that connected shows ended with the duration until the recorded end`() {
         val end = novaCallEndForOutgoing(
-            info(establishedTime = Instant.fromEpochMilliseconds(NOW_MS - 83_000)),
-            selfHungUp = false,
-            selfUserId = self,
-            now = now,
+            info(
+                cause = NovaCallEndCause.NORMAL,
+                establishedTime = Instant.fromEpochMilliseconds(NOW_MS - 90_000),
+                endedTime = Instant.fromEpochMilliseconds(NOW_MS - 7_000),
+            ),
+            false,
+            self,
+            now,
         )
 
         assertEquals(NovaCallEndKind.Ended, end?.kind)
         assertEquals(83_000L, end?.durationMs)
     }
 
-    @Test
-    fun `incoming missed shows missed with the end time`() {
-        val end = novaCallEndForIncoming(info(status = CallStatus.MISSED), sawRinging = true, selfUserId = self, now = now)
+    @ParameterizedTest
+    @EnumSource(value = NovaCallEndCause::class, names = ["CANCELLED", "TIMEOUT"])
+    fun `incoming remote cancel or timeout after ringing here shows missed`(cause: NovaCallEndCause) {
+        val end = novaCallEndForIncoming(info(status = CallStatus.MISSED, cause = cause), sawRinging = true, selfUserId = self, now = now)
 
-        assertEquals(NovaCallEndState(NovaCallEndKind.Missed, endedAt = now, selfUserId = self), end)
+        assertEquals(NovaCallEndState(NovaCallEndKind.Missed, endedAt = now, selfUserId = self, attemptId = ATTEMPT), end)
     }
 
     @Test
-    fun `incoming closed by the caller after ringing shows missed`() {
-        assertEquals(
-            NovaCallEndKind.Missed,
-            novaCallEndForIncoming(info(status = CallStatus.CLOSED), sawRinging = true, selfUserId = self, now = now)?.kind,
-        )
-    }
-
-    @Test
-    fun `incoming that never rang on this screen, declined, answered or answered elsewhere shows nothing`() {
-        assertNull(novaCallEndForIncoming(info(status = CallStatus.MISSED), sawRinging = false, selfUserId = self, now = now))
-        assertNull(novaCallEndForIncoming(info(status = CallStatus.REJECTED), sawRinging = true, selfUserId = self, now = now))
-        assertNull(novaCallEndForIncoming(info(status = CallStatus.ANSWERED), sawRinging = true, selfUserId = self, now = now))
-        assertNull(novaCallEndForIncoming(info(status = CallStatus.ESTABLISHED), sawRinging = true, selfUserId = self, now = now))
+    fun `incoming after a local end is never missed`() {
+        // e.g. endCall while accepting another call, or a decline from the notification before the caller cancelled
         assertNull(
             novaCallEndForIncoming(
-                info(status = CallStatus.CLOSED, answeredElsewhere = true),
+                info(status = CallStatus.CLOSED, cause = NovaCallEndCause.LOCAL, localEnd = true),
+                sawRinging = true,
+                selfUserId = self,
+                now = now,
+            )
+        )
+        assertNull(
+            novaCallEndForIncoming(
+                info(status = CallStatus.REJECTED, cause = NovaCallEndCause.CANCELLED, localEnd = true),
                 sawRinging = true,
                 selfUserId = self,
                 now = now,
@@ -130,24 +152,36 @@ class NovaCallEndTest {
         )
     }
 
+    @ParameterizedTest
+    @EnumSource(value = NovaCallEndCause::class, names = ["ERROR", "NORMAL", "REJECTED", "ANSWERED_ELSEWHERE"])
+    fun `incoming technical error, normal end, reject or answer elsewhere shows nothing`(cause: NovaCallEndCause) {
+        assertNull(novaCallEndForIncoming(info(status = CallStatus.CLOSED, cause = cause), true, self, now))
+    }
+
     @Test
-    fun `incoming group call shows nothing`() {
+    fun `incoming that never rang here, was answered or is a group shows nothing`() {
+        assertNull(novaCallEndForIncoming(info(status = CallStatus.MISSED, cause = NovaCallEndCause.CANCELLED), false, self, now))
+        assertNull(novaCallEndForIncoming(info(status = CallStatus.ANSWERED, cause = NovaCallEndCause.CANCELLED), true, self, now))
         assertNull(
             novaCallEndForIncoming(
-                info(status = CallStatus.MISSED, type = Conversation.Type.Group.Regular),
-                sawRinging = true,
-                selfUserId = self,
-                now = now,
+                info(status = CallStatus.MISSED, cause = NovaCallEndCause.CANCELLED, type = Conversation.Type.Group.Regular),
+                true,
+                self,
+                now,
             )
         )
     }
 
     @Test
-    fun `ongoing connected 1to1 shows ended, unconnected or unseen or group shows nothing`() {
-        val connected = info(establishedTime = Instant.fromEpochMilliseconds(NOW_MS - 5_000))
+    fun `ongoing connected 1to1 shows ended whoever ended it, unconnected or unseen or group shows nothing`() {
+        val connected = info(
+            cause = NovaCallEndCause.LOCAL,
+            localEnd = true,
+            establishedTime = Instant.fromEpochMilliseconds(NOW_MS - 5_000),
+        )
         assertEquals(5_000L, novaCallEndForOngoing(connected, sawCall = true, selfUserId = self, now = now)?.durationMs)
         assertNull(novaCallEndForOngoing(connected, sawCall = false, selfUserId = self, now = now))
-        assertNull(novaCallEndForOngoing(info(), sawCall = true, selfUserId = self, now = now))
+        assertNull(novaCallEndForOngoing(info(cause = NovaCallEndCause.NORMAL), sawCall = true, selfUserId = self, now = now))
         assertNull(
             novaCallEndForOngoing(
                 info(establishedTime = Instant.fromEpochMilliseconds(0), type = Conversation.Type.Group.Regular),
@@ -156,6 +190,24 @@ class NovaCallEndTest {
                 now = now,
             )
         )
+    }
+
+    // --- lock screen and new call -------------------------------------------------------------------------
+
+    @Test
+    fun `on a locked device the end screen closes at once, unlocked it shows`() {
+        assertEquals(NovaCallEndLockAction.CloseAtOnce, novaCallEndLockAction(deviceLocked = true))
+        assertEquals(NovaCallEndLockAction.Show, novaCallEndLockAction(deviceLocked = false))
+    }
+
+    @Test
+    fun `a new call replaces the end screen, a joined call shows again and a ringing one closes it`() {
+        listOf(CallStatus.ANSWERED, CallStatus.ESTABLISHED, CallStatus.STILL_ONGOING).forEach {
+            assertEquals(NovaCallEndNewCall.ShowCall, novaCallEndOnNewCall(it), it.name)
+        }
+        listOf(CallStatus.INCOMING, CallStatus.STARTED).forEach {
+            assertEquals(NovaCallEndNewCall.Close, novaCallEndOnNewCall(it), it.name)
+        }
     }
 
     // --- 36 dp circle-to-name gap (end screen only) -------------------------------------------------------
@@ -204,20 +256,30 @@ class NovaCallEndTest {
         assertTrue(placed.diameterDp == 0f || placed.diameterDp + 0.01f >= NOVA_HALO_CIRCLE_MIN_DP)
     }
 
-    // --- duration ------------------------------------------------------------------------------------------
+    // --- formats -------------------------------------------------------------------------------------------
 
     @Test
-    fun `duration is mm ss and h mm ss from one hour`() {
+    fun `duration is mm ss with total minutes`() {
         assertEquals("00:00", novaCallEndDuration(0))
         assertEquals("00:00", novaCallEndDuration(-5_000))
         assertEquals("00:09", novaCallEndDuration(9_999))
         assertEquals("01:23", novaCallEndDuration(83_000))
         assertEquals("59:59", novaCallEndDuration(3_599_000))
-        assertEquals("1:00:00", novaCallEndDuration(3_600_000))
-        assertEquals("1:02:03", novaCallEndDuration(3_723_000))
+        assertEquals("60:00", novaCallEndDuration(3_600_000))
+        assertEquals("75:03", novaCallEndDuration(4_503_000))
     }
 
-    // --- 2.5 s auto close ----------------------------------------------------------------------------------
+    @Test
+    fun `missed time is local 24 h HH mm`() {
+        val berlin = TimeZone.getTimeZone("Europe/Berlin")
+        // 2026-12-07 13:05 UTC = 14:05 in Berlin (winter time)
+        val at = Instant.parse("2026-12-07T13:05:00Z")
+        assertEquals("14:05", novaCallEndTimeOfDay(at, berlin))
+        assertEquals("23:59", novaCallEndTimeOfDay(Instant.parse("2026-12-07T22:59:00Z"), berlin))
+        assertEquals("13:05", novaCallEndTimeOfDay(at, TimeZone.getTimeZone("UTC")))
+    }
+
+    // --- 2.5 s visible-time auto close ----------------------------------------------------------------------
 
     @Test
     fun `ended, declined and no answer close after exactly 2_5 s`() = runTest {
@@ -233,6 +295,32 @@ class NovaCallEndTest {
             runCurrent()
             assertEquals(1, closed, "$kind did not close at 2.5 s")
         }
+    }
+
+    @Test
+    fun `a pause keeps the remaining time and the countdown never restarts`() = runTest {
+        var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
+        var closed = 0
+        // Visible for 1 s, then paused (job cancelled, as repeatOnLifecycle does).
+        val first = launch { novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }) { closed++ } }
+        advanceTimeBy(1_000)
+        runCurrent()
+        first.cancel()
+        assertEquals(1_500L, remaining)
+
+        // Long pause: no time passes on the screen.
+        advanceTimeBy(60_000)
+        assertEquals(1_500L, remaining)
+        assertEquals(0, closed)
+
+        // Resumed (or recreated with the saved rest): closes after the remaining 1.5 s only.
+        launch { novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }) { closed++ } }
+        advanceTimeBy(1_499)
+        runCurrent()
+        assertEquals(0, closed)
+        advanceTimeBy(1)
+        runCurrent()
+        assertEquals(1, closed)
     }
 
     @Test
@@ -254,6 +342,7 @@ class NovaCallEndTest {
 
     companion object {
         private const val NOW_MS = 1_000_000L
+        private const val ATTEMPT = "attempt-1"
         private val now = Instant.fromEpochMilliseconds(NOW_MS)
         private val self = UserId("self", "domain")
 
@@ -262,12 +351,15 @@ class NovaCallEndTest {
             wasConnected = false,
             isOwnOutgoing = false,
             declinedByCallee = false,
-            ownHangUpBeforeAnswer = false,
+            localEnd = false,
             answeredElsewhere = false,
-            missedIncoming = false,
+            rangHere = false,
+            remoteTimeout = false,
+            remoteCancel = false,
         )
+        private val outgoing = none.copy(isOwnOutgoing = true)
+        private val ringing = none.copy(rangHere = true)
 
-        @JvmStatic
         fun endScreenSizes(): List<Arguments> = listOf(
             Arguments.of(360f, 640f, 440f),
             Arguments.of(393f, 852f, 620f),
@@ -280,63 +372,59 @@ class NovaCallEndTest {
         @JvmStatic
         fun decisionCases(): List<DecisionCase> = listOf(
             DecisionCase("connected 1:1 ended by the other side", none.copy(wasConnected = true), NovaCallEndKind.Ended),
-            DecisionCase(
-                "connected own outgoing 1:1 ended by either side",
-                none.copy(wasConnected = true, isOwnOutgoing = true),
-                NovaCallEndKind.Ended,
-            ),
+            DecisionCase("connected 1:1 ended here", none.copy(wasConnected = true, localEnd = true), NovaCallEndKind.Ended),
+            DecisionCase("connected own outgoing", outgoing.copy(wasConnected = true), NovaCallEndKind.Ended),
             DecisionCase("connected group call", none.copy(wasConnected = true, isGroup = true), null),
             DecisionCase("connected but answered elsewhere", none.copy(wasConnected = true, answeredElsewhere = true), null),
-            DecisionCase(
-                "own outgoing declined by the callee",
-                none.copy(isOwnOutgoing = true, declinedByCallee = true),
-                NovaCallEndKind.Declined,
-            ),
-            DecisionCase("own outgoing timed out", none.copy(isOwnOutgoing = true), NovaCallEndKind.NoAnswer),
-            DecisionCase("own hang-up before an answer", none.copy(isOwnOutgoing = true, ownHangUpBeforeAnswer = true), null),
-            DecisionCase(
-                "own hang-up before an answer wins over a late decline",
-                none.copy(isOwnOutgoing = true, ownHangUpBeforeAnswer = true, declinedByCallee = true),
-                null,
-            ),
-            DecisionCase("own outgoing group call not answered", none.copy(isOwnOutgoing = true, isGroup = true), null),
-            DecisionCase(
-                "own outgoing group call declined",
-                none.copy(isOwnOutgoing = true, isGroup = true, declinedByCallee = true),
-                null,
-            ),
-            DecisionCase("incoming 1:1 missed", none.copy(missedIncoming = true), NovaCallEndKind.Missed),
-            DecisionCase("incoming group missed", none.copy(missedIncoming = true, isGroup = true), null),
-            DecisionCase("incoming answered elsewhere", none.copy(missedIncoming = true, answeredElsewhere = true), null),
-            DecisionCase("incoming declined or answered here (not missed)", none, null),
+            DecisionCase("own outgoing declined by the callee", outgoing.copy(declinedByCallee = true), NovaCallEndKind.Declined),
+            DecisionCase("own outgoing AVS timeout", outgoing.copy(remoteTimeout = true), NovaCallEndKind.NoAnswer),
+            DecisionCase("own outgoing local end before the answer", outgoing.copy(localEnd = true), null),
+            DecisionCase("own outgoing local end, then AVS timeout", outgoing.copy(localEnd = true, remoteTimeout = true), null),
+            DecisionCase("own outgoing local end beats a late decline", outgoing.copy(localEnd = true, declinedByCallee = true), null),
+            DecisionCase("own outgoing technical error or normal end", outgoing, null),
+            DecisionCase("own outgoing group timeout", outgoing.copy(isGroup = true, remoteTimeout = true), null),
+            DecisionCase("incoming rang here, caller cancelled", ringing.copy(remoteCancel = true), NovaCallEndKind.Missed),
+            DecisionCase("incoming rang here, timed out", ringing.copy(remoteTimeout = true), NovaCallEndKind.Missed),
+            DecisionCase("incoming rang here, technical error", ringing, null),
+            DecisionCase("incoming rang here, ended locally", ringing.copy(remoteCancel = true, localEnd = true), null),
+            DecisionCase("incoming never rang here", none.copy(remoteCancel = true), null),
+            DecisionCase("incoming group missed", ringing.copy(remoteCancel = true, isGroup = true), null),
+            DecisionCase("incoming answered elsewhere", ringing.copy(remoteCancel = true, answeredElsewhere = true), null),
         )
 
-        private fun allFacts(): List<NovaCallEndFacts> = (0 until (1 shl 7)).map { bits ->
+        private fun allFacts(): List<NovaCallEndFacts> = (0 until (1 shl 9)).map { bits ->
             fun bit(i: Int) = (bits and (1 shl i)) != 0
             NovaCallEndFacts(
                 isGroup = bit(0),
                 wasConnected = bit(1),
                 isOwnOutgoing = bit(2),
                 declinedByCallee = bit(3),
-                ownHangUpBeforeAnswer = bit(4),
+                localEnd = bit(4),
                 answeredElsewhere = bit(5),
-                missedIncoming = bit(6),
+                rangHere = bit(6),
+                remoteTimeout = bit(7),
+                remoteCancel = bit(8),
             )
         }
 
+        @Suppress("LongParameterList")
         private fun info(
             status: CallStatus = CallStatus.CLOSED,
             type: Conversation.Type = Conversation.Type.OneOnOne,
             establishedTime: Instant? = null,
-            answeredElsewhere: Boolean = false,
-            declinedByCallee: Boolean = false,
+            cause: NovaCallEndCause? = null,
+            localEnd: Boolean = false,
+            endedTime: Instant? = null,
         ) = NovaCallEndInfo(
+            attemptId = ATTEMPT,
             conversationType = type,
             callStatus = status,
             callerId = self,
             establishedTime = establishedTime,
-            answeredElsewhere = answeredElsewhere,
-            declinedByCallee = declinedByCallee,
+            endCause = cause,
+            localEnd = localEnd,
+            endedTime = endedTime,
+            answeredElsewhere = cause == NovaCallEndCause.ANSWERED_ELSEWHERE,
         )
     }
 }

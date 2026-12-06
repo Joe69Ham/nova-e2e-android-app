@@ -24,6 +24,7 @@ import com.wire.android.ui.calling.common.NovaCallEndKind
 import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
@@ -86,7 +87,7 @@ class OutgoingCallViewModelTest {
             val (_, viewModel) = Arrangement()
                 .withObserveOutgoingCallReturning(listOf(call))
                 .withStartCallSucceeding()
-                .withEndInfo(endInfo(declinedByCallee = true))
+                .withEndInfo(endInfo(NovaCallEndCause.DECLINED_BY_CALLEE))
                 .withLastCallClosed()
                 .arrange()
             advanceUntilIdle()
@@ -96,12 +97,12 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
-    fun `given the call closed unanswered without a decline, when it closes, then the no answer end screen shows`() =
+    fun `given an AVS timeout without a local end, when the call closes, then the no answer end screen shows`() =
         runTest {
             val (_, viewModel) = Arrangement()
                 .withObserveOutgoingCallReturning(listOf(call))
                 .withStartCallSucceeding()
-                .withEndInfo(endInfo(declinedByCallee = false))
+                .withEndInfo(endInfo(NovaCallEndCause.TIMEOUT))
                 .withLastCallClosed()
                 .arrange()
             advanceUntilIdle()
@@ -111,12 +112,41 @@ class OutgoingCallViewModelTest {
         }
 
     @Test
+    fun `given a hang-up via notification or Telecom, when the call closes, then no end screen shows`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(NovaCallEndCause.LOCAL, localEnd = true))
+                .withLastCallClosed()
+                .arrange()
+            advanceUntilIdle()
+
+            assertTrue { viewModel.state.flowState is OutgoingCallState.FlowState.CallClosed }
+            assertNull(viewModel.state.endScreen)
+        }
+
+    @Test
+    fun `given a technical error before the answer, when the call closes, then no end screen shows`() =
+        runTest {
+            val (_, viewModel) = Arrangement()
+                .withObserveOutgoingCallReturning(listOf(call))
+                .withStartCallSucceeding()
+                .withEndInfo(endInfo(NovaCallEndCause.ERROR))
+                .withLastCallClosed()
+                .arrange()
+            advanceUntilIdle()
+
+            assertNull(viewModel.state.endScreen)
+        }
+
+    @Test
     fun `given a group call closed unanswered, when it closes, then no end screen shows`() =
         runTest {
             val (_, viewModel) = Arrangement()
                 .withObserveOutgoingCallReturning(listOf(call))
                 .withStartCallSucceeding()
-                .withEndInfo(endInfo(declinedByCallee = false, type = Conversation.Type.Group.Regular))
+                .withEndInfo(endInfo(NovaCallEndCause.TIMEOUT, type = Conversation.Type.Group.Regular))
                 .withLastCallClosed()
                 .arrange()
             advanceUntilIdle()
@@ -133,7 +163,7 @@ class OutgoingCallViewModelTest {
                 .withObserveOutgoingCallReturning(listOf(call))
                 .withEndingCall()
                 .withStartCallSucceeding()
-                .withEndInfo(endInfo(declinedByCallee = false))
+                .withEndInfo(endInfo(NovaCallEndCause.TIMEOUT))
                 .withLastCallClosedFlow(closed)
                 .arrange()
             advanceUntilIdle()
@@ -267,13 +297,20 @@ class OutgoingCallViewModelTest {
     companion object {
         private const val NOW_MS = 1_000_000L
 
-        fun endInfo(declinedByCallee: Boolean, type: Conversation.Type = Conversation.Type.OneOnOne) = NovaCallEndInfo(
+        fun endInfo(
+            cause: NovaCallEndCause?,
+            type: Conversation.Type = Conversation.Type.OneOnOne,
+            localEnd: Boolean = false,
+        ) = NovaCallEndInfo(
+            attemptId = "attempt-1",
             conversationType = type,
             callStatus = CallStatus.CLOSED,
             callerId = UserId("self", "domain"),
             establishedTime = null,
+            endCause = cause,
+            localEnd = localEnd,
+            endedTime = null,
             answeredElsewhere = false,
-            declinedByCallee = declinedByCallee,
         )
 
         @JvmStatic

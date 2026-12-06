@@ -17,27 +17,36 @@
  */
 package com.wire.android.ui.calling.common
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.wire.android.R
 import com.wire.android.appLogger
 import com.wire.android.model.ImageAsset
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.WireActivity
+import com.wire.android.ui.calling.CallActivity
 import com.wire.android.ui.calling.getOutgoingCallIntent
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.theme.WireTheme
@@ -45,7 +54,6 @@ import com.wire.android.util.deeplink.DeepLinkProcessor
 import com.wire.android.util.permission.rememberRecordAudioPermissionFlow
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
-import java.util.Date
 
 /** Status line of the ended, declined and no answer screens: white at 60 %. */
 internal val NovaCallEndStatusColor = Color.White.copy(alpha = 0.6f)
@@ -120,6 +128,10 @@ fun NovaCallEndContent(
  * Shows [state] for the call in [conversationId] and runs its actions: Close and the 2.5 s timer finish the
  * call activity as before; Message opens the conversation; Call back starts a new call to the same
  * conversation through the normal outgoing call screen (microphone permission first).
+ *
+ * Privacy: the call window flags (show when locked, turn screen on, keep screen on) are cleared while this
+ * screen shows and set again if a new call replaces it. On a locked device nothing is shown: the screen closes
+ * at once (see [novaCallEndLockAction]).
  */
 @Composable
 fun NovaCallEndHost(
@@ -130,6 +142,28 @@ fun NovaCallEndHost(
     val activity = LocalActivity.current
     val context = LocalContext.current
     val appContext = context.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Decided once per shown end, before the window flags are cleared.
+    val lockAction = remember(state) {
+        novaCallEndLockAction(context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true)
+    }
+    DisposableEffect(activity) {
+        (activity as? CallActivity)?.cleanUpCallingFlags()
+            ?: activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            // A new call replaced the end screen in this activity: it needs the call flags again.
+            if (!activity.isFinishing) {
+                (activity as? CallActivity)?.setUpCallingFlags(showWhenLocked = CallActivity.isIncomingCallIntent(activity.intent))
+            }
+        }
+    }
+    if (lockAction == NovaCallEndLockAction.CloseAtOnce) {
+        LaunchedEffect(state) { activity.finishAndRemoveTask() }
+        NovaHaloBackdrop()
+        return
+    }
+    // Set once an action started (e.g. the microphone prompt of Call back); the timer then no longer closes.
+    var actionStarted by rememberSaveable(state.endedAt.toEpochMilliseconds()) { mutableStateOf(false) }
     val close: () -> Unit = { activity.finishAndRemoveTask() }
     val openConversation: () -> Unit = {
         activity.finishAndRemoveTask()
@@ -142,20 +176,22 @@ fun NovaCallEndHost(
             activity.finishAndRemoveTask()
             appContext.startActivity(getOutgoingCallIntent(appContext, conversationId.toString(), state.selfUserId.toString()))
         },
-        onPermissionDenied = { appLogger.i("NovaCallEnd: microphone permission denied, call back skipped") },
+        onPermissionDenied = {
+            appLogger.i("NovaCallEnd: microphone permission denied, call back skipped")
+            actionStarted = false
+        },
         // The conversation's call button shows the usual settings hint.
         onPermissionPermanentlyDenied = openConversation,
     )
     val currentClose by rememberUpdatedState(close)
     BackHandler { currentClose() }
-    LaunchedEffect(state) {
-        novaCallEndAutoClose(state.kind) { currentClose() }
-    }
-    if (state.kind == NovaCallEndKind.Missed) {
-        // A missed call stays until a tap. It must not keep the display on until then.
-        DisposableEffect(activity) {
-            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            onDispose { }
+    // Visible time only: counts while resumed, keeps the rest across pauses and recreation, never restarts.
+    var remainingMs by rememberSaveable(state.endedAt.toEpochMilliseconds()) { mutableLongStateOf(NOVA_CALL_END_AUTO_CLOSE_MS) }
+    LaunchedEffect(state.kind, state.endedAt) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            novaCallEndAutoClose(state.kind, { remainingMs }, { remainingMs = it }) {
+                if (!actionStarted) currentClose()
+            }
         }
     }
     NovaCallEndContent(
@@ -163,17 +199,20 @@ fun NovaCallEndHost(
         avatarAsset = callState.avatarAssetId,
         accentId = callState.accentId,
         kind = state.kind,
-        detail = novaCallEndDetail(context, state),
-        onCallBack = callBackFlow::launch,
+        detail = novaCallEndDetail(state),
+        onCallBack = {
+            actionStarted = true
+            callBackFlow.launch()
+        },
         onMessage = openConversation,
         onClose = close,
     )
 }
 
-/** Duration for an ended call, local time of day (12 or 24 h as set on the phone) for a missed call. */
-private fun novaCallEndDetail(context: Context, state: NovaCallEndState): String? = when (state.kind) {
+/** Duration (mm:ss, total minutes) for an ended call, local 24 h time of day for a missed call. */
+private fun novaCallEndDetail(state: NovaCallEndState): String? = when (state.kind) {
     NovaCallEndKind.Ended -> state.durationMs?.let(::novaCallEndDuration)
-    NovaCallEndKind.Missed -> DateFormat.getTimeFormat(context).format(Date(state.endedAt.toEpochMilliseconds()))
+    NovaCallEndKind.Missed -> novaCallEndTimeOfDay(state.endedAt)
     NovaCallEndKind.Declined,
     NovaCallEndKind.NoAnswer -> null
 }

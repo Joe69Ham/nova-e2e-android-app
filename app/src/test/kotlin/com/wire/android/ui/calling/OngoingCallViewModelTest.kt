@@ -49,6 +49,7 @@ import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallQualityData
 import com.wire.kalium.logic.data.call.CallResolutionQuality
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.call.CallingParticipantsOrderType
 import com.wire.kalium.logic.data.call.InCallReactionMessage
 import com.wire.kalium.logic.data.call.Participant
@@ -753,7 +754,26 @@ class OngoingCallViewModelTest {
     }
 
     @Test
-    fun givenEndScreenShown_WhenANewCallAppears_ThenTheEndScreenStays() = runTest {
+    fun givenEndScreenShown_WhenANewCallRings_ThenTheEndScreenClosesForItsStartingScreen() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+        callFlow.value = null
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Ended, ongoingCallViewModel.state.endScreen?.kind)
+
+        callFlow.value = provideCall().copy(status = CallStatus.INCOMING)
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenEndScreenShown_WhenTheConversationsCallIsJoinedAgain_ThenTheCallShowsAgain() = runTest {
         val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
         val (_, ongoingCallViewModel) = Arrangement()
             .withLastActiveCallFlow(callFlow)
@@ -763,11 +783,11 @@ class OngoingCallViewModelTest {
         callFlow.value = null
         advanceUntilIdle()
 
-        callFlow.value = provideCall().copy(status = CallStatus.INCOMING)
+        callFlow.value = provideCall().copy(status = CallStatus.ANSWERED)
         advanceUntilIdle()
 
-        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
-        assertEquals(NovaCallEndKind.Ended, ongoingCallViewModel.state.endScreen?.kind)
+        assertEquals(OngoingCallState.FlowState.Default, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
     }
 
     @Test
@@ -913,12 +933,15 @@ class OngoingCallViewModelTest {
             establishedTime: Instant?,
             type: Conversation.Type = Conversation.Type.OneOnOne,
         ) = NovaCallEndInfo(
+            attemptId = "attempt-1",
             conversationType = type,
             callStatus = CallStatus.CLOSED,
             callerId = UserId("caller", "domain"),
             establishedTime = establishedTime,
+            endCause = NovaCallEndCause.NORMAL,
+            localEnd = false,
+            endedTime = null,
             answeredElsewhere = false,
-            declinedByCallee = false,
         )
         val currentUserId = UserId("userId", "some.dummy.domain")
         private val currentClientId = ClientId("current_client_id")

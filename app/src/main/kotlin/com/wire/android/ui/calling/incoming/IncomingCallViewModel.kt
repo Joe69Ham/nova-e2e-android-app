@@ -109,6 +109,11 @@ class IncomingCallViewModel @AssistedInject constructor(
             calls.find { call -> call.conversationId == conversationId }.also {
                 if (it != null) {
                     sawRinging = true
+                    if (incomingCallState.endScreen != null) {
+                        // A new call rings in this conversation behind the shown end screen: it replaces the end
+                        // screen (and its timer, which lives in that screen) and rings here again.
+                        incomingCallState = incomingCallState.copy(flowState = IncomingCallState.FlowState.Default, endScreen = null)
+                    }
                 } else if (incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed) {
                     // Left the list without Accept or Decline on this screen: missed, answered elsewhere,
                     // or handled from the notification. Only a missed 1:1 call gets the end screen.

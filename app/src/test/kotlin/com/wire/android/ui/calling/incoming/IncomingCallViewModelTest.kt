@@ -27,6 +27,7 @@ import com.wire.android.ui.calling.common.NovaCallEndKind
 import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
@@ -356,7 +357,7 @@ class IncomingCallViewModelTest {
 
     @Test
     fun `given a call declined from the notification, when it leaves the list, then no end screen shows`() = runTest {
-        val viewModel = closeRingingCall(endInfo(status = CallStatus.REJECTED))
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.REJECTED, cause = NovaCallEndCause.REJECTED, localEnd = true))
 
         assertNull(viewModel.incomingCallState.endScreen)
     }
@@ -388,6 +389,44 @@ class IncomingCallViewModelTest {
     }
 
     @Test
+    fun `given a local end while ringing (e.g. accepting another call), when it leaves the list, then no end screen shows`() =
+        runTest {
+            val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.LOCAL, localEnd = true))
+
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertNull(viewModel.incomingCallState.endScreen)
+        }
+
+    @Test
+    fun `given a technical error while ringing, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.ERROR))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a missed end screen, when a new call rings in the same conversation, then it replaces the end screen`() = runTest {
+        val arrangement = Arrangement().withEndInfo(endInfo(status = CallStatus.MISSED))
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        calls.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+
+        calls.value = listOf(provideCall())
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default }
+        assertNull(viewModel.incomingCallState.endScreen)
+
+        // and the new call can be missed again
+        calls.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+    }
+
+    @Test
     fun `given the user declined on this screen, then no end screen shows`() = runTest {
         val (_, viewModel) = Arrangement()
             .withEndInfo(endInfo(status = CallStatus.REJECTED))
@@ -409,13 +448,18 @@ class IncomingCallViewModelTest {
             status: CallStatus,
             type: Conversation.Type = Conversation.Type.OneOnOne,
             answeredElsewhere: Boolean = false,
+            cause: NovaCallEndCause? = NovaCallEndCause.CANCELLED,
+            localEnd: Boolean = false,
         ) = NovaCallEndInfo(
+            attemptId = "attempt-1",
             conversationType = type,
             callStatus = status,
             callerId = UserId("caller", "domain"),
             establishedTime = null,
+            endCause = if (answeredElsewhere) NovaCallEndCause.ANSWERED_ELSEWHERE else cause,
+            localEnd = localEnd,
+            endedTime = null,
             answeredElsewhere = answeredElsewhere,
-            declinedByCallee = false,
         )
 
         private fun provideCall(id: ConversationId = dummyConversationId, status: CallStatus = CallStatus.INCOMING) = Call(

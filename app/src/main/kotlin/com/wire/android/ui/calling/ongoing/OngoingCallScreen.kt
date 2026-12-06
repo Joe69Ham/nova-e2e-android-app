@@ -210,7 +210,8 @@ fun OngoingCallScreen(
     )
     val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
 
-    LaunchedEffect(ongoingCallViewModel.state.flowState) {
+    // Keyed on the end screen too: a new ringing call closes a shown end screen without a flow state change.
+    LaunchedEffect(ongoingCallViewModel.state.flowState, ongoingCallViewModel.state.endScreen) {
         when (ongoingCallViewModel.state.flowState) {
             OngoingCallState.FlowState.CallClosed -> {
                 // A connected 1:1 call shows the Nova end screen, which closes the activity itself.
@@ -312,10 +313,13 @@ fun OngoingCallScreen(
     }
     ObserveRotation(sharedCallingViewModel::setUIRotation)
 
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
+    // Call dialogs and sheets belong to the active call; the end screen hides them.
+    if (endScreen == null) {
+        PermissionPermanentlyDeniedDialog(
+            dialogState = permissionPermanentlyDeniedDialogState,
+            hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+        )
+    }
 
     HandleSendingVideoFeed(
         callState = sharedCallingViewModel.callState,
@@ -325,12 +329,14 @@ fun OngoingCallScreen(
         clearVideoPreview = sharedCallingViewModel::clearVideoPreview,
     )
 
-    CallDetailsBottomSheet(
-        sheetState = callDetailsBottomSheetState,
-        callQualityState = ongoingCallViewModel.state.callQuality,
-        othersVideosDisabled = ongoingCallViewModel.state.othersVideosDisabled,
-        setOthersVideosDisabled = ongoingCallViewModel::setOthersVideosDisabled,
-    )
+    if (endScreen == null) {
+        CallDetailsBottomSheet(
+            sheetState = callDetailsBottomSheetState,
+            callQualityState = ongoingCallViewModel.state.callQuality,
+            othersVideosDisabled = ongoingCallViewModel.state.othersVideosDisabled,
+            setOthersVideosDisabled = ongoingCallViewModel::setOthersVideosDisabled,
+        )
+    }
     HandleQualityIntervals(
         sheetValue = callDetailsBottomSheetState.currentValue,
         setQualityInterval = ongoingCallViewModel::setQualityInterval

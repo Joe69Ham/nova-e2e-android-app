@@ -214,7 +214,7 @@ fun IncomingCallScreen(
     }
 
     with(incomingCallViewModel) {
-        if (incomingCallState.shouldShowJoinCallAnywayDialog) {
+        if (incomingCallState.shouldShowJoinCallAnywayDialog && incomingCallState.endScreen == null) {
             JoinAnywayDialog(
                 onDismiss = ::dismissJoinCallAnywayDialog,
                 onConfirm = ::acceptCallAnyway,
@@ -294,12 +294,15 @@ fun IncomingCallScreen(
         }
     }
 
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
+    // Call dialogs belong to the ringing call; the end screen hides them.
+    if (endScreen == null) {
+        PermissionPermanentlyDeniedDialog(
+            dialogState = permissionPermanentlyDeniedDialogState,
+            hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+        )
+    }
 
-    if (showMicExplanation) {
+    if (showMicExplanation && endScreen == null) {
         WireDialog(
             title = stringResource(R.string.microphone_permission_prompt_title),
             text = stringResource(R.string.microphone_permission_prompt_message),

@@ -127,10 +127,13 @@ fun OutgoingCallScreen(
         }
     }
 
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
+    // Call dialogs belong to the active call; the end screen hides them.
+    if (endScreen == null) {
+        PermissionPermanentlyDeniedDialog(
+            dialogState = permissionPermanentlyDeniedDialogState,
+            hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+        )
+    }
 }
 
 @Composable

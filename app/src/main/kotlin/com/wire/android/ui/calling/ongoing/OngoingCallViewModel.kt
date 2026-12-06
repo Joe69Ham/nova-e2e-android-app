@@ -29,7 +29,9 @@ import com.wire.android.appLogger
 import com.wire.android.datastore.GlobalDataStore
 import com.wire.android.di.CurrentAccount
 import com.wire.android.mapper.UICallParticipantMapper
+import com.wire.android.ui.calling.common.NovaCallEndNewCall
 import com.wire.android.ui.calling.common.novaCallEndForOngoing
+import com.wire.android.ui.calling.common.novaCallEndOnNewCall
 import com.wire.android.ui.calling.model.InCallReaction
 import com.wire.android.ui.calling.model.ReactionSender
 import com.wire.android.ui.calling.model.UICallParticipant
@@ -48,6 +50,7 @@ import com.wire.kalium.logic.data.call.CallClient
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallQualityData
 import com.wire.kalium.logic.data.call.CallResolutionQuality
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.call.CallingParticipantsOrderType
 import com.wire.kalium.logic.data.call.VideoState
 import com.wire.kalium.logic.data.conversation.Conversation
@@ -187,31 +190,34 @@ class OngoingCallViewModel @AssistedInject constructor(
         viewModelScope.launch {
             sharedFlow
                 .onEach { call -> if (call != null) lastSeenCall = call }
-                .map { it != null }
+                // null = no active call; a status change matters only to replace a shown end screen.
+                .map { it?.status }
                 .distinctUntilChanged()
-                .map { isActive ->
-                    when (isActive) {
-                        false -> OngoingCallState.FlowState.CallClosed
-                        true -> OngoingCallState.FlowState.Default
-                    }
-                }
-                .collectLatest { flowState ->
-                    state = when {
-                        // A shown end screen stays until it closes the activity, even if a new call starts here.
-                        state.endScreen != null -> state
-                        flowState == OngoingCallState.FlowState.CallClosed -> state.copy(
-                            flowState = flowState,
-                            endScreen = novaCallEndForOngoing(
-                                info = getNovaCallEndInfo(conversationId),
-                                sawCall = lastSeenCall != null,
-                                selfUserId = currentUserId,
-                                now = currentTimeProvider(),
-                            ),
-                        )
-                        else -> state.copy(flowState = flowState)
-                    }
+                .collectLatest { status ->
+                    state = nextOngoingState(state, status)
                 }
         }
+    }
+
+    private fun nextOngoingState(current: OngoingCallState, status: CallStatus?): OngoingCallState = when {
+        // A shown end screen stays until it closes the activity or a new call in this conversation replaces it.
+        status == null && current.endScreen != null -> current
+        status == null -> current.copy(
+            flowState = OngoingCallState.FlowState.CallClosed,
+            endScreen = novaCallEndForOngoing(
+                info = getNovaCallEndInfo(conversationId),
+                sawCall = lastSeenCall != null,
+                selfUserId = currentUserId,
+                now = currentTimeProvider(),
+            ),
+        )
+        current.endScreen != null -> when (novaCallEndOnNewCall(status)) {
+            // A joined call: show it here again.
+            NovaCallEndNewCall.ShowCall -> current.copy(flowState = OngoingCallState.FlowState.Default, endScreen = null)
+            // A ringing or starting call has its own starting screen: this activity closes.
+            NovaCallEndNewCall.Close -> current.copy(flowState = OngoingCallState.FlowState.CallClosed, endScreen = null)
+        }
+        else -> current.copy(flowState = OngoingCallState.FlowState.Default)
     }
 
     /**
