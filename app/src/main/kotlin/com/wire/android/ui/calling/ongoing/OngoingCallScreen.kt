@@ -921,13 +921,16 @@ fun PreviewOngoingCallContent(
     toasts: Set<InCallToast> = emptySet(),
     sheetValue: SheetValue = SheetValue.PartiallyExpanded,
     startedAsVideo: Boolean = false,
+    conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+    isCameraOn: Boolean = false,
 ) {
     OngoingCallContent(
         callState = CallState(
             conversationId = ConversationId("conversationId", "domain"),
             conversationName = ConversationName.Known("Conversation Name"),
+            conversationTypeForCall = conversationTypeForCall,
             isMuted = false,
-            isCameraOn = false,
+            isCameraOn = isCameraOn,
             isOnFrontCamera = false,
             isSpeakerOn = false,
             isCbrEnabled = false,
@@ -1010,6 +1013,35 @@ fun PreviewOngoingOneToOneVideoCamerasOff() = WireTheme {
     PreviewOngoingCallContent(
         participants = buildPreviewParticipantsList(1),
         startedAsVideo = true,
+    )
+}
+
+@Preview(name = "Ongoing 1:1 video, own camera on", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingOneToOneVideoCameraOn() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(1),
+        startedAsVideo = true,
+        isCameraOn = true,
+    )
+}
+
+@Preview(name = "Ongoing group, own camera off", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingGroupCall() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(3),
+        conversationTypeForCall = ConversationTypeForCall.Conference,
+    )
+}
+
+@Preview(name = "Ongoing group, own camera on", widthDp = 390, heightDp = 844)
+@Composable
+fun PreviewOngoingGroupCallOwnCamera() = WireTheme {
+    PreviewOngoingCallContent(
+        participants = buildPreviewParticipantsList(3),
+        conversationTypeForCall = ConversationTypeForCall.Conference,
+        isCameraOn = true,
     )
 }
 

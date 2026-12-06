@@ -45,6 +45,9 @@ import com.wire.android.ui.calling.incoming.IncomingCallContent
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.ConversationName
 import com.wire.android.ui.calling.ongoing.PreviewOngoingCallAudio
+import com.wire.android.ui.calling.ongoing.PreviewOngoingGroupCall
+import com.wire.android.ui.calling.ongoing.PreviewOngoingGroupCallOwnCamera
+import com.wire.android.ui.calling.ongoing.PreviewOngoingOneToOneVideoCameraOn
 import com.wire.android.ui.calling.ongoing.PreviewOngoingCallScreenConnecting
 import com.wire.android.ui.calling.ongoing.PreviewOngoingOneToOneVideoCamerasOff
 import com.wire.android.ui.calling.outgoing.OutgoingCallContent
@@ -146,6 +149,23 @@ class NovaHaloPaparazziTest {
     @Test
     fun ongoingOneToOneVideoCamerasOff() = shoot("ongoing-video-cameras-off") {
         PreviewOngoingOneToOneVideoCamerasOff()
+    }
+
+    @Test
+    fun ongoingGroup() = shoot("ongoing-group") {
+        // Group bar in the Design D glass card: mic, speaker, camera, reactions, leave.
+        PreviewOngoingGroupCall()
+    }
+
+    @Test
+    fun ongoingGroupOwnCamera() = shoot("ongoing-group-own-camera") {
+        // With the own camera on, "switch" sits between camera and leave.
+        PreviewOngoingGroupCallOwnCamera()
+    }
+
+    @Test
+    fun ongoingOneToOneVideoCameraOn() = shoot("ongoing-video-camera-on") {
+        PreviewOngoingOneToOneVideoCameraOn()
     }
 
     private fun shoot(name: String, content: @Composable () -> Unit) {
