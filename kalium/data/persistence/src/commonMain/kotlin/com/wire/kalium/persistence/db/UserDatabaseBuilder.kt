@@ -77,6 +77,7 @@ import com.wire.kalium.persistence.dao.message.CompositeMessageDAO
 import com.wire.kalium.persistence.dao.message.CompositeMessageDAOImpl
 import com.wire.kalium.persistence.dao.message.MessageDAO
 import com.wire.kalium.persistence.dao.message.MessageDAOImpl
+import com.wire.kalium.persistence.dao.message.ReplacedMessageIds
 import com.wire.kalium.persistence.dao.message.MessageMetadataDAO
 import com.wire.kalium.persistence.dao.message.MessageMetadataDAOImpl
 import com.wire.kalium.persistence.dao.message.MessageTimelineDAO
@@ -389,7 +390,11 @@ class UserDatabaseBuilder internal constructor(
         database.messageAssetTransferStatusQueries,
         database.buttonContentQueries,
         database.pollContentQueries,
+        replacedMessageIds,
     )
+
+    /** One per user database: every [MessageDAOImpl] instance must see the same replaced ids. */
+    private val replacedMessageIds = ReplacedMessageIds()
 
     /**
      * Apply ordered receiving effects on the writer connection. The supplied DAOs use the same
@@ -458,6 +463,7 @@ class UserDatabaseBuilder internal constructor(
         database.conversationsQueries,
         readDispatcher,
         writeDispatcher,
+        replacedMessageIds,
     )
 
     val pollMessageDAO: PollMessageDAO

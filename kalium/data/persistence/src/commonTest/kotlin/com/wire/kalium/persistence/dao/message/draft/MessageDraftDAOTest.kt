@@ -26,10 +26,12 @@ import com.wire.kalium.persistence.dao.UserIDEntity
 import com.wire.kalium.persistence.dao.conversation.ConversationDAO
 import com.wire.kalium.persistence.dao.message.MessageDAO
 import com.wire.kalium.persistence.dao.message.MessageEntity
+import com.wire.kalium.persistence.dao.message.MessageEntityContent
 import com.wire.kalium.persistence.utils.stubs.TestStubs.conversationEntity1
 import com.wire.kalium.persistence.utils.stubs.newRegularMessageEntity
 import com.wire.kalium.persistence.utils.stubs.newUserEntity
 import kotlinx.coroutines.test.runTest
+import kotlin.time.Instant
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -297,6 +299,24 @@ class MessageDraftDAOTest : BaseDatabaseTest() {
             assertEquals(listOf(updatedDraft), updatedValue)
         }
 
+    }
+
+    @Test
+    fun givenQuotedMessageEditedAfterReplyStarted_whenSavingDraftWithEarlierId_thenDraftIsSavedWithCurrentId() = runTest {
+        insertInitialData()
+        messageDAO.updateTextMessageContent(
+            editInstant = Instant.DISTANT_FUTURE,
+            conversationId = conversationEntity1.id,
+            currentMessageId = "quotedMessageId",
+            newTextContent = MessageEntityContent.Text(messageBody = "edited"),
+            newMessageId = "editedQuotedMessageId"
+        )
+
+        // the composer still holds the id from before the edit
+        messageDraftDAO.upsertMessageDraft(MESSAGE_DRAFT.copy(editMessageId = null))
+
+        val result = messageDraftDAO.getMessageDraft(MESSAGE_DRAFT.conversationId)
+        assertEquals(MESSAGE_DRAFT.copy(editMessageId = null, quotedMessageId = "editedQuotedMessageId"), result)
     }
 
     private suspend fun insertInitialData() {

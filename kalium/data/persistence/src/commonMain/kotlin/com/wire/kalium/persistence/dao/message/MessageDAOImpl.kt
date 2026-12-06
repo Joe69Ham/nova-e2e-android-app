@@ -81,6 +81,7 @@ internal class MessageDAOImpl internal constructor(
     private val assetStatusQueries: MessageAssetTransferStatusQueries,
     private val buttonContentQueries: ButtonContentQueries,
     private val pollContentQueries: PollContentQueries,
+    private val replacedMessageIds: ReplacedMessageIds = ReplacedMessageIds(),
 ) : MessageDAO,
     MessageInsertExtension by MessageInsertExtensionImpl(
         queries,
@@ -184,8 +185,36 @@ internal class MessageDAOImpl internal constructor(
         message: MessageEntity,
         updateConversationModifiedDate: Boolean
     ) = withContext(writeDispatcher.value) {
+        // A reply written while its quoted message was being edited is stored with the edited id right away,
+        // so it can still be sent after a restart (the in-memory replacements are gone by then).
+        val stored = withCurrentQuote(message)
         queries.transactionWithResult {
-            insertReceivedMessageInTransaction(message, updateConversationModifiedDate)
+            insertReceivedMessageInTransaction(stored, updateConversationModifiedDate)
+        }
+    }
+
+    /**
+     * The current id of [messageId] if that message is stored. A replacement whose edit was rolled back (the old id is
+     * still the stored one) is ignored, so a stale in-memory entry can never point a quote to a missing message.
+     */
+    private suspend fun existingCurrentId(conversationId: QualifiedIDEntity, messageId: String): String {
+        val currentId = replacedMessageIds.currentId(conversationId, messageId)
+        if (currentId == messageId) return messageId
+        val stored = queries.getMessage(currentId, conversationId).awaitAsOneOrNull() != null
+        return if (stored) currentId else messageId
+    }
+
+    private suspend fun withCurrentQuote(message: MessageEntity): MessageEntity {
+        val regular = message as? MessageEntity.Regular ?: return message
+        // only own outgoing replies: received messages keep the quote they were verified with
+        if (regular.senderUserId != selfUserId) return message
+        return when (val content = regular.content) {
+            is MessageEntityContent.Text -> content.quotedMessageId?.let { quotedId ->
+                val currentId = existingCurrentId(regular.conversationId, quotedId)
+                if (currentId == quotedId) regular else regular.copy(content = content.copy(quotedMessageId = currentId))
+            } ?: regular
+
+            else -> regular
         }
     }
 
@@ -401,6 +430,16 @@ internal class MessageDAOImpl internal constructor(
         }
     }
 
+    override suspend fun followReplacedMessageId(conversationId: QualifiedIDEntity, messageId: String): String =
+        withContext(writeDispatcher.value) {
+            // Resolve and move the quotes on the writer: an edit (also a write) cannot slip in between the two.
+            queries.transactionWithResult {
+                val currentId = existingCurrentId(conversationId, messageId)
+                if (currentId != messageId) queries.updateQuotedMessageId(currentId, messageId, conversationId)
+                currentId
+            }
+        }
+
     override suspend fun getConversationIdsWithMessage(id: String): List<ConversationIDEntity> = withContext(readDispatcher.value) {
         queries.selectConversationIdsByMessageId(id).awaitAsList()
     }
@@ -546,6 +585,7 @@ internal class MessageDAOImpl internal constructor(
             )
             updateStatus?.let { queries.updateMessageStatus(it, newMessageId, conversationId) }
         }
+        replacedMessageIds.onReplaced(conversationId, currentMessageId, newMessageId)
     }
 
     override suspend fun updateTextMessageContent(
@@ -963,6 +1003,7 @@ internal class MessageDAOImpl internal constructor(
                 }
             }
         }
+        replacedMessageIds.onReplaced(conversationId, currentMessageId, newMessageId)
     }
 
     override suspend fun updateAudioMessageNormalizedLoudness(

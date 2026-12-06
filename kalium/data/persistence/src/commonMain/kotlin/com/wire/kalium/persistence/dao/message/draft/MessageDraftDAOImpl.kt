@@ -29,6 +29,7 @@ import com.wire.kalium.persistence.dao.message.draft.MessageDraftMapper.toDao
 import com.wire.kalium.persistence.db.ReadDispatcher
 import com.wire.kalium.persistence.db.WriteDispatcher
 import com.wire.kalium.persistence.util.mapToList
+import com.wire.kalium.persistence.dao.message.ReplacedMessageIds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
@@ -40,27 +41,36 @@ class MessageDraftDAOImpl internal constructor(
     private val conversationsQueries: ConversationsQueries,
     private val readDispatcher: ReadDispatcher,
     private val writeDispatcher: WriteDispatcher,
+    private val replacedMessageIds: ReplacedMessageIds = ReplacedMessageIds(),
 ) : MessageDraftDAO {
 
     override suspend fun upsertMessageDraft(messageDraft: MessageDraftEntity) =
         withContext(writeDispatcher.value) {
-            val conversationExists = conversationsQueries.selectConversationByQualifiedId(messageDraft.conversationId)
+            // a reply started before the quoted message was edited still holds its earlier id
+            val current = messageDraft.quotedMessageId?.let { quotedId ->
+                val currentId = replacedMessageIds.currentId(messageDraft.conversationId, quotedId)
+                // only if the edit was stored: an entry left by a rolled-back edit must not replace a valid quote
+                val stored = currentId != quotedId &&
+                    messagesQueries.getMessage(currentId, messageDraft.conversationId).awaitAsOneOrNull() != null
+                if (stored) messageDraft.copy(quotedMessageId = currentId) else messageDraft
+            } ?: messageDraft
+            val conversationExists = conversationsQueries.selectConversationByQualifiedId(current.conversationId)
                 .awaitAsOneOrNull() != null
 
             if (!conversationExists) {
                 return@withContext
             }
 
-            if (messageDraft.editMessageId != null) {
-                val messageExists = messagesQueries.getMessage(messageDraft.editMessageId, messageDraft.conversationId)
+            if (current.editMessageId != null) {
+                val messageExists = messagesQueries.getMessage(current.editMessageId, current.conversationId)
                     .awaitAsOneOrNull() != null
                 if (!messageExists) {
                     return@withContext
                 }
             }
 
-            if (messageDraft.quotedMessageId != null) {
-                val quotedMessageExists = messagesQueries.getMessage(messageDraft.quotedMessageId, messageDraft.conversationId)
+            if (current.quotedMessageId != null) {
+                val quotedMessageExists = messagesQueries.getMessage(current.quotedMessageId, current.conversationId)
                     .awaitAsOneOrNull() != null
                 if (!quotedMessageExists) {
                     return@withContext
@@ -69,11 +79,11 @@ class MessageDraftDAOImpl internal constructor(
 
             queries.transaction {
                 queries.upsertDraft(
-                    conversation_id = messageDraft.conversationId,
-                    text = messageDraft.text,
-                    edit_message_id = messageDraft.editMessageId,
-                    quoted_message_id = messageDraft.quotedMessageId,
-                    mention_list = messageDraft.selectedMentionList
+                    conversation_id = current.conversationId,
+                    text = current.text,
+                    edit_message_id = current.editMessageId,
+                    quoted_message_id = current.quotedMessageId,
+                    mention_list = current.selectedMentionList
                 )
                 val changes = queries.selectChanges().awaitAsOne()
                 if (changes == 0L) {
