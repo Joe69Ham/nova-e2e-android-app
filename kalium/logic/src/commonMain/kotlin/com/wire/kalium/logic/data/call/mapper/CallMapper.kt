@@ -180,6 +180,8 @@ internal class CallMapperImpl(
         isMuted = metadata?.isMuted ?: true,
         isCameraOn = metadata?.isCameraOn ?: false,
         isVideoCall = metadata?.isVideoCall ?: false,
+        cameraOnConnect = metadata?.cameraOnConnect ?: false,
+        attemptId = metadata?.attemptId.orEmpty(),
         isCbrEnabled = metadata?.isCbrEnabled ?: false,
         callerId = metadata?.callerId ?: qualifiedIdMapper.fromStringToQualifiedID(callEntity.callerId),
         conversationName = metadata?.conversationName,

@@ -56,4 +56,6 @@ data class Call(
     val isVideoCall: Boolean = false,
     /** The own camera is to be switched on once this call is connected (incoming calls, Design D R9e). */
     val cameraOnConnect: Boolean = false,
+    /** Identity of this local call attempt; a choice made for one attempt never applies to another. */
+    val attemptId: String = "",
 )

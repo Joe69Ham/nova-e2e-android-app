@@ -154,11 +154,14 @@ internal interface CallRepository {
      * Marks the incoming call in [conversationId], while it rings or connects, to switch the own camera on once
      * connected. The mark is dropped by every status other than INCOMING, ANSWERED and ESTABLISHED.
      */
-    suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean
+    suspend fun requestCameraOnConnect(conversationId: ConversationId, attemptId: String): Boolean
 
     suspend fun cancelCameraOnConnect(conversationId: ConversationId)
 
-    /** True exactly once, when the call in [conversationId] is ESTABLISHED and carries the camera-on-connect mark. */
+    /**
+     * True exactly once, when the call in [conversationId] is ESTABLISHED and carries the camera-on-connect mark;
+     * in the same locked step the call's camera flag is set, so no other attempt can receive it.
+     */
     suspend fun consumeCameraOnConnect(conversationId: ConversationId): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
@@ -374,6 +377,7 @@ internal class CallDataSource(
             establishedTime = null,
             callStatus = status,
             isVideoCall = isVideoCall,
+            attemptId = callEntity.id,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
             activeSpeakers = mapOf()
@@ -404,8 +408,17 @@ internal class CallDataSource(
 
         val currentCallStatus = _callMetadataProfile.value[conversationId]?.callStatus
         if (shouldUpdateCallMetadataFromCreateCall(currentCallStatus, currentSessionLastCallStatus, activePersistedCallStatuses, status)) {
+            val previous = _callMetadataProfile.value[conversationId]
+            // AVS may report the same ringing call again: keep its attempt identity and camera choice.
+            val sameRingingAttempt = previous != null && previous.callStatus == CallStatus.INCOMING &&
+                    status == CallStatus.INCOMING && previous.callerId == callerId
+            val stored = if (sameRingingAttempt) {
+                metadata.copy(attemptId = previous.attemptId, cameraOnConnect = previous.cameraOnConnect)
+            } else {
+                metadata
+            }
             _callMetadataProfile.update { callMetadataProfile ->
-                callMetadataProfile.plus(conversationId = conversationId, metadata = metadata)
+                callMetadataProfile.plus(conversationId = conversationId, metadata = stored)
             }
         }
 
@@ -622,10 +635,12 @@ internal class CallDataSource(
         }
     }
 
-    override suspend fun requestCameraOnConnect(conversationId: ConversationId): Boolean =
+    override suspend fun requestCameraOnConnect(conversationId: ConversationId, attemptId: String): Boolean =
         mutexProvider.withLock(conversationId) {
             val call = _callMetadataProfile[conversationId]
             if (call?.callStatus != CallStatus.INCOMING && call?.callStatus != CallStatus.ANSWERED) return@withLock false
+            // Only the attempt the user was looking at; a replacing call gets no camera without its own choice.
+            if (attemptId.isEmpty() || call.attemptId != attemptId) return@withLock false
             _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = true) }
             true
         }
@@ -640,7 +655,7 @@ internal class CallDataSource(
         mutexProvider.withLock(conversationId) {
             val call = _callMetadataProfile[conversationId]
             if (call?.callStatus != CallStatus.ESTABLISHED || !call.cameraOnConnect) return@withLock false
-            _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = false) }
+            _callMetadataProfile.update(conversationId) { it.copy(cameraOnConnect = false, isCameraOn = true) }
             true
         }
 
@@ -1049,6 +1064,7 @@ private fun CallMetadata.toCall(conversationId: ConversationId): Call = Call(
     handRaiseGeneration = handState?.generation,
     isVideoCall = isVideoCall,
     cameraOnConnect = cameraOnConnect,
+    attemptId = attemptId,
 )
 
 private fun shouldUpdateCallMetadataFromCreateCall(

@@ -886,19 +886,31 @@ class CallRepositoryTest {
 
     @Test
     fun givenRingingIncomingVideoCall_whenMitVideoIsChosen_thenTheCameraFollowsOnlyOnceConnected() = runTest {
-        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, isVideoCall = true)
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, isVideoCall = true, attemptId = "attempt-a")
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
             .arrange()
 
-        assertTrue(callRepository.requestCameraOnConnect(Arrangement.conversationId))
+        assertTrue(callRepository.requestCameraOnConnect(Arrangement.conversationId, "attempt-a"))
         assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId)) // still ringing
         callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ANSWERED)
         assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId)) // connecting
         callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED)
 
         assertTrue(callRepository.consumeCameraOnConnect(Arrangement.conversationId))
+        assertEquals(true, callRepository.getCallMetadata(Arrangement.conversationId)?.isCameraOn)
         assertFalse(callRepository.consumeCameraOnConnect(Arrangement.conversationId))
+    }
+
+    @Test
+    fun givenChoiceForAnOlderAttempt_whenANewAttemptRings_thenTheNewAttemptGetsNoCamera() = runTest {
+        val newer = createCallMetadata().copy(callStatus = CallStatus.INCOMING, isVideoCall = true, attemptId = "attempt-b")
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to newer)))
+            .arrange()
+
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.conversationId, "attempt-a"))
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.conversationId, ""))
     }
 
     @Test
@@ -908,17 +920,17 @@ class CallRepositoryTest {
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to established)))
             .arrange()
 
-        assertFalse(callRepository.requestCameraOnConnect(Arrangement.conversationId))
-        assertFalse(callRepository.requestCameraOnConnect(Arrangement.randomConversationId))
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.conversationId, "attempt-a"))
+        assertFalse(callRepository.requestCameraOnConnect(Arrangement.randomConversationId, "attempt-a"))
     }
 
     @Test
     fun givenCameraOnConnectChosen_whenTheLocalAttemptEndsBeforeConnecting_thenALaterJoinGetsNoCamera() = runTest {
-        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING)
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, attemptId = "attempt-a")
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
             .arrange()
-        assertTrue(callRepository.requestCameraOnConnect(Arrangement.conversationId))
+        assertTrue(callRepository.requestCameraOnConnect(Arrangement.conversationId, "attempt-a"))
 
         callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.STILL_ONGOING) // answered elsewhere
         callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED) // joined later
@@ -928,11 +940,11 @@ class CallRepositoryTest {
 
     @Test
     fun givenCameraOnConnectChosen_whenWithdrawn_thenTheCallConnectsWithoutCamera() = runTest {
-        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING)
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, attemptId = "attempt-a")
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
             .arrange()
-        callRepository.requestCameraOnConnect(Arrangement.conversationId)
+        callRepository.requestCameraOnConnect(Arrangement.conversationId, "attempt-a")
 
         callRepository.cancelCameraOnConnect(Arrangement.conversationId)
         callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED)

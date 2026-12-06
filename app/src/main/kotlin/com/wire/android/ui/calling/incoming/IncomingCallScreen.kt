@@ -270,15 +270,15 @@ fun IncomingCallScreen(
             toggleVideo = ::toggleVideo,
             declineCall = incomingCallViewModel::declineCall,
             acceptCall = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.Default)
+                incomingCallViewModel.setAcceptMode(AcceptMode.Default, callState.attemptId)
                 beginAccept()
             },
             acceptAudioOnly = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.AudioOnly)
+                incomingCallViewModel.setAcceptMode(AcceptMode.AudioOnly, callState.attemptId)
                 beginAccept()
             },
             acceptWithVideo = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.WithVideo)
+                incomingCallViewModel.setAcceptMode(AcceptMode.WithVideo, callState.attemptId)
                 beginAccept()
             },
             onVideoPreviewCreated = ::setVideoPreview,

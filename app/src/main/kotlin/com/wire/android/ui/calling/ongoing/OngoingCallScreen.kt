@@ -492,8 +492,8 @@ private fun OngoingCallContent(
             CallingControls(
                 conversationId = callState.conversationId,
                 isMuted = callState.isMuted ?: true,
-                // While an incoming call connects, the button shows the choice; the camera starts at ESTABLISHED.
-                isCameraOn = callState.isCameraOn || callState.cameraOnConnect,
+                // Only the real camera state: a choice made while connecting must not enable "switch camera".
+                isCameraOn = callState.isCameraOn,
                 isSpeakerOn = callState.isSpeakerOn,
                 isShowingCallReactions = showInCallReactionsPanel,
                 isConnecting = isConnecting,

@@ -66,7 +66,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -171,8 +170,17 @@ class SharedCallingViewModel @AssistedInject constructor(
 
     private suspend fun observeCallState(sharedFlow: SharedFlow<Call?>) {
         sharedFlow
-            .filterNotNull()
             .collectLatest { call ->
+                if (call == null) {
+                    // The call is gone: nothing may start a camera on the strength of the old state.
+                    callState = callState.copy(
+                        callStatus = CallStatus.CLOSED,
+                        isCameraOn = false,
+                        cameraOnConnect = false,
+                        attemptId = "",
+                    )
+                    return@collectLatest
+                }
                 callState = callState.copy(
                     callStatus = call.status,
                     callerName = call.callerName,
@@ -181,6 +189,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                     isVideoCall = call.isVideoCall,
                     isIncomingCall = call.callerId != selfUserId,
                     cameraOnConnect = call.cameraOnConnect,
+                    attemptId = call.attemptId,
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne
                 )
                 applyCameraOnConnect(call.status)
@@ -194,7 +203,8 @@ class SharedCallingViewModel @AssistedInject constructor(
     private suspend fun applyCameraOnConnect(status: CallStatus) {
         if (status == CallStatus.ESTABLISHED && consumeCameraOnConnect(conversationId) && !callState.isCameraOn) {
             appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
-            // Same coroutine as the consume, so the choice cannot be taken and then lost before the start.
+            // kalium set the camera flag of exactly this attempt in the same locked step as the consume; the
+            // send state follows in the same coroutine.
             callState = callState.copy(isCameraOn = true)
             updateVideoState(conversationId, VideoState.STARTED)
         }
@@ -285,7 +295,7 @@ class SharedCallingViewModel @AssistedInject constructor(
                 callState = callState.copy(cameraOnConnect = false)
                 cancelCameraOnConnect(conversationId)
             } else {
-                callState = callState.copy(cameraOnConnect = requestCameraOnConnect(conversationId))
+                callState = callState.copy(cameraOnConnect = requestCameraOnConnect(conversationId, callState.attemptId))
             }
         }
     }

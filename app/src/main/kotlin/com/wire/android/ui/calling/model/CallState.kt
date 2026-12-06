@@ -42,6 +42,8 @@ data class CallState(
     val isIncomingCall: Boolean = false,
     /** The own camera will start once the call is connected (chosen while it rang or connected). */
     val cameraOnConnect: Boolean = false,
+    /** Identity of the local call attempt shown; "" until the first call state arrives. */
+    val attemptId: String = "",
     val isOnFrontCamera: Boolean = true,
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,

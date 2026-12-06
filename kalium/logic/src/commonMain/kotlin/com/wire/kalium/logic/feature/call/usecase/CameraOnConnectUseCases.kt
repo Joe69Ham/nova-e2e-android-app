@@ -26,8 +26,8 @@ import com.wire.kalium.logic.data.id.ConversationId
  * The choice is stored on that call only and is switched on once, when the call is ESTABLISHED.
  */
 public fun interface RequestCameraOnConnectUseCase {
-    /** Returns false if the call no longer rings or connects. */
-    public suspend operator fun invoke(conversationId: ConversationId): Boolean
+    /** Returns false if the call no longer rings or connects, or if [attemptId] is not that call's attempt. */
+    public suspend operator fun invoke(conversationId: ConversationId, attemptId: String): Boolean
 }
 
 /** Withdraws the choice before the call is connected. */
@@ -41,7 +41,8 @@ public fun interface ConsumeCameraOnConnectUseCase {
 }
 
 internal class RequestCameraOnConnectUseCaseImpl(private val callRepository: CallRepository) : RequestCameraOnConnectUseCase {
-    override suspend fun invoke(conversationId: ConversationId): Boolean = callRepository.requestCameraOnConnect(conversationId)
+    override suspend fun invoke(conversationId: ConversationId, attemptId: String): Boolean =
+        callRepository.requestCameraOnConnect(conversationId, attemptId)
 }
 
 internal class CancelCameraOnConnectUseCaseImpl(private val callRepository: CallRepository) : CancelCameraOnConnectUseCase {

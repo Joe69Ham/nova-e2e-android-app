@@ -101,7 +101,7 @@ class IncomingCallViewModelTest {
             coEvery { incomingCalls.invoke() } returns flowOf(listOf(provideCall()))
             coEvery { observeEstablishedCalls.invoke() } returns flowOf(emptyList())
             coEvery { muteCall(any(), any()) } returns Unit
-            coEvery { requestCameraOnConnect(any()) } returns true
+            coEvery { requestCameraOnConnect(any(), any()) } returns true
             coEvery { cancelCameraOnConnect(any()) } returns Unit
         }
 
@@ -170,12 +170,12 @@ class IncomingCallViewModelTest {
     fun `given a video call, when the user accepts with video, then the wish is stored on the call before answering`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
-        viewModel.setAcceptMode(AcceptMode.WithVideo)
+        viewModel.setAcceptMode(AcceptMode.WithVideo, "attempt-1")
         viewModel.acceptCall()
         advanceUntilIdle()
 
         coVerifyOrder {
-            arrangement.requestCameraOnConnect(dummyConversationId)
+            arrangement.requestCameraOnConnect(dummyConversationId, "attempt-1")
             arrangement.acceptCall(conversationId = dummyConversationId)
         }
     }
@@ -184,7 +184,7 @@ class IncomingCallViewModelTest {
     fun `given a video call, when the user accepts audio only, then no camera wish is stored`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
-        viewModel.setAcceptMode(AcceptMode.AudioOnly)
+        viewModel.setAcceptMode(AcceptMode.AudioOnly, "attempt-1")
         viewModel.acceptCall()
         advanceUntilIdle()
 
@@ -192,7 +192,7 @@ class IncomingCallViewModelTest {
             arrangement.cancelCameraOnConnect(dummyConversationId)
             arrangement.acceptCall(conversationId = dummyConversationId)
         }
-        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any(), any()) }
     }
 
     @Test

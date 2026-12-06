@@ -75,6 +75,8 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var isAnswering = false
     /** How the next accept treats the camera; the camera itself follows only after connecting (R9e). */
     private var acceptMode = AcceptMode.Default
+    /** The call attempt the user tapped on; a later attempt in the same conversation never gets this choice. */
+    private var acceptAttemptId = ""
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -114,9 +116,10 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
-    /** Called before the accept flow starts. */
-    fun setAcceptMode(mode: AcceptMode) {
+    /** Called at the tap, before permission dialogs, unlocking or JoinAnyway. */
+    fun setAcceptMode(mode: AcceptMode, attemptId: String) {
         acceptMode = mode
+        acceptAttemptId = attemptId
     }
 
     fun declineCall() {
@@ -167,7 +170,7 @@ class IncomingCallViewModel @AssistedInject constructor(
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
                 // Stored on this call only; the camera follows once it is connected (R9e).
                 when (acceptMode) {
-                    AcceptMode.WithVideo -> requestCameraOnConnect(conversationId)
+                    AcceptMode.WithVideo -> requestCameraOnConnect(conversationId, acceptAttemptId)
                     AcceptMode.AudioOnly -> cancelCameraOnConnect(conversationId)
                     AcceptMode.Default -> Unit // keeps a camera choice made with the camera button
                 }

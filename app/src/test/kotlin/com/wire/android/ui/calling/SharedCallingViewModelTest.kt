@@ -191,13 +191,13 @@ class SharedCallingViewModelTest {
     fun `given an incoming call still connecting, when the camera is tapped, then only the choice is stored`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         advanceUntilIdle()
-        arrangement.callFlow.emit(call.copy(status = CallStatus.ANSWERED, callerId = OTHER_USER_ID))
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ANSWERED, callerId = OTHER_USER_ID, attemptId = "attempt-1"))
         advanceUntilIdle()
 
         sharedCallingViewModel.toggleVideo()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { arrangement.requestCameraOnConnect(conversationId) }
+        coVerify(exactly = 1) { arrangement.requestCameraOnConnect(conversationId, "attempt-1") }
         coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
         sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
         sharedCallingViewModel.callState.cameraOnConnect shouldBeEqualTo true
@@ -212,7 +212,7 @@ class SharedCallingViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
-        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any(), any()) }
         sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
     }
 
@@ -227,7 +227,7 @@ class SharedCallingViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
-        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any()) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any(), any()) }
     }
 
     @Test
@@ -367,7 +367,7 @@ class SharedCallingViewModelTest {
             coEvery { observeConversationDetails.invoke(any()) } returns emptyFlow()
             coEvery { observeSpeaker.invoke() } returns emptyFlow()
             coEvery { consumeCameraOnConnect(any()) } returns false
-            coEvery { requestCameraOnConnect(any()) } returns true
+            coEvery { requestCameraOnConnect(any(), any()) } returns true
         }
 
         fun arrange() = this to SharedCallingViewModel(
