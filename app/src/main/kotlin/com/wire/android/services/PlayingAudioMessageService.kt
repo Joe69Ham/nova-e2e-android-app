@@ -92,20 +92,15 @@ class PlayingAudioMessageService : Service() {
             isServiceStarted = true
             generateForegroundNotification(null)
         }
-        if (!audioMessagePlayer.hasPlaybackToShow()) {
-            // the playback was stopped while this start was on its way, or the system restarted an empty process
-            stopForegroundService()
-            return START_NOT_STICKY
-        }
         scope.launch {
+            // the playback was stopped while this start was on its way, or the system restarted an empty process
+            if (audioMessagePlayer.runIfIdle(::stopForegroundService)) return@launch
             audioMessagePlayer.playingAudioMessageFlow
                 .distinctUntilChanged { old, new -> old.isSameAs(new) }
                 .collectLatest { playingAudioMessage ->
                     if (playingAudioMessage is PlayingAudioMessage.Some) {
                         generateForegroundNotification(playingAudioMessage)
-                    } else if (!audioMessagePlayer.hasPlaybackToShow()) {
-                        stopForegroundService()
-                    } else {
+                    } else if (!audioMessagePlayer.runIfIdle(::stopForegroundService)) {
                         generateForegroundNotification(null)
                     }
                 }

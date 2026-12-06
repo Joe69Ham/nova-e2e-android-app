@@ -136,8 +136,19 @@ class ConversationAudioMessagePlayer
     @Volatile
     private var currentAudioMessageId: MessageIdWrapper? = null
 
-    /** True while a message is fetching, playing or paused, i.e. the playing service has something to show. */
-    fun hasPlaybackToShow(): Boolean = currentAudioMessageId != null
+    /**
+     * Runs [block] (the playing service stopping itself) only while nothing is fetching, playing or paused, under the
+     * control lock: a play request waits until [block] is done, so its own service start comes after this stop.
+     * Returns whether [block] ran.
+     */
+    suspend fun runIfIdle(block: () -> Unit): Boolean = controlMutex.withLock {
+        if (currentAudioMessageId == null) {
+            block()
+            true
+        } else {
+            false
+        }
+    }
     private var deletionObserverJob: Job? = null
 
     private val audioMessageStateUpdate = MutableSharedFlow<AudioMediaPlayerStateUpdate>(
