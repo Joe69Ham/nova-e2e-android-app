@@ -832,6 +832,7 @@ internal fun NovaHaloFixedControlRow(
                         // Up to two lines, so "Reaktionen" or large fonts are not cut; circles stay top-aligned.
                         labelLines = 2,
                         glass = glass,
+                        dimOnlyCircleWhenDisabled = true,
                     )
                 }
             }
@@ -879,7 +880,10 @@ private fun NovaHaloRoundButton(
     showLabel: Boolean,
     labelLines: Int,
     glass: NovaHaloGlassFlags,
+    /** Video/group bar: a disabled button dims only its circle, so the label keeps 4.5:1. Elsewhere unchanged. */
+    dimOnlyCircleWhenDisabled: Boolean = false,
 ) {
+    val disabledAlpha = if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press = if (pressed && !glass.opaque) NOVA_HALO_PRESS_ALPHA else 0f
@@ -898,6 +902,7 @@ private fun NovaHaloRoundButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .width(size)
+            .alpha(if (dimOnlyCircleWhenDisabled) 1f else disabledAlpha)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -916,8 +921,7 @@ private fun NovaHaloRoundButton(
             modifier = Modifier
                 // Follows the measured column. requiredSize would draw past the click target.
                 .size(size)
-                // Only the circle dims when disabled; the label keeps its contrast (Vorgaben: text 4.5:1).
-                .alpha(if (button.enabled) 1f else NOVA_HALO_DISABLED_ALPHA)
+                .alpha(if (dimOnlyCircleWhenDisabled) disabledAlpha else 1f)
                 .clip(CircleShape)
                 .background(veil)
                 .background(fill)
