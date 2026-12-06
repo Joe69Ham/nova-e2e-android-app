@@ -631,10 +631,12 @@ class NovaHaloFormatTest {
             }
         }
         assertTrue(novaHaloButtonChrome(360f, buttonCount = 5, primaryCount = 1).fit.regularDp > NOVA_HALO_BUTTON_MIN_DP)
+        // under about 260 dp the card cannot hold five 48 dp circles: all shrink evenly, hang-up stays whole
         val crushed = novaHaloButtonChrome(240f, buttonCount = 5, primaryCount = 1)
         assertFalse(crushed.fit.scrolls)
         assertTrue(crushed.fit.hideLabels)
-        assertTrue(crushed.fit.regularDp + 0.01f >= NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(crushed.fit.regularDp < NOVA_HALO_BUTTON_MIN_DP)
+        assertTrue(crushed.fit.regularDp * 5 + crushed.fit.gapDp * 4 <= crushed.contentWidthDp + 0.05f)
         assertEquals(0f, crushed.outerInsetDp, 0.01f)
         assertEquals(NOVA_HALO_CARD_PAD_H_MIN_DP, crushed.cardPadHDp)
     }
@@ -721,9 +723,11 @@ class NovaHaloFormatTest {
         val fourAt260 = novaHaloFixedRow(availableWidthDp = 260f, buttonCount = 4)
         assertTrue(fourAt260.even)
         assertEquals(NOVA_HALO_VIDEO_BUTTON_DP, fourAt260.buttonDp)
+        // under 244 dp five 48 dp circles do not fit: all shrink evenly and the row still fits
         val videoFloor = novaHaloFixedRow(availableWidthDp = 200f, buttonCount = 5)
-        assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, videoFloor.buttonDp, 0.01f)
+        assertTrue(videoFloor.buttonDp < NOVA_HALO_BUTTON_FLOOR_DP)
         assertEquals(NOVA_HALO_ROW_GUTTER_FLOOR_DP, videoFloor.gapDp, 0.01f)
+        assertTrue(5f * videoFloor.buttonDp + 4f * videoFloor.gapDp <= 200.05f)
 
         listOf(1, 2).forEach { primaries ->
             val glassAt260 = novaHaloButtonChrome(260f, buttonCount = 5, primaryCount = primaries)
