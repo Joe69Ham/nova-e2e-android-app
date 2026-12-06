@@ -882,7 +882,8 @@ private fun NovaHaloRoundButton(
                 painter = painterResource(id = button.icon),
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(size * NOVA_HALO_ICON_FRACTION)
+                // Design D (Joe 06.12.): Nova icons are 22 dp in every call button.
+                modifier = Modifier.size(NOVA_HALO_BUTTON_ICON_DP.dp)
             )
         }
         if (showLabel) {
@@ -1466,7 +1467,7 @@ fun rememberCallingCameraClick(
 
 @Composable
 fun novaHaloMicButton(isMuted: Boolean, onClick: () -> Unit, muteLabel: Boolean): NovaHaloButton = NovaHaloButton(
-    icon = if (isMuted) R.drawable.ic_microphone_off else R.drawable.ic_microphone_on,
+    icon = if (isMuted) R.drawable.ic_nova_mikrofon_aus else R.drawable.ic_nova_mikrofon,
     label = stringResource(
         when {
             !muteLabel -> R.string.calling_halo_microphone
@@ -1486,7 +1487,7 @@ fun novaHaloMicButton(isMuted: Boolean, onClick: () -> Unit, muteLabel: Boolean)
 
 @Composable
 fun novaHaloSpeakerButton(isSpeakerOn: Boolean, onClick: () -> Unit): NovaHaloButton = NovaHaloButton(
-    icon = if (isSpeakerOn) R.drawable.ic_speaker_on else R.drawable.ic_speaker_off,
+    icon = if (isSpeakerOn) R.drawable.ic_nova_lautsprecher else R.drawable.ic_nova_lautsprecher_aus,
     label = stringResource(R.string.calling_halo_speaker),
     contentDescription = stringResource(
         if (isSpeakerOn) R.string.content_description_calling_turn_speaker_off else R.string.content_description_calling_turn_speaker_on
@@ -1506,7 +1507,7 @@ val LocalNovaSelfTileSwitch = androidx.compose.runtime.staticCompositionLocalOf 
 
 @Composable
 fun novaHaloSwitchButton(enabled: Boolean, onClick: () -> Unit): NovaHaloButton = NovaHaloButton(
-    icon = R.drawable.ic_flip_camera,
+    icon = R.drawable.ic_nova_kamera_wechseln,
     label = stringResource(R.string.calling_halo_switch),
     contentDescription = stringResource(R.string.calling_halo_switch),
     style = NovaHaloButtonStyle.Neutral,
@@ -1516,7 +1517,7 @@ fun novaHaloSwitchButton(enabled: Boolean, onClick: () -> Unit): NovaHaloButton 
 
 @Composable
 fun novaHaloCameraButton(isCameraOn: Boolean, onClick: () -> Unit): NovaHaloButton = NovaHaloButton(
-    icon = if (isCameraOn) R.drawable.ic_camera_on else R.drawable.ic_camera_off,
+    icon = if (isCameraOn) R.drawable.ic_nova_kamera else R.drawable.ic_nova_kamera_aus,
     label = stringResource(R.string.calling_halo_camera),
     contentDescription = stringResource(
         if (isCameraOn) R.string.content_description_calling_turn_camera_off else R.string.content_description_calling_turn_camera_on
@@ -1530,7 +1531,7 @@ fun novaHaloCameraButton(isCameraOn: Boolean, onClick: () -> Unit): NovaHaloButt
 
 @Composable
 fun novaHaloEndButton(onClick: () -> Unit, leave: Boolean = false): NovaHaloButton = NovaHaloButton(
-    icon = R.drawable.ic_call_reject,
+    icon = R.drawable.ic_nova_auflegen,
     label = stringResource(if (leave) R.string.calling_halo_leave else R.string.calling_halo_end),
     contentDescription = stringResource(R.string.content_description_calling_hang_up_call),
     style = NovaHaloButtonStyle.Danger,
@@ -1695,7 +1696,6 @@ internal const val NOVA_HALO_PRESS_ALPHA = 0.12f
 
 internal const val NOVA_HALO_DISABLED_ALPHA = 0.4f
 
-internal const val NOVA_HALO_ICON_FRACTION = 0.38f
 
 internal const val NOVA_HALO_RING_DOT_DP = 2.5f
 
@@ -1706,6 +1706,7 @@ private const val NOVA_HALO_HIGH_TEXT_CONTRAST = "high_text_contrast_enabled"
 internal const val NOVA_HALO_ENCRYPTION_GAP_DP = 14f
 
 internal const val NOVA_HALO_ENCRYPTION_ICON_DP = 14f
+internal const val NOVA_HALO_BUTTON_ICON_DP = 22f
 
 internal const val NOVA_HALO_ENCRYPTION_TEXT_SP = 14f
 

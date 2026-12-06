@@ -353,7 +353,7 @@ internal fun IncomingCallContent(
     )
     val buttons = listOf(
         NovaHaloButton(
-            icon = R.drawable.ic_call_reject,
+            icon = R.drawable.ic_nova_auflegen,
             label = stringResource(R.string.calling_halo_decline),
             contentDescription = stringResource(R.string.calling_halo_decline),
             style = NovaHaloButtonStyle.Danger,
@@ -362,7 +362,7 @@ internal fun IncomingCallContent(
         novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
         novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
         NovaHaloButton(
-            icon = R.drawable.ic_call_accept,
+            icon = R.drawable.ic_nova_annehmen,
             label = stringResource(R.string.calling_halo_accept),
             contentDescription = stringResource(R.string.calling_halo_accept),
             style = NovaHaloButtonStyle.Accept,
