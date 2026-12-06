@@ -179,6 +179,7 @@ internal class CallMapperImpl(
         status = toCallStatus(callStatus = callEntity.status),
         isMuted = metadata?.isMuted ?: true,
         isCameraOn = metadata?.isCameraOn ?: false,
+        isVideoCall = metadata?.isVideoCall ?: false,
         isCbrEnabled = metadata?.isCbrEnabled ?: false,
         callerId = metadata?.callerId ?: qualifiedIdMapper.fromStringToQualifiedID(callEntity.callerId),
         conversationName = metadata?.conversationName,

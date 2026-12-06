@@ -45,6 +45,36 @@ class OnIncomingCallTest {
     val testScope = TestScope()
 
     @Test
+    fun givenIncomingVideoCall_whenAvsReportsIt_thenTheCallKeepsTheVideoFlagButNoCamera() = testScope.runTest() {
+        val (arrangement, callback) = Arrangement(testScope).arrange()
+
+        callback.onIncomingCall(
+            conversationId = TestConversation.CONVERSATION.id.toString(),
+            messageTime = Uint32_t(value = 1),
+            userId = TestUser.USER_ID.toString(),
+            clientId = TestClient.CLIENT_ID.value,
+            isVideoCall = true,
+            shouldRing = true,
+            conversationType = ConversationTypeCalling.OneOnOne.avsValue,
+            arg = null
+        )
+        advanceUntilIdle()
+
+        verifySuspend(VerifyMode.exactly(1)) {
+            arrangement.callRepository.createCall(
+                TestConversation.CONVERSATION.id,
+                ConversationTypeForCall.OneOnOne,
+                CallStatus.INCOMING,
+                TestUser.USER_ID,
+                false,
+                false,
+                false,
+                true
+            )
+        }
+    }
+
+    @Test
     fun givenNewIncomingCall_whenIncomingCall_thenCreateCallWithStatusIncoming() = testScope.runTest() {
         val (arrangement, callback) = Arrangement(testScope)
             .arrange()

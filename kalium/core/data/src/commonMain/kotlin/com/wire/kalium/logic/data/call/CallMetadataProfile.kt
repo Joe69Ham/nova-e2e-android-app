@@ -44,6 +44,8 @@ data class CallMetadata(
     val callerTeamName: String?,
     val establishedTime: Instant? = null,
     val callStatus: CallStatus,
+    /** The offer was a video call (AVS incoming callback). Says nothing about the own camera. */
+    val isVideoCall: Boolean = false,
     val callAnsweredElsewhere: Boolean = false,
     val participants: List<ParticipantMinimized> = emptyList(),
     val maxParticipants: Int = 0, // Was used for tracking

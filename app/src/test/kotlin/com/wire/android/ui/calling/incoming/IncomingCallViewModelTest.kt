@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
+import com.wire.android.ui.calling.common.CameraOnConnectRequests
 import app.cash.turbine.test
 import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestUser
@@ -84,6 +85,8 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var servicesManager: ServicesManager
 
+        val cameraOnConnectRequests = CameraOnConnectRequests()
+
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
 
@@ -114,6 +117,7 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
+            cameraOnConnectRequests = cameraOnConnectRequests,
         )
     }
 
@@ -152,6 +156,36 @@ class IncomingCallViewModelTest {
         coVerify(inverse = true) { arrangement.endCall(any()) }
         assertEquals(false, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallAccepted }
+    }
+
+    @Test
+    fun `given a video call, when the user accepts with video, then only the wish is recorded and the answer stays audio`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+
+        viewModel.setAcceptWithVideo(true)
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(conversationId = dummyConversationId) }
+        assertTrue(arrangement.cameraOnConnectRequests.take(dummyConversationId))
+    }
+
+    @Test
+    fun `given a video wish from before, when the user accepts audio only or declines, then no camera follows`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        arrangement.cameraOnConnectRequests.request(dummyConversationId)
+
+        viewModel.setAcceptWithVideo(false)
+        viewModel.acceptCall()
+        advanceUntilIdle()
+        assertEquals(false, arrangement.cameraOnConnectRequests.take(dummyConversationId))
+
+        arrangement.cameraOnConnectRequests.request(dummyConversationId)
+        val (declining, declineViewModel) = Arrangement().arrange()
+        declining.cameraOnConnectRequests.request(dummyConversationId)
+        declineViewModel.declineCall()
+        advanceUntilIdle()
+        assertEquals(false, declining.cameraOnConnectRequests.take(dummyConversationId))
     }
 
     @Test

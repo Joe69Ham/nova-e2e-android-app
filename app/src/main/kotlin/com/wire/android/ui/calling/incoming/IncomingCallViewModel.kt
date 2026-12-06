@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.incoming
 
+import com.wire.android.ui.calling.common.CameraOnConnectRequests
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -61,6 +62,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
+    private val cameraOnConnectRequests: CameraOnConnectRequests,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -69,6 +71,8 @@ class IncomingCallViewModel @AssistedInject constructor(
 
     private lateinit var observeIncomingCallJob: Job
     private var isAnswering = false
+    /** "Mit Video" chosen; the camera follows only after connecting (CameraOnConnectRequests). */
+    private var acceptWithVideo = false
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -108,7 +112,13 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
     }
 
+    /** Called before the accept flow starts: true for "Mit Video", false for "Nur Audio" and "Annehmen". */
+    fun setAcceptWithVideo(withVideo: Boolean) {
+        acceptWithVideo = withVideo
+    }
+
     fun declineCall() {
+        cameraOnConnectRequests.cancel(conversationId)
         viewModelScope.launch {
             observeIncomingCallJob.cancel()
             callNotificationManager.hideIncomingCallNotification(currentAccount.toString(), conversationId.toString())
@@ -154,6 +164,7 @@ class IncomingCallViewModel @AssistedInject constructor(
                 // Android silences the microphone when the user leaves the app during the first seconds.
                 servicesManager.startCallServiceForAnswering(currentAccount, conversationId)
                 callNotificationManager.markIncomingCallAnswered(currentAccount, conversationId)
+                if (acceptWithVideo) cameraOnConnectRequests.request(conversationId) else cameraOnConnectRequests.cancel(conversationId)
                 acceptCall(conversationId = conversationId)
                 incomingCallState = incomingCallState.copy(
                     flowState = IncomingCallState.FlowState.CallAccepted(conversationId)

@@ -269,7 +269,14 @@ fun IncomingCallScreen(
             toggleMute = { sharedCallingViewModel.toggleMute(true) },
             toggleVideo = ::toggleVideo,
             declineCall = incomingCallViewModel::declineCall,
-            acceptCall = ::beginAccept,
+            acceptCall = {
+                incomingCallViewModel.setAcceptWithVideo(false)
+                beginAccept()
+            },
+            acceptWithVideo = {
+                incomingCallViewModel.setAcceptWithVideo(true)
+                beginAccept()
+            },
             onVideoPreviewCreated = ::setVideoPreview,
             onSelfClearVideoPreview = ::clearVideoPreview,
             onCameraPermissionPermanentlyDenied = {
@@ -337,6 +344,7 @@ internal fun IncomingCallContent(
     onCameraPermissionPermanentlyDenied: () -> Unit,
     onMinimiseScreen: () -> Unit,
     previewShowsAvatarPicture: Boolean = false,
+    acceptWithVideo: () -> Unit = acceptCall,
 ) {
     BackHandler {
         // DO NOTHING
@@ -346,19 +354,42 @@ internal fun IncomingCallContent(
     } else {
         null
     }
-    // Same four actions as before: decline, microphone, camera, accept. No message and no split answer.
     val cameraClick = rememberCallingCameraClick(
         onCameraButtonClicked = toggleVideo,
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
-    val buttons = listOf(
+    // "Mit Video" asks for the camera permission now, but the camera itself starts only after connecting (R9e).
+    val withVideoClick = rememberCallingCameraClick(
+        onCameraButtonClicked = acceptWithVideo,
+        onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
+    )
+    val decline = NovaHaloButton(
+        icon = R.drawable.ic_call_reject,
+        label = stringResource(R.string.calling_halo_decline),
+        contentDescription = stringResource(R.string.calling_halo_decline),
+        style = NovaHaloButtonStyle.Danger,
+        onClick = declineCall,
+    )
+    // Video call (Design D): "Ablehnen · Nur Audio · Mit Video", no camera before connecting.
+    // Audio call: Android provisional (Joe 03.12.): decline, microphone, camera, accept, until a quick reply exists.
+    val buttons = if (callState.isVideoCall) listOf(
+        decline,
         NovaHaloButton(
-            icon = R.drawable.ic_call_reject,
-            label = stringResource(R.string.calling_halo_decline),
-            contentDescription = stringResource(R.string.calling_halo_decline),
-            style = NovaHaloButtonStyle.Danger,
-            onClick = declineCall,
+            icon = R.drawable.ic_call_accept,
+            label = stringResource(R.string.calling_halo_audio_only),
+            contentDescription = stringResource(R.string.calling_halo_audio_only),
+            style = NovaHaloButtonStyle.Neutral,
+            onClick = acceptCall,
         ),
+        NovaHaloButton(
+            icon = R.drawable.ic_camera_on,
+            label = stringResource(R.string.calling_halo_with_video),
+            contentDescription = stringResource(R.string.calling_halo_with_video),
+            style = NovaHaloButtonStyle.Accept,
+            onClick = withVideoClick,
+        ),
+    ) else listOf(
+        decline,
         novaHaloMicButton(isMuted = callState.isMuted ?: true, onClick = toggleMute, muteLabel = false),
         novaHaloCameraButton(isCameraOn = callState.isCameraOn, onClick = cameraClick),
         NovaHaloButton(

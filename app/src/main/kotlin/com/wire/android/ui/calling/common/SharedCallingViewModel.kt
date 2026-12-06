@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling.common
 
+import com.wire.kalium.logic.data.call.CallStatus
 import android.view.View
 import androidx.camera.core.impl.ImageOutputConfig.RotationValue
 import androidx.compose.runtime.getValue
@@ -86,7 +87,8 @@ class SharedCallingViewModel @AssistedInject constructor(
     private val flipToBackCamera: FlipToBackCameraUseCase,
     private val observeSpeaker: ObserveSpeakerUseCase,
     private val userTypeMapper: UserTypeMapper,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val cameraOnConnectRequests: CameraOnConnectRequests,
 ) : ActionsViewModel<SharedCallingViewActions>() {
     @AssistedFactory
     interface Factory {
@@ -168,9 +170,24 @@ class SharedCallingViewModel @AssistedInject constructor(
                     callerName = call.callerName,
                     isMuted = call.isMuted,
                     isCameraOn = call.isCameraOn,
+                    isVideoCall = call.isVideoCall,
                     isCbrEnabled = call.isCbrEnabled && call.conversationType == Conversation.Type.OneOnOne
                 )
+                applyCameraOnConnect(call.status)
             }
+    }
+
+    /** "Mit Video" on the incoming screen: the camera starts only now that the call is connected (R9e). */
+    private fun applyCameraOnConnect(status: CallStatus) {
+        when (status) {
+            CallStatus.ESTABLISHED -> if (cameraOnConnectRequests.take(conversationId) && !callState.isCameraOn) {
+                appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
+                toggleVideo()
+            }
+            CallStatus.CLOSED, CallStatus.CLOSED_INTERNALLY, CallStatus.REJECTED, CallStatus.MISSED ->
+                cameraOnConnectRequests.cancel(conversationId)
+            else -> Unit
+        }
     }
 
     fun hangUpCall() {

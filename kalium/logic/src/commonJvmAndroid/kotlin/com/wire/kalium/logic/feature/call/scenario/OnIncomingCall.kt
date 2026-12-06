@@ -65,6 +65,7 @@ internal class OnIncomingCall(
                 callerId = qualifiedIdMapper.fromStringToQualifiedID(userId),
                 isMuted = isMuted,
                 isCameraOn = false,
+                isVideoCall = isVideoCall,
                 type = mappedConversationType,
                 isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls
             )

@@ -18,6 +18,7 @@
 
 package com.wire.android.ui.calling
 
+import com.wire.android.ui.calling.common.CameraOnConnectRequests
 import android.view.Surface
 import android.view.View
 import app.cash.turbine.test
@@ -165,6 +166,39 @@ class SharedCallingViewModelTest {
     }
 
     @Test
+    fun `given Mit Video was chosen, when the call connects, then the camera starts once and not before`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        arrangement.cameraOnConnectRequests.request(conversationId)
+        advanceUntilIdle()
+
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ANSWERED, isVideoCall = true))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        sharedCallingViewModel.callState.isVideoCall shouldBeEqualTo true
+
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, isVideoCall = true))
+        advanceUntilIdle()
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, isVideoCall = true, isMuted = false))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+    }
+
+    @Test
+    fun `given Mit Video was chosen, when the call closes before connecting, then a later call gets no camera`() = runTest(dispatchers.main()) {
+        val (arrangement, _) = Arrangement().arrange()
+        arrangement.cameraOnConnectRequests.request(conversationId)
+        advanceUntilIdle()
+
+        arrangement.callFlow.emit(call.copy(status = CallStatus.CLOSED))
+        advanceUntilIdle()
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+    }
+
+    @Test
     fun `given camera is turned off, when toggling video, then turn on video`() = runTest(dispatchers.main()) {
         val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
         sharedCallingViewModel.callState = sharedCallingViewModel.callState.copy(isCameraOn = false)
@@ -286,6 +320,7 @@ class SharedCallingViewModelTest {
         lateinit var userTypeMapper: UserTypeMapper
 
         val callFlow = MutableSharedFlow<Call?>()
+        val cameraOnConnectRequests = CameraOnConnectRequests()
 
         init {
             MockKAnnotations.init(this, relaxed = true)
@@ -311,6 +346,7 @@ class SharedCallingViewModelTest {
             observeSpeaker = observeSpeaker,
             userTypeMapper = userTypeMapper,
             dispatchers = dispatchers,
+            cameraOnConnectRequests = cameraOnConnectRequests,
         )
     }
 

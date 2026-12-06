@@ -144,7 +144,8 @@ internal interface CallRepository {
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isVideoCall: Boolean = false,
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
@@ -319,7 +320,8 @@ internal class CallDataSource(
         callerId: UserId,
         isMuted: Boolean,
         isCameraOn: Boolean,
-        isCbrEnabled: Boolean
+        isCbrEnabled: Boolean,
+        isVideoCall: Boolean,
     ) = mutexProvider.withLock(
         key = conversationId,
         onWaitingToUnlock = {
@@ -360,6 +362,7 @@ internal class CallDataSource(
             isCbrEnabled = isCbrEnabled,
             establishedTime = null,
             callStatus = status,
+            isVideoCall = isVideoCall,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
             activeSpeakers = mapOf()

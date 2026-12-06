@@ -36,6 +36,8 @@ data class CallState(
     val avatarAssetId: UserAvatarAsset? = null,
     val isMuted: Boolean? = null,
     val isCameraOn: Boolean = false,
+    /** The call was offered as a video call. Says nothing about the own camera. */
+    val isVideoCall: Boolean = false,
     val isOnFrontCamera: Boolean = true,
     val isSpeakerOn: Boolean = false,
     val isCbrEnabled: Boolean = false,

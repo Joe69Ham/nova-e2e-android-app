@@ -1944,6 +1944,8 @@ registriert. Bitte versuchen Sie es mit einer anderen.</string>
     <!-- Nova E2E: Anrufbildschirm Variante D, gleiche Worte wie der Entwurf -->
     <string name="calling_halo_decline">Ablehnen</string>
     <string name="calling_halo_accept">Annehmen</string>
+    <string name="calling_halo_audio_only">Nur Audio</string>
+    <string name="calling_halo_with_video">Mit Video</string>
     <string name="calling_halo_microphone">Mikrofon</string>
     <string name="calling_halo_mute">Stummschalten</string>
     <string name="calling_halo_unmute">Stummschaltung aufheben</string>
