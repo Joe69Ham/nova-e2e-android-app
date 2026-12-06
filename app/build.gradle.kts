@@ -42,7 +42,14 @@ plugins {
     id(libs.plugins.wire.kover.get().pluginId)
     id(libs.plugins.wire.versionizer.get().pluginId)
     alias(libs.plugins.screenshot)
-    alias(libs.plugins.paparazzi)
+    // Applied below only for -Pwire.paparazzi: its layoutlib on the normal unit-test classpath breaks
+    // tests that touch real framework classes (e.g. ActivityManager in CallNotificationManagerTest).
+    alias(libs.plugins.paparazzi) apply false
+}
+
+val wirePaparazziRun = providers.gradleProperty("wire.paparazzi").isPresent
+if (wirePaparazziRun) {
+    apply(plugin = "app.cash.paparazzi")
 }
 
 repositories {
@@ -337,7 +344,9 @@ dependencies {
     // Unit/Android tests dependencies
     testImplementation(libs.androidx.test.archCore)
     testImplementation(libs.junit4) // Maybe migrate completely to Junit 5?
-    testImplementation(libs.paparazzi)
+    if (wirePaparazziRun) {
+        testImplementation(libs.paparazzi)
+    }
     testImplementation(libs.junit5.core)
     testImplementation(libs.junit5.params)
     testImplementation(libs.coroutines.test)
@@ -380,4 +389,13 @@ dependencies {
     ksp(project(":ksp"))
 
     testImplementation(testFixtures(projects.core.uiCommon))
+}
+
+// Without -Pwire.paparazzi the snapshot class is not compiled: its library is not on the normal test classpath.
+if (!wirePaparazziRun) {
+    tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+        if (name.contains("UnitTest")) {
+            exclude("**/NovaHaloPaparazziTest.kt")
+        }
+    }
 }
