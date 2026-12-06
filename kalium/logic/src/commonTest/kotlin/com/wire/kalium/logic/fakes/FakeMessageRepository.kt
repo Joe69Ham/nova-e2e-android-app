@@ -108,6 +108,11 @@ internal open class FakeMessageRepository : MessageRepository {
         messageUuid: String
     ): Either<StorageFailure, Message> = TestMessage.TEXT_MESSAGE.right()
 
+    override suspend fun followReplacedMessageId(
+        conversationId: ConversationId,
+        messageId: String
+    ): Either<StorageFailure, String> = messageId.right()
+
     override fun observeMessageById(
         conversationId: ConversationId,
         messageUuid: String
