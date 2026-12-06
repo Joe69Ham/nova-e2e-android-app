@@ -80,6 +80,37 @@ class OnCloseCallTest {
         }
 
     @Test
+    fun givenOneOnOneCallDeclinedHere_whenCallerCancelsLater_thenDoNotPersistMissedCall() =
+        testScope.runTest {
+            val declined = callMetadata.copy(
+                callStatus = CallStatus.REJECTED,
+                establishedTime = null,
+                conversationType = Conversation.Type.OneOnOne
+            )
+            val (arrangement, onCloseCall) = Arrangement(testScope)
+                .withGetCallMetadata(declined)
+                .arrange()
+
+            onCloseCall.onClosedCall(
+                CallClosedReason.CANCELLED.avsValue,
+                conversationIdString,
+                time,
+                userIdString,
+                clientId,
+                null
+            )
+            yield()
+
+            verifySuspend(VerifyMode.not) {
+                arrangement.callRepository.persistMissedCall(conversationId)
+            }
+            // the decline stays the call's status
+            verifySuspend(VerifyMode.not) {
+                arrangement.callRepository.updateCallStatusById(conversationId, CallStatus.MISSED)
+            }
+        }
+
+    @Test
     fun givenCloseReasonIsRejected_whenOnCloseCallBackHappens_thenDoNotPersistMissedCallAndUpdateStatus() =
         testScope.runTest {
             val (arrangement, onCloseCall) = Arrangement(testScope).arrange()

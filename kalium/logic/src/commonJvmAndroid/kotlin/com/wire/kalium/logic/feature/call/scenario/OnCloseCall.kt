@@ -114,7 +114,9 @@ internal class OnCloseCall(
     private fun shouldPersistMissedCall(callMetadata: CallMetadata?, callStatus: CallStatus): Boolean =
         when {
             callMetadata?.conversationType == Conversation.Type.Group.Meeting -> false
-            callStatus == CallStatus.MISSED -> true
+            // Declined here, but the caller keeps ringing (Wire does not tell the caller) and later cancels:
+            // that cancel must not turn the own decline into a missed call.
+            callStatus == CallStatus.MISSED -> callMetadata?.callStatus != CallStatus.REJECTED
             callStatus == CallStatus.CLOSED -> callMetadata?.callStatus?.let { currentCallStatus ->
                 callMetadata.establishedTime == null && !callMetadata.callAnsweredElsewhere &&
                         currentCallStatus != CallStatus.CLOSED_INTERNALLY &&
