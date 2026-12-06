@@ -45,7 +45,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -73,7 +74,6 @@ class GetConversationsFromSearchUseCase @Inject constructor(
     ): Flow<PagingData<ConversationItem>> {
         val selfUserTeamId = getSelfTeamId()
         val joinableCallsFlow = observeJoinableCalls()
-        val initialJoinableCallsByConversationId = joinableCallsFlow.first()
         val pagingConfig = PagingConfig(
             pageSize = PAGE_SIZE,
             prefetchDistance = PREFETCH_DISTANCE,
@@ -84,20 +84,28 @@ class GetConversationsFromSearchUseCase @Inject constructor(
             ConversationFilter.All,
             ConversationFilter.Groups,
             ConversationFilter.Channels,
-            ConversationFilter.OneOnOne -> getPaginatedConversationItems(
-                queryConfig = ConversationQueryConfig(
-                    searchQuery = searchQuery,
-                    fromArchive = fromArchive,
-                    newActivitiesOnTop = newActivitiesOnTop,
-                    onlyInteractionEnabled = onlyInteractionEnabled,
-                    conversationFilter = conversationFilter,
-                ),
-                pagingConfig = pagingConfig,
-                useStrictMlsFilter = useStrictMlsFilter,
-                selfUserTeamId = selfUserTeamId,
-                initialJoinableCallsByConversationId = initialJoinableCallsByConversationId,
-                joinableCallsFlow = joinableCallsFlow
-            )
+            ConversationFilter.OneOnOne -> joinableCallsFlow
+                // A paging generation keeps the call state it was built with. When a call starts or ends without a
+                // later database change (e.g. the missed-call message is stored just before the call leaves INCOMING),
+                // that generation would keep its "Join" button. Start a fresh generation whenever the set of
+                // conversations with a joinable call changes.
+                .distinctUntilChanged { old, new -> old.keys == new.keys }
+                .flatMapLatest { joinableCallsByConversationId ->
+                    getPaginatedConversationItems(
+                        queryConfig = ConversationQueryConfig(
+                            searchQuery = searchQuery,
+                            fromArchive = fromArchive,
+                            newActivitiesOnTop = newActivitiesOnTop,
+                            onlyInteractionEnabled = onlyInteractionEnabled,
+                            conversationFilter = conversationFilter,
+                        ),
+                        pagingConfig = pagingConfig,
+                        useStrictMlsFilter = useStrictMlsFilter,
+                        selfUserTeamId = selfUserTeamId,
+                        initialJoinableCallsByConversationId = joinableCallsByConversationId,
+                        joinableCallsFlow = joinableCallsFlow
+                    )
+                }
 
             ConversationFilter.Favorites -> {
                 when (val result = getFavoriteFolderUseCase.invoke()) {

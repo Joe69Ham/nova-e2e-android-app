@@ -53,6 +53,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runCurrent
@@ -71,7 +72,7 @@ class GetConversationsFromSearchUseCaseTest {
     fun givenSearchQuery_whenGettingPaginatedList_thenCallUseCaseWithProperParams() = runTest(dispatcherProvider.main()) {
         // Given
         val (arrangement, useCase) = Arrangement().arrange()
-        // When
+        // When (the pager is created once the list is observed)
         with(arrangement.queryConfig) {
             useCase(
                 searchQuery = searchQuery,
@@ -79,7 +80,7 @@ class GetConversationsFromSearchUseCaseTest {
                 newActivitiesOnTop = newActivitiesOnTop,
                 onlyInteractionEnabled = onlyInteractionEnabled,
                 useStrictMlsFilter = true
-            )
+            ).first()
         }
         // Then
         coVerify {
@@ -371,16 +372,17 @@ class GetConversationsFromSearchUseCaseTest {
         }
 
     @Test
-    fun givenJoinableCallsChange_whenGettingPaginatedList_thenDoNotReEmitSamePagingData() =
+    fun givenJoinableCallsChange_whenGettingPaginatedList_thenEmitOneFreshGenerationPerChange() =
         runTest(dispatcherProvider.main()) {
             // Given
             val conversation = ConversationDetailsWithEvents(TestConversationDetails.GROUP)
             val call = joinableCall(conversation.conversationDetails.conversation.id)
-            val (_, useCase) = Arrangement()
+            val (arrangement, useCase) = Arrangement()
                 .withPaginatedResult(listOf(conversation))
                 .withJoinableCallsFlow(
                     flowOf(
                         mapOf(call.conversationId to call),
+                        mapOf(call.conversationId to call.copy(isMuted = true)),
                         emptyMap()
                     )
                 )
@@ -397,8 +399,56 @@ class GetConversationsFromSearchUseCaseTest {
                 ).toList()
             }
 
-            // Then
-            assertEquals(1, result.size)
+            // Then a change of the call details alone does not restart paging, the end of the call does
+            assertEquals(2, result.size)
+            coVerify(exactly = 2) { arrangement.useCase.invoke(any(), any(), any(), any()) }
+            val groupAfterCall = assertInstanceOf<ConversationItem.Group>(flowOf(result.last()).asSnapshot().first())
+            assertEquals(false, groupAfterCall.hasOnGoingCall)
+        }
+
+    @Test
+    fun givenIncomingOneOnOneCallEndsWithoutDatabaseChange_whenGettingPaginatedList_thenJoinButtonDisappears() =
+        runTest(dispatcherProvider.main()) {
+            // Given the list was built while the call was ringing
+            val conversation = ConversationDetailsWithEvents(TestConversationDetails.CONVERSATION_ONE_ONE)
+            val call = joinableCall(
+                conversationId = conversation.conversationDetails.conversation.id,
+                status = CallStatus.INCOMING,
+                conversationType = Conversation.Type.OneOnOne
+            )
+            val joinableCallsFlow = MutableStateFlow<Map<ConversationId, Call>>(mapOf(call.conversationId to call))
+            val (_, useCase) = Arrangement()
+                .withPaginatedResult(listOf(conversation))
+                .withJoinableCallsFlow(joinableCallsFlow)
+                .arrange()
+
+            val result = with(ConversationQueryConfig("search")) {
+                useCase(
+                    searchQuery = searchQuery,
+                    fromArchive = fromArchive,
+                    newActivitiesOnTop = newActivitiesOnTop,
+                    onlyInteractionEnabled = onlyInteractionEnabled,
+                    useStrictMlsFilter = true
+                )
+            }
+
+            result.test {
+                val whileRinging = assertInstanceOf<ConversationItem.PrivateConversation>(
+                    flowOf(awaitItem()).asSnapshot().first()
+                )
+                assertEquals(true, whileRinging.hasOnGoingCall)
+
+                // When the call ends and no further database change follows
+                joinableCallsFlow.value = emptyMap()
+                runCurrent()
+
+                // Then a fresh list without the "Join" button is emitted
+                val afterCall = assertInstanceOf<ConversationItem.PrivateConversation>(
+                    flowOf(awaitItem()).asSnapshot().first()
+                )
+                assertEquals(false, afterCall.hasOnGoingCall)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test
