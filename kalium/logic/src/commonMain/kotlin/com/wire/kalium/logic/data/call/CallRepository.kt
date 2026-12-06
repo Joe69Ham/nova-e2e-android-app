@@ -467,7 +467,10 @@ internal class CallDataSource(
     override suspend fun claimRingingCallForReject(conversationId: ConversationId): RejectClaim =
         mutexProvider.withLock(conversationId) {
             val call = _callMetadataProfile.value[conversationId]
-            if (call?.callStatus != CallStatus.INCOMING) return@withLock RejectClaim(claimed = false, offer = null)
+            if (call?.callStatus != CallStatus.INCOMING) {
+                callingLogger.i("[CallRepository] no decline signal: call status at decline is ${call?.callStatus}")
+                return@withLock RejectClaim(claimed = false, offer = null)
+            }
             applyCallStatus(conversationId, CallStatus.REJECTED)
             val ringingOffer = novaCallDecline.takeRingingOffer(conversationId)
             val offer = ringingOffer?.takeIf { call.conversationType == Conversation.Type.OneOnOne && it.callerId == call.callerId }

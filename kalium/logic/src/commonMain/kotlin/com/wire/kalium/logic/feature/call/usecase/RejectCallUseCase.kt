@@ -46,6 +46,7 @@ public class RejectCallUseCase internal constructor(
         if (!claim.claimed) callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
 
         callManager.value.rejectCall(conversationId)
+        callingLogger.i("[RejectCallUseCase] Nova decline: claimed=${claim.claimed} offer=${claim.offer != null}")
         claim.offer?.let { callManager.value.sendNovaDecline(conversationId, it) }
     }
 }
