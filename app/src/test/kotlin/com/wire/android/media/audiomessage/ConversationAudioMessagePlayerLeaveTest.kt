@@ -118,6 +118,28 @@ class ConversationAudioMessagePlayerLeaveTest {
     }
 
     @Test
+    fun givenServicePostsGenericNotification_whenTheChatIsLeftMeanwhile_thenTheStopComesAfterThePost() =
+        runTest(UnconfinedTestDispatcher()) {
+            val (arrangement, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
+                .withAudioMediaPlayerReturningTotalTime(1000).arrange()
+            val events = mutableListOf<String>()
+            every { arrangement.servicesManager.stopPlayingAudioMessageService() } answers { events += "stop" }
+            player.playAudio(chatA, "a1")
+
+            // the leave arrives while the service is deciding: it must wait until the notification is posted
+            val wasIdle = player.runIfIdleElse(idle = { events += "self-stop" }) {
+                player.onChatLeft(account, chatA)
+                events += "post"
+            }
+
+            assert(!wasIdle)
+            assert(events == listOf("post", "stop")) { "events: $events" }
+            // the next decision sees the left chat and lets the service stop itself
+            assert(player.runIfIdleElse(idle = { events += "self-stop" }, busy = { events += "post" }))
+            assert(events == listOf("post", "stop", "self-stop")) { "events: $events" }
+        }
+
+    @Test
     fun givenPlayingMessage_whenAnotherChatIsLeft_thenKeepPlaying() = runTest(UnconfinedTestDispatcher()) {
         val (arrangement, player) = Arrangement(tempDir).withSuccessfulAssetFetch().withCurrentSession()
             .withAudioMediaPlayerReturningTotalTime(1000).arrange()

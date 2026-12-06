@@ -152,11 +152,18 @@ class ConversationAudioMessagePlayer
             }
         }
 
-    suspend fun runIfIdle(block: () -> Unit): Boolean = controlMutex.withLock {
+    suspend fun runIfIdle(block: () -> Unit): Boolean = runIfIdleElse(idle = block, busy = {})
+
+    /**
+     * Runs [idle] or [busy] under the control lock, decided by whether a message is still current. Deciding and acting in
+     * one lock keeps a leave (which stops the service under the same lock) from slipping in between the two.
+     */
+    suspend fun runIfIdleElse(idle: () -> Unit, busy: () -> Unit): Boolean = controlMutex.withLock {
         if (currentAudioMessageId == null) {
-            block()
+            idle()
             true
         } else {
+            busy()
             false
         }
     }

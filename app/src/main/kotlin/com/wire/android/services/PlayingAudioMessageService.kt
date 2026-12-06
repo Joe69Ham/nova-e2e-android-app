@@ -47,6 +47,7 @@ import com.wire.android.notification.playPauseAudioPendingIntent
 import com.wire.android.notification.stopAudioPendingIntent
 import com.wire.android.util.dispatchers.DispatcherProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
@@ -68,6 +69,11 @@ class PlayingAudioMessageService : Service() {
 
     @Inject
     lateinit var chatPlaybackLeave: ChatPlaybackLeave
+
+    @Volatile
+    private var lastStartId = 0
+
+    private var collectJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? {
         return null
@@ -93,7 +99,10 @@ class PlayingAudioMessageService : Service() {
             isServiceStarted = true
             generateForegroundNotification(null)
         }
-        scope.launch {
+        lastStartId = startId
+        // one collector per service: a newer start replaces the older one instead of running beside it
+        collectJob?.cancel()
+        collectJob = scope.launch {
             // the playback was stopped while this start was on its way, or the system restarted an empty process
             if (audioMessagePlayer.runIfIdle(::stopForegroundService)) return@launch
             audioMessagePlayer.playingAudioMessageFlow
@@ -104,8 +113,13 @@ class PlayingAudioMessageService : Service() {
                         audioMessagePlayer.runIfCurrent(playingAudioMessage.conversationId, playingAudioMessage.messageId) {
                             generateForegroundNotification(playingAudioMessage)
                         }
-                    } else if (!audioMessagePlayer.runIfIdle(::stopForegroundService)) {
-                        generateForegroundNotification(null)
+                    } else {
+                        // decide and post under the player lock: a leave in between would otherwise be followed
+                        // by a generic notification that outlives the stop
+                        audioMessagePlayer.runIfIdleElse(
+                            idle = ::stopForegroundService,
+                            busy = { generateForegroundNotification(null) }
+                        )
                     }
                 }
         }
@@ -173,7 +187,8 @@ class PlayingAudioMessageService : Service() {
     private fun stopForegroundService() {
         isServiceStarted = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // with the newest start id known here: a play request whose start is still on its way keeps the service alive
+        stopSelf(lastStartId)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
