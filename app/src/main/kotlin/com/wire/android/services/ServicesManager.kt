@@ -177,6 +177,13 @@ class ServicesManager @Inject constructor(
     }
 
     fun stopPlayingAudioMessageService() {
+        if (!PlayingAudioMessageService.isServiceStarted) {
+            // Not in the foreground yet (or not running). Stopping a pending start could make it fail; the service
+            // stops itself as soon as it is in the foreground and finds nothing playing or paused.
+            return
+        }
+        // a start right after this stop must reach the service even while it is still being destroyed
+        PlayingAudioMessageService.isServiceStarted = false
         stopService(PlayingAudioMessageService.newIntent(context))
     }
 

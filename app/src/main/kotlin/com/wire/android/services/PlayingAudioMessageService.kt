@@ -19,6 +19,7 @@
 
 package com.wire.android.services
 
+import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
@@ -33,6 +34,8 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.wire.android.R
+import com.wire.android.navigation.ChatPlaybackLeave
+import com.wire.android.ui.WireActivity
 import com.wire.android.appLogger
 import com.wire.android.di.metro.wireApplicationGraph
 import com.wire.android.media.audiomessage.ConversationAudioMessagePlayer
@@ -63,6 +66,9 @@ class PlayingAudioMessageService : Service() {
     @Inject
     lateinit var audioMessagePlayer: ConversationAudioMessagePlayer
 
+    @Inject
+    lateinit var chatPlaybackLeave: ChatPlaybackLeave
+
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
@@ -71,8 +77,9 @@ class PlayingAudioMessageService : Service() {
         wireApplicationGraph.inject(this)
         super.onCreate()
         appLogger.i("$TAG: starting foreground")
-        isServiceStarted = true
         generateForegroundNotification(null)
+        // only now a plain stopService is safe; until here the service stops itself when nothing is playing
+        isServiceStarted = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -87,17 +94,23 @@ class PlayingAudioMessageService : Service() {
             generateForegroundNotification(null)
         }
         scope.launch {
+            // the playback was stopped while this start was on its way, or the system restarted an empty process
+            if (audioMessagePlayer.runIfIdle(::stopForegroundService)) return@launch
             audioMessagePlayer.playingAudioMessageFlow
                 .distinctUntilChanged { old, new -> old.isSameAs(new) }
                 .collectLatest { playingAudioMessage ->
                     if (playingAudioMessage is PlayingAudioMessage.Some) {
-                        generateForegroundNotification(playingAudioMessage)
-                    } else {
+                        // a late update of a message that was stopped meanwhile must not bring its notification back
+                        audioMessagePlayer.runIfCurrent(playingAudioMessage.conversationId, playingAudioMessage.messageId) {
+                            generateForegroundNotification(playingAudioMessage)
+                        }
+                    } else if (!audioMessagePlayer.runIfIdle(::stopForegroundService)) {
                         generateForegroundNotification(null)
                     }
                 }
         }
-        return START_STICKY
+        // the player lives only in this process: a restart after the process died has nothing to play
+        return START_NOT_STICKY
     }
 
     private fun generateForegroundNotification(audio: PlayingAudioMessage.Some?) {
@@ -157,6 +170,30 @@ class PlayingAudioMessageService : Service() {
             .build()
     }
 
+    private fun stopForegroundService() {
+        isServiceStarted = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // A chat task was swiped away from recents: its chats are left, unless another window still shows them.
+        // Other tasks of the app (e.g. a call screen with its own task affinity) keep the playback.
+        if (rootIntent?.component?.className == WireActivity::class.java.name) {
+            chatPlaybackLeave.onTaskRemoved(liveTaskIds())
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /** Tasks of this app that still exist; the removed task has already left this list. */
+    private fun liveTaskIds(): Set<Int> = getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
+        .mapNotNullTo(HashSet()) { task ->
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) task.taskInfo?.taskId
+                else @Suppress("DEPRECATION") task.taskInfo?.persistentId
+            }.getOrNull()
+        }
+
     override fun onDestroy() {
         super.onDestroy()
         scope.cancel("$TAG was destroyed")
@@ -169,6 +206,7 @@ class PlayingAudioMessageService : Service() {
         fun newIntent(context: Context?): Intent =
             Intent(context, PlayingAudioMessageService::class.java)
 
+        @Volatile
         var isServiceStarted = false
     }
 }
