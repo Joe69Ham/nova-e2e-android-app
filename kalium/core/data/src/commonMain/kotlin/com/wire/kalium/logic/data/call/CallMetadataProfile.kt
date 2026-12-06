@@ -53,6 +53,8 @@ data class CallMetadata(
     val cameraOnConnect: Boolean = false,
     /** Identity of this local call attempt (the id createCall gives the call row); "" if unknown. */
     val attemptId: String = "",
+    /** AVS identity of an incoming offer (caller client and message second); equal only for a re-report. */
+    val offerKey: String? = null,
     val callAnsweredElsewhere: Boolean = false,
     val participants: List<ParticipantMinimized> = emptyList(),
     val maxParticipants: Int = 0, // Was used for tracking

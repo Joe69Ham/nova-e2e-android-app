@@ -69,7 +69,8 @@ class OnIncomingCallTest {
                 false,
                 false,
                 false,
-                true
+                true,
+                "${TestClient.CLIENT_ID.value}@1"
             )
         }
     }
@@ -99,7 +100,9 @@ class OnIncomingCallTest {
                 TestUser.USER_ID,
                 true,
                 false,
-                false
+                false,
+                false,
+                "${TestClient.CLIENT_ID.value}@1"
             )
         }
     }
@@ -129,7 +132,9 @@ class OnIncomingCallTest {
                 TestUser.USER_ID,
                 true,
                 false,
-                false
+                false,
+                false,
+                "${TestClient.CLIENT_ID.value}@1"
             )
         }
     }

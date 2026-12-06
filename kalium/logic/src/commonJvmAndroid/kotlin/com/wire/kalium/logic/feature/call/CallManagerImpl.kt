@@ -539,10 +539,21 @@ internal class CallManagerImpl internal constructor(
     /**
      * This method should NOT be called while the call is still incoming or outgoing and not established yet.
      */
+    private fun isIncomingNotYetConnected(conversationId: ConversationId): Boolean {
+        val call = callRepository.getCallMetadata(conversationId) ?: return false
+        return call.callerId != selfUserId && call.callStatus in INCOMING_NOT_CONNECTED
+    }
+
     override suspend fun setVideoSendState(conversationId: ConversationId, videoState: VideoState) {
         withCalling {
             callingLogger.d("$tagWithUserId: changing video state to ${videoState.name}..")
             scope.launch {
+                // R9e, checked right before AVS: a late start must not reach an incoming call that is still
+                // ringing or connecting (e.g. one that replaced the connected call in the same conversation).
+                if (videoState == VideoState.STARTED && isIncomingNotYetConnected(conversationId)) {
+                    callingLogger.i("$tagWithUserId: video start refused, incoming call not connected yet")
+                    return@launch
+                }
                 val videoStateCalling = callMapper.toVideoStateCalling(videoState)
                 wcall_set_video_send_state(
                     deferredHandle.await(),
@@ -785,6 +796,7 @@ internal class CallManagerImpl internal constructor(
         internal const val TAG = "CallManager"
         internal const val DEFAULT_NETWORK_QUALITY_INTERVAL_SECONDS = 5
         internal const val UTF8_ENCODING = "UTF-8"
+        private val INCOMING_NOT_CONNECTED = setOf(CallStatus.INCOMING, CallStatus.ANSWERED)
 
         /** About 30 s in total: covers a short network loss while the caller is still ringing. */
         internal val MLS_ANSWER_RETRY_DELAYS = listOf(2.seconds, 4.seconds, 8.seconds, 8.seconds, 8.seconds)

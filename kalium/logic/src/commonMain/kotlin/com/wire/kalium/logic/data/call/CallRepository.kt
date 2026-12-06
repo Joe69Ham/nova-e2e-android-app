@@ -146,6 +146,7 @@ internal interface CallRepository {
         isCameraOn: Boolean,
         isCbrEnabled: Boolean,
         isVideoCall: Boolean = false,
+        offerKey: String? = null,
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
@@ -336,6 +337,7 @@ internal class CallDataSource(
         isCameraOn: Boolean,
         isCbrEnabled: Boolean,
         isVideoCall: Boolean,
+        offerKey: String?,
     ) = mutexProvider.withLock(
         key = conversationId,
         onWaitingToUnlock = {
@@ -378,6 +380,7 @@ internal class CallDataSource(
             callStatus = status,
             isVideoCall = isVideoCall,
             attemptId = callEntity.id,
+            offerKey = offerKey,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
             activeSpeakers = mapOf()
@@ -409,9 +412,11 @@ internal class CallDataSource(
         val currentCallStatus = _callMetadataProfile.value[conversationId]?.callStatus
         if (shouldUpdateCallMetadataFromCreateCall(currentCallStatus, currentSessionLastCallStatus, activePersistedCallStatuses, status)) {
             val previous = _callMetadataProfile.value[conversationId]
-            // AVS may report the same ringing call again: keep its attempt identity and camera choice.
+            // AVS may report the same ringing offer again (same caller client and message second): keep its
+            // attempt identity and camera choice. Any other offer is a new attempt.
             val sameRingingAttempt = previous != null && previous.callStatus == CallStatus.INCOMING &&
-                    status == CallStatus.INCOMING && previous.callerId == callerId
+                    status == CallStatus.INCOMING && previous.callerId == callerId &&
+                    offerKey != null && previous.offerKey == offerKey
             val stored = if (sameRingingAttempt) {
                 metadata.copy(attemptId = previous.attemptId, cameraOnConnect = previous.cameraOnConnect)
             } else {

@@ -66,6 +66,7 @@ internal class OnIncomingCall(
                 isMuted = isMuted,
                 isCameraOn = false,
                 isVideoCall = isVideoCall,
+                offerKey = "$clientId@${messageTime.toLong()}",
                 type = mappedConversationType,
                 isCbrEnabled = kaliumConfigs.forceConstantBitrateCalls
             )
