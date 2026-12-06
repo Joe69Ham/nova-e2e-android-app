@@ -92,6 +92,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     private fun noteForNovaDecline(message: Message.Signaling, content: MessageContent.Calling, conversationId: ConversationId) {
         if (message.isSelfMessage || message.senderUserId == selfUserId) return
         val sessid = NovaCallDecline.offerSessid(content.value) ?: return
+        callingLogger.i("$tagWithUserId: Nova: incoming offer noted, type=${NovaCallDecline.messageType(content.value)}")
         callRepository.novaCallDecline.onIncomingOffer(
             conversationId,
             NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid, message.date)

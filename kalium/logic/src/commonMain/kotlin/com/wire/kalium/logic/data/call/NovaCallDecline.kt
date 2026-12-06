@@ -174,6 +174,7 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         const val VERSION = 1
         private const val MAX_ENTRIES = 32
         private const val OFFERS_PER_CONVERSATION = 4
+        private const val MAX_TYPE_LOG_LENGTH = 16
         private val OFFER_TYPES = setOf("SETUP", "CONFSTART")
         private val json = Json { ignoreUnknownKeys = true }
 
@@ -183,6 +184,11 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         /** The decline signal in [payload], or null if it is something else or cannot be read. */
         fun decodeSignal(payload: String): Signal? =
             runCatching { json.decodeFromString(Signal.serializer(), payload) }.getOrNull()?.takeIf { it.type == TYPE }
+
+        /** Only the calling message type (e.g. SETUP, CONFSTART), for logs; never the content. */
+        fun messageType(payload: String): String? = runCatching {
+            json.decodeFromString(AvsMessage.serializer(), payload)
+        }.getOrNull()?.type?.take(MAX_TYPE_LOG_LENGTH)
 
         /** The session id of an offer (SETUP or CONFSTART that is not an answer) in an AVS [payload], else null. */
         fun offerSessid(payload: String): String? = runCatching {

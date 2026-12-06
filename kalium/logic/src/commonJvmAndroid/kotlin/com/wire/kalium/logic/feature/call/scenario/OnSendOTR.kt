@@ -85,6 +85,9 @@ internal class OnSendOTR(
                 callingLogger.i("[OnSendOTR] -> Success")
                 val callHostConversationId = qualifiedIdMapper.fromStringToQualifiedID(remoteConversationId)
                 val messageString = data?.getString(0, CallManagerImpl.UTF8_ENCODING)
+                callingLogger.i(
+                    "[OnSendOTR] -> type=${messageString?.let(NovaCallDecline::messageType)} myClientsOnly=$myClientsOnly"
+                )
                 if (!myClientsOnly) {
                     // Remember the own offer, so only a decline that names exactly this attempt can end it.
                     messageString?.let(NovaCallDecline::offerSessid)?.let { sessid ->
