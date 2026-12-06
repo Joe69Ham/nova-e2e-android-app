@@ -86,11 +86,12 @@ class NovaHaloPaparazziTest {
 
     @Test
     fun incomingVideo() = shoot("incoming-video") {
-        // 1:1 video keeps the baseline buttons: decline, microphone, camera, accept.
+        // Design D: "Ablehnen · Nur Audio · Mit Video", no camera before connecting (R9e).
         IncomingCallContent(
             callState = callState(
-                cameraOn = true,
+                cameraOn = false,
                 conversationType = ConversationTypeForCall.OneOnOne,
+                isVideoCall = true,
             ),
             toggleMute = {},
             toggleVideo = {},
@@ -187,10 +188,12 @@ private fun phone(width: Int, height: Int, tablet: Boolean = false): DeviceConfi
 private fun callState(
     cameraOn: Boolean,
     conversationType: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
+    isVideoCall: Boolean = false,
 ) = CallState(
     conversationId = ConversationId("value", "domain"),
     conversationName = ConversationName.Known("Ada Lovelace"),
     isCameraOn = cameraOn,
+    isVideoCall = isVideoCall,
     isMuted = false,
     conversationTypeForCall = conversationType,
 )
