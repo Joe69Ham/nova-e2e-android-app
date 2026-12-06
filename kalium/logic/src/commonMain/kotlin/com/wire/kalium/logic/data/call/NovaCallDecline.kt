@@ -61,12 +61,16 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
     )
 
     private val ownOffers = MutableStateFlow(OwnOffers())
-    private val incomingOffers = MutableStateFlow<Map<ConversationId, IncomingOffer>>(emptyMap())
+    /** The last few offers received per conversation; the one AVS rings for is picked by client and time. */
+    private val incomingOffers = MutableStateFlow<Map<ConversationId, List<IncomingOffer>>>(emptyMap())
     private val _declinedByCallee = MutableStateFlow<Set<ConversationId>>(emptySet())
     /** Set synchronously from the AVS answered callback, before the ANSWERED status coroutine runs. */
     private val nativelyAnswered = MutableStateFlow<Set<ConversationId>>(emptySet())
-    /** The user and client AVS is ringing for, set synchronously from the AVS incoming callback. */
-    private val ringingFrom = MutableStateFlow<Map<ConversationId, Pair<UserId, ClientId>>>(emptyMap())
+    /** What AVS is ringing for, set synchronously from the AVS incoming callback. */
+    private val ringingFrom = MutableStateFlow<Map<ConversationId, Ringing>>(emptyMap())
+
+    /** AVS's identity of a ringing call: caller, caller client and the second of the SETUP message (msg_time). */
+    private data class Ringing(val userId: UserId, val clientId: ClientId, val messageEpochSeconds: Long)
 
     /**
      * Conversations whose last own outgoing call the callee declined with a valid Nova signal. Kept until the
@@ -100,19 +104,30 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
 
     fun isNativelyAnswered(conversationId: ConversationId): Boolean = conversationId in nativelyAnswered.value
 
-    /** AVS started ringing in [conversationId] for [userId]'s client [clientId]. Called on the AVS thread. */
-    fun onNativeRinging(conversationId: ConversationId, userId: UserId, clientId: ClientId) {
-        ringingFrom.update { it.putBounded(conversationId, userId to clientId) }
+    /**
+     * AVS started ringing in [conversationId] for [userId]'s client [clientId]; [messageEpochSeconds] is the
+     * msg_time AVS reports, i.e. the second of the offer message kalium handed to it. Called on the AVS thread.
+     */
+    fun onNativeRinging(conversationId: ConversationId, userId: UserId, clientId: ClientId, messageEpochSeconds: Long) {
+        ringingFrom.update { it.putBounded(conversationId, Ringing(userId, clientId, messageEpochSeconds)) }
     }
 
     /**
-     * Takes the offer of exactly the attempt AVS is ringing for: same user and same client. If that is unclear,
-     * returns null and the decline stays a plain AVS reject (the caller then rings until its timeout).
+     * Takes the offer of exactly the attempt AVS is ringing for: same user, same client and same message second.
+     * If none or more than one offer fits, returns null and the decline stays a plain AVS reject (the caller then
+     * rings until its timeout), which is the safe side.
      */
     fun takeRingingOffer(conversationId: ConversationId): IncomingOffer? {
         val ringing = ringingFrom.value[conversationId] ?: return null
-        val offer = takeIncomingOffer(conversationId) ?: return null
-        return offer.takeIf { it.callerId == ringing.first && it.callerClientId == ringing.second }
+        while (true) {
+            val current = incomingOffers.value
+            val matching = current[conversationId].orEmpty().filter {
+                it.callerId == ringing.userId && it.callerClientId == ringing.clientId &&
+                        it.time.epochSeconds == ringing.messageEpochSeconds
+            }
+            val offer = matching.singleOrNull() ?: return null
+            if (incomingOffers.compareAndSet(current, current - conversationId)) return offer
+        }
     }
 
     /** This client sent an offer (SETUP or CONFSTART, not an answer) with [sessid] in [conversationId]. */
@@ -122,20 +137,10 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         }
     }
 
-    /** An offer from another user's client arrived in [conversationId]; an older one never replaces a newer one. */
+    /** An offer from another user's client arrived in [conversationId]. */
     fun onIncomingOffer(conversationId: ConversationId, offer: IncomingOffer) {
         incomingOffers.update { offers ->
-            val known = offers[conversationId]
-            if (known != null && known.time > offer.time) offers else offers.putBounded(conversationId, offer)
-        }
-    }
-
-    /** Removes and returns the offer the local decline answers; null if none is known. */
-    fun takeIncomingOffer(conversationId: ConversationId): IncomingOffer? {
-        while (true) {
-            val current = incomingOffers.value
-            val offer = current[conversationId] ?: return null
-            if (incomingOffers.compareAndSet(current, current - conversationId)) return offer
+            offers.putBounded(conversationId, (offers[conversationId].orEmpty() + offer).takeLast(OFFERS_PER_CONVERSATION))
         }
     }
 
@@ -168,6 +173,7 @@ internal class NovaCallDecline(private val maxEntries: Int = MAX_ENTRIES) {
         const val TYPE = "NOVA_REJECT"
         const val VERSION = 1
         private const val MAX_ENTRIES = 32
+        private const val OFFERS_PER_CONVERSATION = 4
         private val OFFER_TYPES = setOf("SETUP", "CONFSTART")
         private val json = Json { ignoreUnknownKeys = true }
 

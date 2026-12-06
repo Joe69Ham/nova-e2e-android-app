@@ -109,16 +109,28 @@ class NovaCallDeclineTest {
     }
 
     @Test
-    fun givenRingingClient_whenTakingTheOfferToDecline_thenOnlyTheOfferOfThatClientIsUsed() {
+    fun givenRingingCall_whenTakingTheOfferToDecline_thenOnlyTheOfferAvsRingsForIsUsed() {
         val decline = NovaCallDecline()
         val ringing = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("phone"), "ringing", Instant.fromEpochSeconds(100))
+        // Later offers of the same client and of another client do not displace the one AVS rings for.
         decline.onIncomingOffer(CONVERSATION, ringing)
-        decline.onNativeRinging(CONVERSATION, TestUser.OTHER_USER_ID, ClientId("phone"))
-        assertEquals(ringing, decline.takeRingingOffer(CONVERSATION))
+        decline.onIncomingOffer(CONVERSATION, ringing.copy(sessid = "later", time = Instant.fromEpochSeconds(103)))
+        decline.onIncomingOffer(CONVERSATION, ringing.copy(callerClientId = ClientId("tablet"), sessid = "tablet", time = Instant.fromEpochSeconds(100)))
+        decline.onNativeRinging(CONVERSATION, TestUser.OTHER_USER_ID, ClientId("phone"), messageEpochSeconds = 100)
 
-        // A newer offer from the same user's tablet replaced it, but AVS rings for the phone: send nothing.
-        decline.onIncomingOffer(CONVERSATION, ringing)
-        decline.onIncomingOffer(CONVERSATION, ringing.copy(callerClientId = ClientId("tablet"), sessid = "other", time = Instant.fromEpochSeconds(101)))
+        assertEquals(ringing, decline.takeRingingOffer(CONVERSATION))
+        assertNull(decline.takeRingingOffer(CONVERSATION))
+    }
+
+    @Test
+    fun givenUnclearOrMissingOffer_whenTakingTheOfferToDecline_thenNothingIsSent() {
+        val decline = NovaCallDecline()
+        val offer = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("phone"), "a", Instant.fromEpochSeconds(100))
+        decline.onNativeRinging(CONVERSATION, TestUser.OTHER_USER_ID, ClientId("phone"), messageEpochSeconds = 100)
+        assertNull(decline.takeRingingOffer(CONVERSATION)) // tap before the offer was stored
+
+        decline.onIncomingOffer(CONVERSATION, offer)
+        decline.onIncomingOffer(CONVERSATION, offer.copy(sessid = "b")) // two offers in the same second
         assertNull(decline.takeRingingOffer(CONVERSATION))
         assertNull(NovaCallDecline().takeRingingOffer(CONVERSATION))
     }
@@ -133,18 +145,6 @@ class NovaCallDeclineTest {
 
         assertTrue(decline.declinedByCallee.value.isEmpty())
         assertTrue(decline.consumeOwnOffer(CONVERSATION, "own"))
-    }
-
-    @Test
-    fun givenIncomingOffer_whenTaking_thenTheLatestIsReturnedOnce() {
-        val decline = NovaCallDecline()
-        val latest = NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, ClientId("caller-client"), "latest", Instant.fromEpochSeconds(200))
-        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "older", time = Instant.fromEpochSeconds(100)))
-        decline.onIncomingOffer(CONVERSATION, latest)
-        decline.onIncomingOffer(CONVERSATION, latest.copy(sessid = "late-delivered-old", time = Instant.fromEpochSeconds(150)))
-
-        assertEquals(latest, decline.takeIncomingOffer(CONVERSATION))
-        assertNull(decline.takeIncomingOffer(CONVERSATION))
     }
 
     @Test

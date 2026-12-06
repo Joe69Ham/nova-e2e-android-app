@@ -64,7 +64,8 @@ internal class OnIncomingCall(
             callRepository.novaCallDecline.onNativeRinging(
                 qualifiedConversationId,
                 qualifiedIdMapper.fromStringToQualifiedID(userId),
-                ClientId(clientId)
+                ClientId(clientId),
+                messageTime.toLong()
             )
         }
         scope.launch {

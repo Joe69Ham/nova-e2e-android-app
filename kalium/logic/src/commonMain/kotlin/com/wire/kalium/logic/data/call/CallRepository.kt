@@ -486,10 +486,13 @@ internal class CallDataSource(
                 // AVS may already have reported the answer while the ANSWERED coroutine has not run yet.
                 !novaCallDecline.isNativelyAnswered(conversationId)
         if (!isOwnRingingOneOnOne || !novaCallDecline.consumeOwnOffer(conversationId, sessid)) return@withLock false
-        // The reason is recorded before CLOSED becomes visible, so no close in between can treat it as missed.
+        // Nothing suspends between this last look at AVS's answer flag and the native end, so the remaining window
+        // is the same one a manual hang-up has at the moment of an answer. The reason is recorded first, so no
+        // close can treat the call as missed; the database write follows the native end.
+        if (novaCallDecline.isNativelyAnswered(conversationId)) return@withLock false
         novaCallDecline.markDeclinedByCallee(conversationId)
-        applyCallStatus(conversationId, CallStatus.CLOSED)
         endNatively()
+        applyCallStatus(conversationId, CallStatus.CLOSED)
         true
     }
 

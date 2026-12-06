@@ -343,10 +343,13 @@ class CallingMessageHandlerTest {
 
         val message = CALLER_MESSAGE.copy(content = content)
         handler.handle(message, content)
+        arrangement.novaCallDecline.onNativeRinging(
+            TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, message.date.epochSeconds
+        )
 
         assertEquals(
             NovaCallDecline.IncomingOffer(TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, "caller-session", message.date),
-            arrangement.novaCallDecline.takeIncomingOffer(TestCall.CONVERSATION_ID)
+            arrangement.novaCallDecline.takeRingingOffer(TestCall.CONVERSATION_ID)
         )
     }
 
@@ -356,8 +359,11 @@ class CallingMessageHandlerTest {
 
         callingContent(SETUP_ANSWER).let { handler.handle(CALLER_MESSAGE.copy(content = it), it) }
         callingContent(SETUP_OFFER).let { handler.handle(OWN_OTHER_CLIENT_MESSAGE.copy(content = it), it) }
+        arrangement.novaCallDecline.onNativeRinging(
+            TestCall.CONVERSATION_ID, TestUser.OTHER_USER_ID, TestClient.CLIENT_ID, CALLER_MESSAGE.date.epochSeconds
+        )
 
-        assertNull(arrangement.novaCallDecline.takeIncomingOffer(TestCall.CONVERSATION_ID))
+        assertNull(arrangement.novaCallDecline.takeRingingOffer(TestCall.CONVERSATION_ID))
     }
 
     @Test

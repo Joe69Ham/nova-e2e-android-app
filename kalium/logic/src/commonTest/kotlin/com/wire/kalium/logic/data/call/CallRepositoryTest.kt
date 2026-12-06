@@ -958,7 +958,7 @@ class CallRepositoryTest {
             .arrange()
         val offer = NovaCallDecline.IncomingOffer(incoming.callerId, ClientId("caller-client"), "offer-a", Instant.fromEpochSeconds(1))
         callRepository.novaCallDecline.onIncomingOffer(Arrangement.conversationId, offer)
-        callRepository.novaCallDecline.onNativeRinging(Arrangement.conversationId, incoming.callerId, ClientId("caller-client"))
+        callRepository.novaCallDecline.onNativeRinging(Arrangement.conversationId, incoming.callerId, ClientId("caller-client"), 1)
 
         val first = callRepository.claimRingingCallForReject(Arrangement.conversationId)
         val second = callRepository.claimRingingCallForReject(Arrangement.conversationId)
