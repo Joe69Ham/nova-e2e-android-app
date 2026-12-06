@@ -882,8 +882,11 @@ private fun NovaHaloRoundButton(
                 painter = painterResource(id = button.icon),
                 contentDescription = null,
                 tint = iconTint,
-                // Design D (Joe 06.12.): Nova icons are 22 dp in every call button.
-                modifier = Modifier.size(NOVA_HALO_BUTTON_ICON_DP.dp)
+                // Design D (Joe 06.12.): Nova icons are 22 dp in every call button; other icons (reactions)
+                // keep their size relative to the button.
+                modifier = Modifier.size(
+                    if (button.icon in NOVA_ICONS) NOVA_HALO_BUTTON_ICON_DP.dp else size * NOVA_HALO_OTHER_ICON_FRACTION
+                )
             )
         }
         if (showLabel) {
@@ -1707,6 +1710,15 @@ internal const val NOVA_HALO_ENCRYPTION_GAP_DP = 14f
 
 internal const val NOVA_HALO_ENCRYPTION_ICON_DP = 14f
 internal const val NOVA_HALO_BUTTON_ICON_DP = 22f
+internal const val NOVA_HALO_OTHER_ICON_FRACTION = 0.38f
+
+/** The own Nova call icons (docs/nova-icons), drawn at [NOVA_HALO_BUTTON_ICON_DP]. */
+private val NOVA_ICONS = setOf(
+    R.drawable.ic_nova_mikrofon, R.drawable.ic_nova_mikrofon_aus,
+    R.drawable.ic_nova_lautsprecher, R.drawable.ic_nova_lautsprecher_aus,
+    R.drawable.ic_nova_kamera, R.drawable.ic_nova_kamera_aus, R.drawable.ic_nova_kamera_wechseln,
+    R.drawable.ic_nova_auflegen, R.drawable.ic_nova_annehmen, R.drawable.ic_nova_nachricht,
+)
 
 internal const val NOVA_HALO_ENCRYPTION_TEXT_SP = 14f
 
