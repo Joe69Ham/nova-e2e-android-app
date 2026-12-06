@@ -181,10 +181,12 @@ class SharedCallingViewModelTest {
 
         arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, isVideoCall = true))
         advanceUntilIdle()
-        arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, isVideoCall = true, isMuted = false))
+        arrangement.callFlow.emit(call.copy(status = CallStatus.ESTABLISHED, isVideoCall = true, isMuted = false, isCameraOn = true)) // kalium set it
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { arrangement.updateVideoState(any(), VideoState.STARTED) }
+        coVerify(exactly = 2) { arrangement.consumeCameraOnConnect(conversationId) }
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
+        sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo true
     }
 
     @Test
@@ -201,6 +203,20 @@ class SharedCallingViewModelTest {
         coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
         sharedCallingViewModel.callState.isCameraOn shouldBeEqualTo false
         sharedCallingViewModel.callState.cameraOnConnect shouldBeEqualTo true
+    }
+
+    @Test
+    fun `given the tapped incoming call was replaced, when the permission returns, then no choice is stored`() = runTest(dispatchers.main()) {
+        val (arrangement, sharedCallingViewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+        arrangement.callFlow.emit(call.copy(status = CallStatus.INCOMING, callerId = OTHER_USER_ID, attemptId = "attempt-2"))
+        advanceUntilIdle()
+
+        sharedCallingViewModel.toggleVideo(tappedAttemptId = "attempt-1")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any(), any()) }
+        coVerify(exactly = 0) { arrangement.updateVideoState(any(), any()) }
     }
 
     @Test

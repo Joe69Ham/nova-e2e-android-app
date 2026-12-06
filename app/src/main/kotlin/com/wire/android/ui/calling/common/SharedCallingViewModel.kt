@@ -203,10 +203,10 @@ class SharedCallingViewModel @AssistedInject constructor(
     private suspend fun applyCameraOnConnect(status: CallStatus) {
         if (status == CallStatus.ESTABLISHED && consumeCameraOnConnect(conversationId) && !callState.isCameraOn) {
             appLogger.i("SharedCallingViewModel: call connected, switching the camera on as chosen")
-            // kalium set the camera flag of exactly this attempt in the same locked step as the consume; the
-            // send state follows in the same coroutine.
+            // kalium set the camera flag of exactly this attempt in the same locked step as the consume. No second
+            // write by conversation id here: it could reach a call that replaced this one. Preview and sending
+            // follow that call's own flag on the call screen.
             callState = callState.copy(isCameraOn = true)
-            updateVideoState(conversationId, VideoState.STARTED)
         }
     }
 
@@ -259,12 +259,20 @@ class SharedCallingViewModel @AssistedInject constructor(
         }
     }
 
-    fun toggleVideo() {
+    /**
+     * [tappedAttemptId]: the call attempt shown when the user physically tapped, captured before any permission
+     * dialog. A choice made for one attempt never applies to a call that replaced it.
+     */
+    fun toggleVideo(tappedAttemptId: String? = null) {
         when {
             // Switching the camera off is always allowed.
             callState.isCameraOn -> Unit
             callState.isIncomingCall && callState.callStatus in CAMERA_WAITS_FOR_CONNECT -> {
-                toggleCameraOnConnect()
+                toggleCameraOnConnect(tappedAttemptId ?: callState.attemptId)
+                return
+            }
+            tappedAttemptId != null && tappedAttemptId != callState.attemptId -> {
+                appLogger.i("SharedCallingViewModel: camera tap belonged to a previous call, ignored")
                 return
             }
             // Only a connected call, or an own outgoing call while it rings or connects, may start the camera now.
@@ -289,13 +297,14 @@ class SharedCallingViewModel @AssistedInject constructor(
     }
 
     /** An incoming call that rings or connects: the camera button only records or withdraws the choice (R9e). */
-    private fun toggleCameraOnConnect() {
+    private fun toggleCameraOnConnect(attemptId: String) {
         viewModelScope.launch {
+            if (attemptId != callState.attemptId) return@launch // the tapped call was replaced meanwhile
             if (callState.cameraOnConnect) {
                 callState = callState.copy(cameraOnConnect = false)
                 cancelCameraOnConnect(conversationId)
             } else {
-                callState = callState.copy(cameraOnConnect = requestCameraOnConnect(conversationId, callState.attemptId))
+                callState = callState.copy(cameraOnConnect = requestCameraOnConnect(conversationId, attemptId))
             }
         }
     }

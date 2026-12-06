@@ -267,20 +267,12 @@ fun IncomingCallScreen(
         IncomingCallContent(
             callState = callState,
             toggleMute = { sharedCallingViewModel.toggleMute(true) },
-            toggleVideo = ::toggleVideo,
+            toggleVideo = { tapped -> toggleVideo(tapped) },
             declineCall = incomingCallViewModel::declineCall,
-            acceptCall = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.Default, callState.attemptId)
-                beginAccept()
-            },
-            acceptAudioOnly = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.AudioOnly, callState.attemptId)
-                beginAccept()
-            },
-            acceptWithVideo = {
-                incomingCallViewModel.setAcceptMode(AcceptMode.WithVideo, callState.attemptId)
-                beginAccept()
-            },
+            acceptCall = ::beginAccept,
+            acceptAudioOnly = ::beginAccept,
+            acceptWithVideo = ::beginAccept,
+            onAcceptIntent = incomingCallViewModel::setAcceptMode,
             onVideoPreviewCreated = ::setVideoPreview,
             onSelfClearVideoPreview = ::clearVideoPreview,
             onCameraPermissionPermanentlyDenied = {
@@ -340,7 +332,7 @@ private fun android.content.Context.keyguardLocked(): Boolean =
 internal fun IncomingCallContent(
     callState: CallState,
     toggleMute: () -> Unit,
-    toggleVideo: () -> Unit,
+    toggleVideo: (tappedAttemptId: String) -> Unit,
     declineCall: () -> Unit,
     acceptCall: () -> Unit,
     onVideoPreviewCreated: (view: View) -> Unit,
@@ -350,7 +342,11 @@ internal fun IncomingCallContent(
     previewShowsAvatarPicture: Boolean = false,
     acceptWithVideo: () -> Unit = acceptCall,
     acceptAudioOnly: () -> Unit = acceptCall,
+    /** Called at the physical tap, before permission dialogs: which accept and for which call attempt. */
+    onAcceptIntent: (mode: AcceptMode, attemptId: String) -> Unit = { _, _ -> },
 ) {
+    // The attempt shown at the physical tap; permission dialogs return later and must not pick up a newer call.
+    var tappedAttemptId by remember { mutableStateOf("") }
     BackHandler {
         // DO NOTHING
     }
@@ -359,10 +355,14 @@ internal fun IncomingCallContent(
     } else {
         null
     }
-    val cameraClick = rememberCallingCameraClick(
-        onCameraButtonClicked = toggleVideo,
+    val cameraPermissionClick = rememberCallingCameraClick(
+        onCameraButtonClicked = { toggleVideo(tappedAttemptId) },
         onPermissionPermanentlyDenied = onCameraPermissionPermanentlyDenied,
     )
+    val cameraClick = {
+        tappedAttemptId = callState.attemptId
+        cameraPermissionClick()
+    }
     // "Mit Video" asks for the camera permission now, but the camera itself starts only after connecting (R9e).
     val withVideoClick = rememberCallingCameraClick(
         onCameraButtonClicked = acceptWithVideo,
@@ -384,14 +384,20 @@ internal fun IncomingCallContent(
             label = stringResource(R.string.calling_halo_audio_only),
             contentDescription = stringResource(R.string.calling_halo_audio_only),
             style = NovaHaloButtonStyle.Neutral,
-            onClick = acceptAudioOnly,
+            onClick = {
+                onAcceptIntent(AcceptMode.AudioOnly, callState.attemptId)
+                acceptAudioOnly()
+            },
         ),
         NovaHaloButton(
             icon = R.drawable.ic_camera_on,
             label = stringResource(R.string.calling_halo_with_video),
             contentDescription = stringResource(R.string.calling_halo_with_video),
             style = NovaHaloButtonStyle.Accept,
-            onClick = withVideoClick,
+            onClick = {
+                onAcceptIntent(AcceptMode.WithVideo, callState.attemptId)
+                withVideoClick()
+            },
         ),
     ) else listOf(
         decline,
@@ -403,7 +409,10 @@ internal fun IncomingCallContent(
             label = stringResource(R.string.calling_halo_accept),
             contentDescription = stringResource(R.string.calling_halo_accept),
             style = NovaHaloButtonStyle.Accept,
-            onClick = acceptCall,
+            onClick = {
+                onAcceptIntent(AcceptMode.Default, callState.attemptId)
+                acceptCall()
+            },
         ),
     )
     val belowTitle: @Composable () -> Unit = {

@@ -181,6 +181,19 @@ class IncomingCallViewModelTest {
     }
 
     @Test
+    fun `given the tapped call was replaced during a dialog, when the accept continues, then the new call is not answered`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+
+        viewModel.setAcceptMode(AcceptMode.WithVideo, "attempt-0")
+        viewModel.acceptCall()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { arrangement.acceptCall(conversationId = any()) }
+        coVerify(exactly = 0) { arrangement.requestCameraOnConnect(any(), any()) }
+    }
+
+    @Test
     fun `given a video call, when the user accepts audio only, then no camera wish is stored`() = runTest {
         val (arrangement, viewModel) = Arrangement().arrange()
 
@@ -366,7 +379,8 @@ class IncomingCallViewModelTest {
             conversationType = Conversation.Type.OneOnOne,
             callerName = "otherUsername",
             callerTeamName = "team_1",
-            isCbrEnabled = false
+            isCbrEnabled = false,
+            attemptId = "attempt-1",
         )
     }
 }

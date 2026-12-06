@@ -77,6 +77,8 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var acceptMode = AcceptMode.Default
     /** The call attempt the user tapped on; a later attempt in the same conversation never gets this choice. */
     private var acceptAttemptId = ""
+    /** The attempt that is ringing right now, from the incoming calls. */
+    private var ringingAttemptId = ""
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -108,6 +110,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private suspend fun observeIncomingCall() {
         incomingCalls().distinctUntilChanged().collect { calls ->
             calls.find { call -> call.conversationId == conversationId }.also {
+                if (it != null) ringingAttemptId = it.attemptId
                 if (it == null) {
                     incomingCallState =
                         incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed)
@@ -157,6 +160,11 @@ class IncomingCallViewModel @AssistedInject constructor(
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
             val establishedCall = observeEstablishedCallSharedFlow.first()
             if (isAnswering || incomingCallState.flowState is IncomingCallState.FlowState.CallClosed) return@launch
+            if (acceptAttemptId.isNotEmpty() && acceptAttemptId != ringingAttemptId) {
+                // The tapped call was replaced while a dialog was open: do not answer the new one with this tap.
+                dismissJoinCallAnywayDialog()
+                return@launch
+            }
             if (establishedCall != null) {
                 showJoinCallAnywayDialog()
             } else {
