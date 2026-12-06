@@ -67,7 +67,7 @@ internal class EndCallUseCaseImpl(
             )
         }?.let {
             // Nova end screen: an own end is never shown as "No answer" or "Missed call".
-            callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true)
+            callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true, missed = false)
             if (it.conversationType is Conversation.Type.Group) {
                 callingLogger.d("[EndCallUseCase] -> Updating call status to CLOSED_INTERNALLY")
                 callRepository.updateCallStatusById(conversationId, CallStatus.CLOSED_INTERNALLY)

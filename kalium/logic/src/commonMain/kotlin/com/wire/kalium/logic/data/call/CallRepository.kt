@@ -166,9 +166,10 @@ internal interface CallRepository {
 
     /**
      * Nova end screen: records why the current attempt in [conversationId] ended, before its status is written.
-     * The first cause wins; [local] marks an end by this client and is never cleared for this attempt.
+     * The first cause wins; [local] marks an end by this client and is never cleared for this attempt;
+     * [missed] is Wire's own missed-call decision for this close (the same one that stores the missed-call entry).
      */
-    fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean)
+    fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean, missed: Boolean)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
     fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean)
@@ -498,7 +499,7 @@ internal class CallDataSource(
         // close can treat the call as missed; the database write follows the native end.
         if (novaCallDecline.isNativelyAnswered(conversationId)) return@withLock false
         novaCallDecline.markDeclinedByCallee(conversationId)
-        markNovaCallEnd(conversationId, NovaCallEndCause.DECLINED_BY_CALLEE, local = false)
+        markNovaCallEnd(conversationId, NovaCallEndCause.DECLINED_BY_CALLEE, local = false, missed = false)
         endNatively()
         applyCallStatus(conversationId, CallStatus.CLOSED)
         // Still under the lock, so a new video attempt cannot have switched the camera on in between.
@@ -655,13 +656,14 @@ internal class CallDataSource(
         }
     }
 
-    override fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean) {
+    override fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean, missed: Boolean) {
         _callMetadataProfile.update(conversationId) { metadata ->
             val first = metadata.novaEndCause == null
             metadata.copy(
                 novaEndCause = if (first) cause else metadata.novaEndCause,
                 novaEndedTime = if (first) DateTimeUtil.currentInstant() else metadata.novaEndedTime,
                 novaLocalEnd = metadata.novaLocalEnd || local,
+                novaStoredAsMissed = metadata.novaStoredAsMissed || missed,
             )
         }
     }

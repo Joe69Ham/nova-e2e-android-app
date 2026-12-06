@@ -53,6 +53,7 @@ class GetNovaCallEndInfoUseCaseTest {
             novaFirstEstablishedTime = first,
             novaEndCause = NovaCallEndCause.NORMAL,
             novaEndedTime = ended,
+            novaStoredAsMissed = true,
         )
 
         val info = GetNovaCallEndInfoUseCaseImpl(repository(metadata))(conversationId)
@@ -68,6 +69,7 @@ class GetNovaCallEndInfoUseCaseTest {
                 localEnd = false,
                 endedTime = ended,
                 answeredElsewhere = false,
+                storedAsMissed = true,
             ),
             info,
         )

@@ -44,7 +44,7 @@ public class RejectCallUseCase internal constructor(
         // cannot win at the same time) tells the caller, naming the offer taken in that same step. Repeated and
         // late taps send nothing; they keep Wire's behaviour.
         // Nova end screen: an own decline is never shown as "Missed call".
-        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.REJECTED, local = true)
+        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.REJECTED, local = true, missed = false)
         val claim = callRepository.claimRingingCallForReject(conversationId)
         if (!claim.claimed) callRepository.updateCallStatusById(conversationId, CallStatus.REJECTED)
 

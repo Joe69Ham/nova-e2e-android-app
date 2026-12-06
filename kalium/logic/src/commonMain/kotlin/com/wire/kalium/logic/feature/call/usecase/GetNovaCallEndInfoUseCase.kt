@@ -47,6 +47,8 @@ public data class NovaCallEndInfo(
     public val endedTime: Instant?,
     /** AVS closed the call because another own client answered it. */
     public val answeredElsewhere: Boolean,
+    /** Wire decided this close is a missed call (the same decision that stores the missed-call entry). */
+    public val storedAsMissed: Boolean,
 ) {
     /** The callee declined the own outgoing call with the Nova decline signal. */
     public val declinedByCallee: Boolean get() = endCause == NovaCallEndCause.DECLINED_BY_CALLEE
@@ -74,6 +76,7 @@ internal class GetNovaCallEndInfoUseCaseImpl(
                 endedTime = metadata.novaEndedTime,
                 answeredElsewhere = metadata.callAnsweredElsewhere ||
                     metadata.novaEndCause == NovaCallEndCause.ANSWERED_ELSEWHERE,
+                storedAsMissed = metadata.novaStoredAsMissed,
             )
         }
 }

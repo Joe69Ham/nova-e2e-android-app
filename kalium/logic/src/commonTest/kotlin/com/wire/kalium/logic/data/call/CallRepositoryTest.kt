@@ -890,13 +890,15 @@ class CallRepositoryTest {
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to createCallMetadata())))
             .arrange()
 
-        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.LOCAL, local = true)
-        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.TIMEOUT, local = false)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.LOCAL, local = true, missed = false)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.TIMEOUT, local = false, missed = true)
 
         val metadata = callRepository.getCallMetadata(Arrangement.conversationId)
         assertEquals(NovaCallEndCause.LOCAL, metadata?.novaEndCause)
         assertTrue(metadata?.novaLocalEnd == true)
         assertTrue(metadata?.novaEndedTime != null)
+        // the missed decision is kept as recorded; the app excludes it because of the local end
+        assertTrue(metadata?.novaStoredAsMissed == true)
     }
 
     @Test

@@ -71,13 +71,14 @@ internal class OnCloseCall(
             if (avsReason == CallClosedReason.ANSWERED_ELSEWHERE) {
                 callRepository.updateIsAnsweredElsewhere(conversationIdWithDomain)
             }
-            // Nova end screen: the AVS reason of this attempt, before any status write (the first cause wins).
-            callRepository.markNovaCallEnd(conversationIdWithDomain, novaEndCause(avsReason), local = false)
+            // One decision for the missed-call entry and the Nova "Missed call" screen.
+            val isMissed = avsReason != CallClosedReason.ANSWERED_ELSEWHERE &&
+                    shouldPersistMissedCall(conversationIdWithDomain, callMetadata, callStatus)
+            // Nova end screen: the AVS reason of this attempt and that decision, before any status write
+            // (the first cause wins).
+            callRepository.markNovaCallEnd(conversationIdWithDomain, novaEndCause(avsReason), local = false, missed = isMissed)
 
-            if (isConnectedToInternet &&
-                avsReason != CallClosedReason.ANSWERED_ELSEWHERE &&
-                shouldPersistMissedCall(conversationIdWithDomain, callMetadata, callStatus)
-            ) {
+            if (isConnectedToInternet && isMissed) {
                 callRepository.persistMissedCall(conversationIdWithDomain)
             }
 

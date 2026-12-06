@@ -42,7 +42,7 @@ internal class EndCallOnMLSResetUseCaseImpl(
 
         if (!hasActiveCall) return@withLock
 
-        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true)
+        callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.LOCAL, local = true, missed = false)
         callRepository.updateCallStatusById(conversationId, CallStatus.CLOSED)
         callRepository.updateIsCameraOnById(conversationId, false)
         callManager.value.endCall(conversationId)
