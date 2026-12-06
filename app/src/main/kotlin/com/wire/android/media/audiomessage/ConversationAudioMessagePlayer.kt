@@ -283,6 +283,18 @@ class ConversationAudioMessagePlayer
             }
         }
         .shareIn(scope, SharingStarted.WhileSubscribed(), 1)
+        // The replayed value can be older than a stop that happened while nobody collected (e.g. leaving the chat).
+        // A message that is no longer the current one is never shown as playing or paused.
+        .map { shown ->
+            val current = currentAudioMessageId
+            if (shown is PlayingAudioMessage.Some &&
+                (current == null || current != MessageIdWrapper(shown.conversationId, shown.messageId))
+            ) {
+                PlayingAudioMessage.None
+            } else {
+                shown
+            }
+        }
 
     suspend fun playAudio(
         conversationId: ConversationId,
@@ -632,6 +644,8 @@ class ConversationAudioMessagePlayer
 
     private suspend fun stop(conversationId: ConversationId, messageId: String) {
         audioMediaPlayer.reset()
+        // cleared first, so every display reading the playing message sees the stop at once
+        currentAudioMessageId = null
 
         audioMessageStateUpdate.emit(
             AudioMediaPlayerStateUpdate.AudioMediaPlayingStateUpdate(conversationId, messageId, AudioMediaPlayingState.Stopped)
@@ -642,7 +656,6 @@ class ConversationAudioMessagePlayer
         )
 
         seekToAudioPosition.emit(MessageIdWrapper(conversationId, messageId) to 0)
-        currentAudioMessageId = null
     }
 
     private suspend fun updateSpeedFlow() {
