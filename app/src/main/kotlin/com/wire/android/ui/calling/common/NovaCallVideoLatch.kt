@@ -19,7 +19,7 @@ package com.wire.android.ui.calling.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.wire.kalium.logic.data.id.ConversationId
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,8 +46,12 @@ object NovaCallVideoLatch {
 /** Ringing and outgoing screens: a new call of this chat starts without the mark and gets it once a camera is on. */
 @Composable
 internal fun TrackCallVideoBeforeConnect(conversationId: ConversationId, cameraOn: Boolean) {
-    // runs during composition, before the SideEffect below, so a camera that is already on keeps its mark
-    remember(conversationId) { NovaCallVideoLatch.startCall(conversationId) }
+    // Once per ringing or outgoing screen of a call: saveable, so a rotation or a recreated screen keeps the mark.
+    // Runs during composition, before the SideEffect below, so a camera that is already on keeps its mark.
+    rememberSaveable(conversationId) {
+        NovaCallVideoLatch.startCall(conversationId)
+        true
+    }
     if (cameraOn) {
         SideEffect { NovaCallVideoLatch.markVideo(conversationId) }
     }

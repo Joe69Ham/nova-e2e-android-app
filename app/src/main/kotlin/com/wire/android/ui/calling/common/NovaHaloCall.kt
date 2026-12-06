@@ -1967,6 +1967,13 @@ internal fun novaHaloFixedRow(availableWidthDp: Float, buttonCount: Int): NovaHa
     }
     val gaps = count - 1
     if (gaps == 0) return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, 0f, even = false)
+    val atFloor = NOVA_HALO_BUTTON_FLOOR_DP * count + NOVA_HALO_ROW_GUTTER_FLOOR_DP * gaps
+    if (availableWidthDp + 0.05f < atFloor) {
+        // Narrower than 48 dp circles allow (split screen under about 245 dp): every circle shrinks the same way,
+        // so hang-up stays whole and inside the row instead of being cut off at the edge.
+        val button = ((availableWidthDp - NOVA_HALO_ROW_GUTTER_FLOOR_DP * gaps) / count).coerceAtLeast(0f)
+        return NovaHaloFixedRowFit(button, NOVA_HALO_ROW_GUTTER_FLOOR_DP, even = false)
+    }
     val gap = ((availableWidthDp - NOVA_HALO_BUTTON_FLOOR_DP * count) / gaps.toFloat())
         .coerceAtLeast(NOVA_HALO_ROW_GUTTER_FLOOR_DP)
     return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, gap, even = false)

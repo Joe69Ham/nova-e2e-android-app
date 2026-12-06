@@ -497,7 +497,8 @@ private fun OngoingCallContent(
                 isConnecting = isConnecting,
                 inCallReactionsEnabled = inCallReactionsEnabled,
                 designDSheet = novaHaloOngoingUsesDesignD(audioOnly = audioOnly, groupCall = isGroupCall),
-                oneToOneVideo = !isGroupCall && !audioOnly,
+                // screen sharing alone keeps the 58761 row; the 1:1 video row needs a video call
+                oneToOneVideo = !isGroupCall && !audioOnly && (videoLatched || anyCamera),
                 groupCall = isGroupCall,
                 topBarHeightPx = topBarHeight,
                 flipCamera = flipCamera,

@@ -35,6 +35,14 @@ class NovaHaloFormatTest {
     }
 
     @Test
+    fun givenFiveButtons_whenWindowIs220dp_thenAllCirclesShrinkAndHangUpStaysInside() {
+        val fit = novaHaloFixedRow(availableWidthDp = 220f, buttonCount = 5)
+        val used = fit.buttonDp * 5 + fit.gapDp * 4
+        assertTrue(used <= 220.01f)
+        assertTrue(fit.buttonDp > 40f)
+    }
+
+    @Test
     fun givenANarrowPhone_thenFewerButtonsShareTheRowAndTheLastOneStaysInTheCard() {
         val perRow = novaHaloButtonsPerRow(availableWidthDp = 280f, fontScale = 1f)
         val buttons = 6
