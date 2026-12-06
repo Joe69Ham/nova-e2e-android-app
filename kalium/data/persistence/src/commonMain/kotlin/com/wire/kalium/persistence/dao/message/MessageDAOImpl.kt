@@ -206,13 +206,10 @@ internal class MessageDAOImpl internal constructor(
 
     private suspend fun withCurrentQuote(message: MessageEntity): MessageEntity {
         val regular = message as? MessageEntity.Regular ?: return message
+        // only own outgoing replies: received messages keep the quote they were verified with
+        if (regular.senderUserId != selfUserId) return message
         return when (val content = regular.content) {
             is MessageEntityContent.Text -> content.quotedMessageId?.let { quotedId ->
-                val currentId = existingCurrentId(regular.conversationId, quotedId)
-                if (currentId == quotedId) regular else regular.copy(content = content.copy(quotedMessageId = currentId))
-            } ?: regular
-
-            is MessageEntityContent.Multipart -> content.quotedMessageId?.let { quotedId ->
                 val currentId = existingCurrentId(regular.conversationId, quotedId)
                 if (currentId == quotedId) regular else regular.copy(content = content.copy(quotedMessageId = currentId))
             } ?: regular

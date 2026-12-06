@@ -40,11 +40,9 @@ internal class MessageSendingInterceptorImpl internal constructor(
     override suspend fun prepareMessage(originalMessage: Message.Sendable): Either<CoreFailure, Message.Sendable> {
 
         if (originalMessage !is Message.Regular) return Either.Right(originalMessage)
-        val quotedReference = when (val content = originalMessage.content) {
-            is MessageContent.Text -> content.quotedMessageReference
-            is MessageContent.Multipart -> content.quotedMessageReference
-            else -> null
-        } ?: return Either.Right(originalMessage)
+        // Text replies only: multipart replies keep their unchanged behaviour (they need Cells, which is off on Nova servers)
+        val content = originalMessage.content as? MessageContent.Text ?: return Either.Right(originalMessage)
+        val quotedReference = content.quotedMessageReference ?: return Either.Right(originalMessage)
 
         // The quoted message may have been edited (new id) after the reply was started; id and hash come from one read.
         return readCurrentQuotedMessage(originalMessage.conversationId, quotedReference.quotedMessageId)
@@ -57,12 +55,7 @@ internal class MessageSendingInterceptorImpl internal constructor(
                     quotedMessageId = persistedMessage.id,
                     quotedMessageSha256 = encodedMessageContent?.sha256Digest
                 )
-                when (val content = originalMessage.content) {
-                    is MessageContent.Text -> originalMessage.copy(content = content.copy(quotedMessageReference = currentReference))
-                    is MessageContent.Multipart ->
-                        originalMessage.copy(content = content.copy(quotedMessageReference = currentReference))
-                    else -> originalMessage
-                }
+                originalMessage.copy(content = content.copy(quotedMessageReference = currentReference))
             }
     }
 
