@@ -31,19 +31,19 @@ class NovaCallWindowTest {
     /** Records the effective window state like a real window would keep it. */
     private class FakeWindow : NovaCallWindowOps {
         val flags = mutableSetOf<Int>()
-        var showWhenLocked = false
-        var turnScreenOn = false
+        var showWhenLockedValue = false
+        var turnScreenOnValue = false
 
         override fun setWindowFlag(flag: Int, on: Boolean) {
             if (on) flags += flag else flags -= flag
         }
 
         override fun setShowWhenLocked(on: Boolean) {
-            showWhenLocked = on
+            showWhenLockedValue = on
         }
 
         override fun setTurnScreenOn(on: Boolean) {
-            turnScreenOn = on
+            turnScreenOnValue = on
         }
 
         /** Anything that could show this window over the keyguard or wake the screen. */
@@ -51,7 +51,7 @@ class NovaCallWindowTest {
         fun exposesLockScreen(sdkInt: Int): Boolean {
             val legacy = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED in flags ||
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON in flags
-            val modern = showWhenLocked || turnScreenOn
+            val modern = showWhenLockedValue || turnScreenOnValue
             return WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON in flags ||
                 WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD in flags ||
                 if (sdkInt >= Build.VERSION_CODES.O_MR1) modern else legacy
