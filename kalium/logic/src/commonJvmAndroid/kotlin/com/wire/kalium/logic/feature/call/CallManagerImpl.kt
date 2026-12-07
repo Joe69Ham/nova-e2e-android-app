@@ -489,13 +489,19 @@ internal class CallManagerImpl internal constructor(
      */
     override suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) {
         callingLogger.i("$tagWithUserId: Nova decline: preparing signal")
-        callingMessageSender.sendNovaSignal(
-            conversationId = conversationId,
-            messageString = NovaCallDecline.encode(offer.sessid),
-            selfUserId = selfUserId,
-            selfClientId = clientId.await().also { callingLogger.i("$tagWithUserId: Nova decline: client known") },
-            messageTarget = MessageTarget.Client(listOf(Recipient(offer.callerId, listOf(offer.callerClientId)))),
-        )
+        // In the call manager's own scope: the declining screen closes at once and cancels the caller's
+        // coroutine, which used to drop the signal while it waited for the client id (reverse test rueck6).
+        scope.launch {
+            val selfClientId = clientId.await()
+            callingLogger.i("$tagWithUserId: Nova decline: client known")
+            callingMessageSender.sendNovaSignal(
+                conversationId = conversationId,
+                messageString = NovaCallDecline.encode(offer.sessid),
+                selfUserId = selfUserId,
+                selfClientId = selfClientId,
+                messageTarget = MessageTarget.Client(listOf(Recipient(offer.callerId, listOf(offer.callerClientId)))),
+            )
+        }
     }
 
     override suspend fun muteCall(shouldMute: Boolean) = withCalling {
