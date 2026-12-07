@@ -814,9 +814,12 @@ internal fun NovaHaloFixedControlRow(
         contentAlignment = Alignment.Center,
     ) {
         val droppable = droppableWhenNarrow?.takeIf { it in buttons }
-        // Reactions go first, before the card inset shrinks or the labels are hidden.
-        val bar = novaHaloVideoBarLayout(
-            windowWidthDp = maxWidth.value,
+        val density = LocalDensity.current
+        // Reactions go first, before the card inset shrinks or the labels are hidden;
+        // decided in the same whole pixels the slots and circles are drawn in.
+        val bar = novaHaloVideoBarLayoutPx(
+            windowWidthPx = constraints.maxWidth,
+            density = density.density,
             buttonCount = buttons.size,
             hasDroppable = droppable != null,
             wide = wide,
@@ -824,15 +827,8 @@ internal fun NovaHaloFixedControlRow(
         val dropped = droppable != null && bar.droppedExtra
         val shown = droppable?.takeIf { dropped }?.let { buttons - it } ?: buttons
         if (dropped) SideEffect { onDroppableHidden() }
-        val density = LocalDensity.current
         // Whole-pixel slots that add up to the row, so rounding never pushes two circles together.
-        val slotsPx = with(density) {
-            val outerPx = bar.outerInsetDp.dp.roundToPx()
-            val padPx = bar.cardPadHDp.dp.roundToPx()
-            val columnPx = (constraints.maxWidth - 2 * outerPx).coerceAtLeast(0)
-            val cardPx = if (wide) minOf(columnPx, NOVA_HALO_CARD_MAX_WIDTH_DP.dp.roundToPx()) else columnPx
-            novaHaloSlotWidthsPx((cardPx - 2 * padPx).coerceAtLeast(0), shown.size)
-        }
+        val slotsPx = novaHaloSlotWidthsPx(bar.contentWidthPx ?: 0, shown.size)
         val circlePx = novaHaloSlotCirclePx(slotsPx.minOrNull() ?: 0, density.density)
         val circle = with(density) { circlePx.toDp() }
         val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
@@ -2103,26 +2099,24 @@ internal fun novaHaloSlotWidthsPx(contentPx: Int, count: Int): List<Int> {
  * The gaps are rounded up to whole pixels, so a circle never touches or overlaps its neighbour.
  */
 internal fun novaHaloSlotCirclePx(slotPx: Int, density: Float): Int {
-    val d = density.coerceAtLeast(MIN_DENSITY)
+    val d = density.coerceAtLeast(NOVA_HALO_MIN_DENSITY)
     return novaHaloSlotCircle(
         slot = slotPx.coerceAtLeast(0).toFloat(),
         max = (NOVA_HALO_VIDEO_BUTTON_DP * d).roundToInt().toFloat(),
         floor = (NOVA_HALO_BUTTON_FLOOR_DP * d).roundToInt().toFloat(),
-        gap = ceil(NOVA_HALO_ROW_GUTTER_DP * d - PX_EPSILON),
-        gapFloor = ceil(NOVA_HALO_ROW_GUTTER_FLOOR_DP * d - PX_EPSILON),
+        gap = ceil(NOVA_HALO_ROW_GUTTER_DP * d - NOVA_HALO_PX_EPSILON),
+        gapFloor = ceil(NOVA_HALO_ROW_GUTTER_FLOOR_DP * d - NOVA_HALO_PX_EPSILON),
     ).toInt()
 }
 
 private fun novaHaloSlotCircle(slot: Float, max: Float, floor: Float, gap: Float, gapFloor: Float): Float {
     val comfortable = slot - gap
-    if (comfortable + PX_EPSILON >= floor) return minOf(max, comfortable)
+    if (comfortable + NOVA_HALO_PX_EPSILON >= floor) return minOf(max, comfortable)
     val narrow = slot - gapFloor
-    if (narrow + PX_EPSILON >= floor) return floor
+    if (narrow + NOVA_HALO_PX_EPSILON >= floor) return floor
     return narrow.coerceAtLeast(0f)
 }
 
-private const val MIN_DENSITY = 0.1f
-private const val PX_EPSILON = 0.001f
 
 /** True when [buttonCount] circles of 48 dp with at least 1 dp between them fit into [availableWidthDp]. */
 internal fun novaHaloFixedRowFits(availableWidthDp: Float, buttonCount: Int): Boolean {

@@ -17,7 +17,9 @@
  */
 package com.wire.android.ui.calling.common
 
+import kotlin.math.ceil
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Center of the portrait circle, as a fraction of the full view height (not the safe area). */
 internal const val NOVA_HALO_CIRCLE_CENTER_FRACTION = 0.36f
@@ -396,6 +398,8 @@ internal data class NovaHaloVideoBarLayout(
     val cardPadHDp: Float,
     val contentWidthDp: Float,
     val hideLabels: Boolean,
+    /** Row width in whole pixels; set by [novaHaloVideoBarLayoutPx], which the drawn bar uses. */
+    val contentWidthPx: Int? = null,
 )
 
 /**
@@ -433,6 +437,63 @@ internal fun novaHaloVideoBarLayout(
     val tightContent = novaHaloChromeContentDp(windowWidthDp, tightOuter, tightPad, wide)
     return NovaHaloVideoBarLayout(shown, canDrop, tightOuter, tightPad, tightContent, hideLabels = true)
 }
+
+/**
+ * Same order as [novaHaloVideoBarLayout], decided in whole pixels exactly as the bar draws them
+ * ([novaHaloSlotWidthsPx], [novaHaloSlotCirclePx]): a layout keeps all buttons with labels only when its
+ * narrowest pixel slot holds a 48 dp circle plus a 4 dp gap (gap rounded up), so the circle never falls back
+ * under the 4 dp gap while labels show. Insets in the result are px / density, so roundToPx gives the same pixels.
+ */
+internal fun novaHaloVideoBarLayoutPx(
+    windowWidthPx: Int,
+    density: Float,
+    buttonCount: Int,
+    hasDroppable: Boolean,
+    wide: Boolean = false,
+): NovaHaloVideoBarLayout {
+    val d = density.coerceAtLeast(NOVA_HALO_MIN_DENSITY)
+    val window = windowWidthPx.coerceAtLeast(0)
+    val count = buttonCount.coerceAtLeast(0)
+    val canDrop = hasDroppable && count > 1
+    val fullOuter = (NOVA_HALO_STAGE_HORIZONTAL_INSET_DP * d).roundToInt()
+    val fullPad = (NOVA_HALO_CARD_PAD_H_DP * d).roundToInt()
+    val cardMax = if (wide) (NOVA_HALO_CARD_MAX_WIDTH_DP * d).roundToInt() else Int.MAX_VALUE
+    fun content(outer: Int, pad: Int): Int =
+        (minOf((window - 2 * outer).coerceAtLeast(0), cardMax) - 2 * pad).coerceAtLeast(0)
+    fun layout(shown: Int, dropped: Boolean, outer: Int, pad: Int, hide: Boolean): NovaHaloVideoBarLayout {
+        val px = content(outer, pad)
+        return NovaHaloVideoBarLayout(shown, dropped, outer / d, pad / d, px / d, hide, px)
+    }
+    val fullContent = content(fullOuter, fullPad)
+    if (count == 0 || novaHaloVideoBarFitsPx(fullContent, count, d)) {
+        return layout(count, false, fullOuter, fullPad, hide = false)
+    }
+    val shown = if (canDrop) count - 1 else count
+    if (canDrop && novaHaloVideoBarFitsPx(fullContent, shown, d)) {
+        return layout(shown, true, fullOuter, fullPad, hide = false)
+    }
+    // Last resort: labels hide, the card inset shrinks only as far as needed (16 → 8 dp), then the screen inset.
+    val needed = novaHaloVideoBarSlotPx(d) * shown
+    val minPad = (NOVA_HALO_CARD_PAD_H_MIN_DP * d).roundToInt()
+    val column = minOf((window - 2 * fullOuter).coerceAtLeast(0), cardMax)
+    val pad = ((column - needed) / 2).coerceIn(minPad, fullPad)
+    val outer = ((window - needed - 2 * pad) / 2).coerceIn(0, fullOuter)
+    return layout(shown, canDrop, outer, pad, hide = true)
+}
+
+/** Pixels one video-bar slot needs: a 48 dp circle plus a 4 dp gap rounded up, as in [novaHaloSlotCirclePx]. */
+internal fun novaHaloVideoBarSlotPx(density: Float): Int {
+    val d = density.coerceAtLeast(NOVA_HALO_MIN_DENSITY)
+    val gap = ceil(NOVA_HALO_ROW_GUTTER_DP * d - NOVA_HALO_PX_EPSILON).toInt()
+    return (NOVA_HALO_BUTTON_FLOOR_DP * d).roundToInt() + gap
+}
+
+/** True when the narrowest of [buttonCount] whole-pixel slots of [contentWidthPx] holds [novaHaloVideoBarSlotPx]. */
+internal fun novaHaloVideoBarFitsPx(contentWidthPx: Int, buttonCount: Int, density: Float): Boolean =
+    buttonCount <= 0 || contentWidthPx.coerceAtLeast(0) / buttonCount >= novaHaloVideoBarSlotPx(density)
+
+internal const val NOVA_HALO_MIN_DENSITY = 0.1f
+internal const val NOVA_HALO_PX_EPSILON = 0.001f
 
 /** True when [buttonCount] equal slots of at least 48 dp circle + 4 dp gap fit into [contentWidthDp]. */
 internal fun novaHaloVideoBarFits(contentWidthDp: Float, buttonCount: Int): Boolean =

@@ -150,26 +150,87 @@ class NovaHaloVideoBarTest {
         densities.forEach { d ->
             windows.forEach { window ->
                 bars.forEach { (count, droppable) ->
-                    val bar = novaHaloVideoBarLayout(window, count, hasDroppable = droppable)
-                    val outerPx = (bar.outerInsetDp * d).roundToInt()
-                    val padPx = (bar.cardPadHDp * d).roundToInt()
-                    val contentPx = (window * d).roundToInt() - 2 * outerPx - 2 * padPx
-                    val slots = novaHaloSlotWidthsPx(contentPx, bar.shownCount)
-                    val circle = novaHaloSlotCirclePx(slots.min(), d)
+                    val windowPx = (window * d).roundToInt()
+                    val bar = novaHaloVideoBarLayoutPx(windowPx, d, count, hasDroppable = droppable)
                     val where = "density $d, window $window, $count buttons, droppable $droppable"
-                    assertEquals(contentPx, slots.sum(), where)
-                    val floorPx = (NOVA_HALO_BUTTON_FLOOR_DP * d).roundToInt()
-                    val gapPx = ceil(NOVA_HALO_ROW_GUTTER_DP * d - 0.001f).toInt()
-                    assertTrue(circle <= (NOVA_HALO_VIDEO_BUTTON_DP * d).roundToInt(), where)
-                    // Neighbouring circles are one slot apart minus one circle: never touching.
-                    assertTrue(slots.min() - circle >= 1, where)
-                    assertTrue(slots.min() - circle >= gapPx || circle >= floorPx, where)
-                    if (!bar.hideLabels) {
-                        assertTrue(circle >= floorPx, where)
-                    }
+                    assertPixelBar(bar, windowPx, d, droppable, where)
                 }
             }
         }
+    }
+
+    @Test
+    fun givenAPixelSweepWithAndWithoutReactions_thenNoJumpAndA4dpGapWheneverLabelsShow() {
+        densities.forEach { d ->
+            bars.forEach { (count, droppable) ->
+                var previous: NovaHaloVideoBarLayout? = null
+                var previousCircle = 0
+                for (windowPx in (280f * d).roundToInt()..(460f * d).roundToInt()) {
+                    val bar = novaHaloVideoBarLayoutPx(windowPx, d, count, hasDroppable = droppable)
+                    val where = "density $d, window $windowPx px, $count buttons, droppable $droppable"
+                    val circle = assertPixelBar(bar, windowPx, d, droppable, where)
+                    val before = previous
+                    // With the same buttons the circle only grows, and by at most one pixel per window pixel.
+                    if (before != null && before.shownCount == bar.shownCount) {
+                        assertTrue(circle >= previousCircle, where)
+                        if (before.hideLabels == bar.hideLabels) assertTrue(circle - previousCircle <= 1, where)
+                    }
+                    previous = bar
+                    previousCircle = circle
+                }
+            }
+        }
+    }
+
+    @Test
+    fun givenSixButtonsAt376dpAndDensity2625_thenReactionsStayOutUntilEverySlotHoldsCircleAndGap() {
+        val d = 2.625f
+        val slotPx = novaHaloVideoBarSlotPx(d)
+        assertEquals(126 + 11, slotPx)
+        listOf(986, 987).forEach { windowPx ->
+            val bar = novaHaloVideoBarLayoutPx(windowPx, d, 6, hasDroppable = true)
+            assertTrue(bar.droppedExtra, "window $windowPx px")
+            assertFalse(bar.hideLabels, "window $windowPx px")
+            assertEquals(5, bar.shownCount, "window $windowPx px")
+        }
+        var windowPx = 987
+        while (novaHaloVideoBarLayoutPx(windowPx, d, 6, hasDroppable = true).droppedExtra) windowPx++
+        assertEquals(990, windowPx)
+        val back = novaHaloVideoBarLayoutPx(windowPx, d, 6, hasDroppable = true)
+        val slots = novaHaloSlotWidthsPx(back.contentWidthPx ?: 0, 6)
+        assertTrue(slots.min() >= slotPx)
+        assertEquals(126, novaHaloSlotCirclePx(slots.min(), d))
+    }
+
+    /** Checks one pixel layout like the composable draws it and returns the circle diameter in pixels. */
+    private fun assertPixelBar(
+        bar: NovaHaloVideoBarLayout,
+        windowPx: Int,
+        d: Float,
+        droppable: Boolean,
+        where: String,
+    ): Int {
+        val outerPx = (bar.outerInsetDp * d).roundToInt()
+        val padPx = (bar.cardPadHDp * d).roundToInt()
+        val contentPx = bar.contentWidthPx ?: -1
+        assertEquals(windowPx - 2 * outerPx - 2 * padPx, contentPx, where)
+        val slots = novaHaloSlotWidthsPx(contentPx, bar.shownCount)
+        assertEquals(contentPx, slots.sum(), where)
+        val circle = novaHaloSlotCirclePx(slots.min(), d)
+        val floorPx = (NOVA_HALO_BUTTON_FLOOR_DP * d).roundToInt()
+        val gapPx = ceil(NOVA_HALO_ROW_GUTTER_DP * d - 0.001f).toInt()
+        assertTrue(circle <= (NOVA_HALO_VIDEO_BUTTON_DP * d).roundToInt(), where)
+        // Neighbouring circles are one slot apart minus one circle: never touching.
+        assertTrue(slots.min() - circle >= 1, where)
+        if (!bar.hideLabels) {
+            assertEquals((NOVA_HALO_CARD_PAD_H_DP * d).roundToInt(), padPx, where)
+            assertTrue(circle >= floorPx, where)
+            assertTrue(slots.min() - circle >= gapPx, where)
+        }
+        if (droppable && (bar.hideLabels || padPx < (NOVA_HALO_CARD_PAD_H_DP * d).roundToInt())) {
+            assertTrue(bar.droppedExtra, where)
+        }
+        return circle
     }
 
     @Test
