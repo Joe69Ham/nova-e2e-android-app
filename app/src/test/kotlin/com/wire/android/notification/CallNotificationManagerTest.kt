@@ -556,6 +556,18 @@ class CallNotificationManagerTest {
             assertEquals(emptySet<String>(), requests.single().ringingCallKeys())
         }
 
+    @Test
+    fun `given a ringing call that left the incoming list, then the foreground ringing screen forgets its attempts`() =
+        runTest(dispatcherProvider.main()) {
+            val (arrangement, manager) = Arrangement().arrange()
+            manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+            advanceUntilIdle()
+
+            manager.handleIncomingCalls(emptyList(), TEST_USER_ID1, "user name")
+
+            verify(exactly = 1) { arrangement.foregroundRinging.onCallStoppedRinging(TEST_USER_ID1, TEST_CALL1.conversationId) }
+        }
+
     private inner class Arrangement {
 
         @MockK

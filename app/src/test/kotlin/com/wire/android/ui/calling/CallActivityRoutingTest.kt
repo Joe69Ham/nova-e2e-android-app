@@ -203,6 +203,45 @@ class CallActivityRoutingTest {
         assertEquals(ExitTransition.None, transform.initialContentExit)
     }
 
+    @Test
+    fun novaAutoIncomingIntentIsTheIncomingRouteWithItsReservationAndNoAutoAnswer() {
+        val intent = getNovaAutoIncomingCallIntent(
+            androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            CONVERSATION_ID,
+            USER_ID,
+            token = "token-1",
+            attemptId = "attempt-1",
+        )
+
+        val request = requireNotNull(intent.toCallActivityRequest(CallActivityDestination.STARTING, mapper))
+        assertEquals(CallActivityScreen.Starting(StartingCallScreenType.Incoming), request.screen)
+        assertEquals(false, request.shouldAnswerCall)
+        assertEquals("token-1", intent.getStringExtra(CallActivity.EXTRA_NOVA_AUTO_TOKEN))
+        assertEquals("attempt-1", intent.getStringExtra(CallActivity.EXTRA_NOVA_AUTO_ATTEMPT_ID))
+        assertEquals(StartingCallActivity::class.java.name, intent.component?.className)
+    }
+
+    @Test
+    fun novaAutoRingShowsOnlyAConfirmedRingingScreenWithoutAutoAnswer() {
+        val incoming = requireNotNull(
+            baseIntent().putExtra(CallActivity.EXTRA_SCREEN_TYPE, StartingCallScreenType.Incoming.name)
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        )
+        var asked = 0
+        val confirm: (Boolean) -> () -> Boolean = { answer -> { asked++; answer } }
+
+        assertEquals(true, incoming.novaMayShowAutoRing(confirm(true)))
+        assertEquals(false, incoming.novaMayShowAutoRing(confirm(false)))
+        assertEquals(false, incoming.copy(shouldAnswerCall = true).novaMayShowAutoRing(confirm(true)))
+        assertEquals(
+            false,
+            incoming.copy(screen = CallActivityScreen.Starting(StartingCallScreenType.Outgoing)).novaMayShowAutoRing(confirm(true))
+        )
+        assertEquals(false, incoming.copy(screen = CallActivityScreen.Ongoing).novaMayShowAutoRing(confirm(true)))
+        // The reservation is only asked for a ringing screen that does not answer by itself.
+        assertEquals(2, asked)
+    }
+
     private fun baseIntent() = Intent()
         .putExtra(CallActivity.EXTRA_USER_ID, USER_ID)
         .putExtra(CallActivity.EXTRA_CONVERSATION_ID, CONVERSATION_ID)

@@ -53,6 +53,7 @@ import com.wire.android.navigation.navigation3.rememberWireViewModelStoreProvide
 import com.wire.android.navigation.navigation3.rememberWireSharedViewModelStoreOwner
 import com.wire.android.navigation.navigation3.clearWireViewModelStoreOwner
 import com.wire.android.navigation.runtime.wireSessionGraphStoreViewModel
+import com.wire.android.notification.NovaForegroundRinging
 import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.BaseActivity
 import com.wire.android.ui.LocalActivity
@@ -83,6 +84,9 @@ abstract class CallActivity : BaseActivity() {
     lateinit var proximitySensorManager: ProximitySensorManager
 
     @Inject
+    lateinit var novaForegroundRinging: NovaForegroundRinging
+
+    @Inject
     lateinit var callActivityViewModelProvider: Provider<CallActivityViewModel>
 
     private val callActivityViewModel: CallActivityViewModel by viewModels {
@@ -99,6 +103,10 @@ abstract class CallActivity : BaseActivity() {
 
         /** Nova: one id per outgoing start request, so a new start never lands in an older attempt's screen. */
         const val EXTRA_REQUEST_ID = "nova_request_id"
+
+        /** Nova foreground ringing: reservation token and Kalium attempt of an automatically opened ringing screen. */
+        const val EXTRA_NOVA_AUTO_TOKEN = "nova_auto_ring_token"
+        const val EXTRA_NOVA_AUTO_ATTEMPT_ID = "nova_auto_ring_attempt_id"
         const val TAG = "CallActivity"
 
         fun isIncomingCallIntent(intent: Intent?): Boolean =
@@ -106,6 +114,15 @@ abstract class CallActivity : BaseActivity() {
     }
 
     private var request: CallActivityRequest? by mutableStateOf(null)
+
+    /** The request on screen (null before the first valid intent). */
+    protected fun currentRequest(): CallActivityRequest? = request
+
+    /**
+     * Nova foreground ringing: FLAG_SECURE was set for an automatically opened ringing screen before its first frame;
+     * the account's screenshot setting then decides (see [CallActivityRoot]).
+     */
+    private var novaAutoSecureRequest: CallActivityRequest? by mutableStateOf(null)
     private val qualifiedIdMapper = QualifiedIdMapper(null)
 
     protected abstract val destination: CallActivityDestination
@@ -149,6 +166,29 @@ abstract class CallActivity : BaseActivity() {
             appLogger.e("$TAG invalid call intent for $destination, closing call activity")
             finish()
             return false
+        }
+        val autoToken = intent.getStringExtra(EXTRA_NOVA_AUTO_TOKEN)
+        if (autoToken != null) {
+            // Checked before anything is shown and before any account switch: a stale, late or foreign automatic
+            // ringing screen is dropped. A screen already on display keeps what it shows.
+            val accepted = parsedRequest.novaMayShowAutoRing {
+                novaForegroundRinging.acceptAutoOpen(
+                    token = autoToken,
+                    userId = parsedRequest.userId,
+                    conversationId = parsedRequest.conversationId,
+                    attemptId = intent.getStringExtra(EXTRA_NOVA_AUTO_ATTEMPT_ID),
+                )
+            }
+            if (!accepted) {
+                if (request == null) finish()
+                return false
+            }
+            // Caller data never reaches a frame without capture protection.
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            novaAutoSecureRequest = parsedRequest
+            // Single use: a recreated activity shows the same call as a normal incoming intent.
+            intent.removeExtra(EXTRA_NOVA_AUTO_TOKEN)
+            intent.removeExtra(EXTRA_NOVA_AUTO_ATTEMPT_ID)
         }
         val kept = parsedRequest.keepingRequestIdOf(request)
         // Stored in the intent too, so a recreated activity shows the same attempt.
@@ -211,6 +251,16 @@ abstract class CallActivity : BaseActivity() {
                             callActivityViewModel.isScreenshotCensoringConfigEnabled(request.userId).await()
                         )
                         callActivityViewModel.switchAccountIfNeeded(request.userId, switchAccountObserver)
+                    }
+                    // Nova foreground ringing: an automatic screen arriving in a running activity (same account)
+                    // set FLAG_SECURE up front; the account's setting decides again for it.
+                    val autoSecure = novaAutoSecureRequest
+                    LaunchedEffect(callActivityViewModel, autoSecure) {
+                        if (autoSecure != null) {
+                            setScreenshotPreventionFlag(
+                                callActivityViewModel.isScreenshotCensoringConfigEnabled(autoSecure.userId).await()
+                            )
+                        }
                     }
                     val commonTopAppBarViewModel = commonTopAppBarViewModel(
                         params = CommonTopAppBarParams(

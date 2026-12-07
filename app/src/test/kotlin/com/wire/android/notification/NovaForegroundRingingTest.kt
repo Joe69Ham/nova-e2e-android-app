@@ -19,8 +19,12 @@
 package com.wire.android.notification
 
 import android.app.NotificationManager
+import android.media.AudioManager
 import com.wire.android.calling.telecom.NovaTelecom
+import com.wire.android.config.TestDispatcherProvider
+import com.wire.android.framework.TestUser
 import com.wire.kalium.logic.CoreLogic
+import com.wire.kalium.logic.data.auth.AccountInfo
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
@@ -29,9 +33,10 @@ import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
 import com.wire.kalium.logic.feature.call.usecase.ObserveActiveCallsUseCase
+import com.wire.kalium.logic.feature.session.CurrentSessionResult
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -40,186 +45,367 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 
 class NovaForegroundRingingTest {
 
+    // The cases are passed by name only: the decision types are internal and must not appear in public signatures.
     @ParameterizedTest(name = "{0}")
-    @MethodSource("decisionCases")
-    fun `the decision opens the ringing screen only in the foreground for a new ringing attempt`(
-        @Suppress("UNUSED_PARAMETER") name: String,
-        input: NovaForegroundRingInput,
-        expected: NovaForegroundRingDecision,
-    ) {
+    @MethodSource("decisionCaseNames")
+    fun `the decision opens the ringing screen only for a new ringing attempt in a focused Nova window`(caseName: String) {
+        val (input, expected) = DECISION_CASES.getValue(caseName)
         assertEquals(expected, novaForegroundRingDecision(input))
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("ringCases")
-    fun `the screen opens only where the call notification would ring`(
-        @Suppress("UNUSED_PARAMETER") name: String,
-        notificationsEnabled: Boolean,
-        importance: Int?,
-        bypassesDnd: Boolean,
-        filter: Int,
-        callsFromAnyone: Boolean,
-        expected: Boolean,
-    ) {
-        assertEquals(expected, novaWouldCallNotificationRing(notificationsEnabled, importance, bypassesDnd, filter, callsFromAnyone))
+    @MethodSource("ringCaseNames")
+    fun `the screen opens only where the call notification would ring`(caseName: String) {
+        val (state, expected) = RING_CASES.getValue(caseName)
+        assertEquals(expected, novaWouldCallNotificationRing(state))
+    }
+
+    // Point 5 - one attempt, one start; reserved first, opened once shown
+
+    @Test
+    fun `a ringing attempt opens its ringing screen exactly once`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        // Posted again while the start is reserved: no second start.
+        assertFalse(ringing.maybeOpen(arrangement.request()))
+        ringing.onRingingScreenShown(USER, CONVERSATION)
+        ringing.onRingingScreenLeft()
+        // Brought back after leaving the screen, also with a new occurrence of the same Kalium attempt: no reopen.
+        assertFalse(ringing.maybeOpen(arrangement.request()))
+        assertFalse(ringing.maybeOpen(arrangement.request(occurrence = 2L)))
+
+        assertEquals(1, arrangement.launcher.opened.size)
     }
 
     @Test
-    fun `a ringing attempt in the foreground opens its ringing screen exactly once`() = runTest {
+    fun `the occurrence and the later Kalium attempt id are the same attempt`() = runTest {
         val arrangement = Arrangement()
-        val foregroundRinging = arrangement.arrange()
+        arrangement.endInfo = endInfo(attemptId = null)
+        val ringing = arrangement.arrange()
 
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request()))
-        // The notification is posted again (update, or brought back after leaving the screen): no second open.
-        assertFalse(foregroundRinging.maybeOpen(arrangement.request()))
-        assertFalse(foregroundRinging.maybeOpen(arrangement.request(occurrence = 2L)))
+        assertTrue(ringing.maybeOpen(arrangement.request(occurrence = 7L)))
+        ringing.onRingingScreenShown(USER, CONVERSATION)
+        ringing.onRingingScreenLeft()
+        arrangement.endInfo = endInfo(attemptId = "attempt-1")
 
-        verify(exactly = 1) { arrangement.launcher.open(USER.toString(), CONVERSATION.toString()) }
+        assertFalse(ringing.maybeOpen(arrangement.request(occurrence = 7L)))
+        assertEquals(1, arrangement.launcher.opened.size)
     }
 
     @Test
-    fun `a new attempt in the same conversation opens the ringing screen again`() = runTest {
+    fun `a new attempt after the call stopped ringing opens the ringing screen again`() = runTest {
         val arrangement = Arrangement()
-        val foregroundRinging = arrangement.arrange()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        ringing.onRingingScreenShown(USER, CONVERSATION)
+        ringing.onRingingScreenLeft()
 
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request()))
+        ringing.onCallStoppedRinging(USER, CONVERSATION)
         arrangement.endInfo = endInfo(attemptId = "attempt-2")
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request()))
 
-        verify(exactly = 2) { arrangement.launcher.open(USER.toString(), CONVERSATION.toString()) }
+        assertTrue(ringing.maybeOpen(arrangement.request(occurrence = 2L)))
+        assertEquals("attempt-2", arrangement.launcher.opened.last().attemptId)
     }
 
     @Test
-    fun `without a Kalium attempt id the ringing occurrence keeps it to one open`() = runTest {
+    fun `a failed start releases the reservation`() = runTest {
         val arrangement = Arrangement()
-        arrangement.endInfo = null
-        val foregroundRinging = arrangement.arrange()
+        val ringing = arrangement.arrange()
+        arrangement.launcher.failure = IllegalStateException("blocked")
+        assertFalse(ringing.maybeOpen(arrangement.request()))
 
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request(occurrence = 5L)))
-        assertFalse(foregroundRinging.maybeOpen(arrangement.request(occurrence = 5L)))
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request(occurrence = 6L)))
+        arrangement.launcher.failure = null
+        assertTrue(ringing.maybeOpen(arrangement.request()))
     }
 
     @Test
-    fun `an attempt that is no longer incoming in Kalium never opens`() = runTest {
-        listOf(CallStatus.ANSWERED, CallStatus.ESTABLISHED, CallStatus.REJECTED, CallStatus.MISSED, CallStatus.CLOSED).forEach { status ->
+    fun `a start that never showed is released after the timeout`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+
+        arrangement.environment.clock += NovaForegroundRinging.RESERVATION_TIMEOUT_MS
+        assertFalse(ringing.maybeOpen(arrangement.request()))
+        arrangement.environment.clock += 1
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+    }
+
+    @Test
+    fun `a blocked post does not use up the attempt`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        arrangement.environment.locked = true
+        assertFalse(ringing.maybeOpen(arrangement.request()))
+
+        arrangement.environment.locked = false
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+    }
+
+    // Points 2 and 4 - the received intent is checked before anything is shown
+
+    @Test
+    fun `the ringing screen accepts its own live reservation`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        val start = arrangement.launcher.opened.single()
+
+        assertTrue(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+    }
+
+    @Test
+    fun `an account switch after the start drops the automatic ringing screen`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        val start = arrangement.launcher.opened.single()
+
+        arrangement.environment.account = OTHER_USER
+
+        assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+        // Released: the token stays invalid, also after switching back.
+        arrangement.environment.account = USER
+        assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+    }
+
+    @Test
+    fun `a late start for a call that no longer rings is dropped`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        var stillRinging = true
+        assertTrue(ringing.maybeOpen(arrangement.request(stillRinging = { stillRinging })))
+        val start = arrangement.launcher.opened.single()
+
+        stillRinging = false
+
+        assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+    }
+
+    @Test
+    fun `a late start for a replaced or ended attempt is dropped`() = runTest {
+        listOf(endInfo(attemptId = "attempt-2"), endInfo(status = CallStatus.MISSED), null).forEach { later ->
             val arrangement = Arrangement()
-            arrangement.endInfo = endInfo(status = status)
-            assertFalse(arrangement.arrange().maybeOpen(arrangement.request()), status.name)
-            verify(exactly = 0) { arrangement.launcher.open(any(), any()) }
+            val ringing = arrangement.arrange()
+            assertTrue(ringing.maybeOpen(arrangement.request()))
+            val start = arrangement.launcher.opened.single()
+
+            arrangement.endInfo = later
+
+            assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
         }
     }
 
     @Test
-    fun `a call that left the incoming list never opens`() = runTest {
+    fun `an unknown or foreign token is dropped`() = runTest {
         val arrangement = Arrangement()
-        assertFalse(arrangement.arrange().maybeOpen(arrangement.request(stillRinging = false)))
-        verify(exactly = 0) { arrangement.launcher.open(any(), any()) }
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        val start = arrangement.launcher.opened.single()
+
+        assertFalse(ringing.acceptAutoOpen("unknown", USER, CONVERSATION, start.attemptId))
+        assertFalse(ringing.acceptAutoOpen(start.token, USER, OTHER_CONVERSATION, start.attemptId))
     }
 
     @Test
-    fun `an ongoing or outgoing call in another conversation keeps the old behaviour`() = runTest {
-        listOf(CallStatus.STARTED, CallStatus.ANSWERED, CallStatus.ESTABLISHED).forEach { status ->
+    fun `an expired token is dropped`() = runTest {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        val start = arrangement.launcher.opened.single()
+
+        arrangement.environment.clock += NovaForegroundRinging.RESERVATION_TIMEOUT_MS + 1
+        assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+    }
+
+    @Test
+    fun `an account switch before the start keeps the old behaviour`() = runTest {
+        val cached = Arrangement()
+        cached.environment.account = OTHER_USER
+        assertFalse(cached.arrange().maybeOpen(cached.request()))
+
+        val fresh = Arrangement()
+        fresh.currentSession = CurrentSessionResult.Success(AccountInfo.Valid(OTHER_USER))
+        assertFalse(fresh.arrange().maybeOpen(fresh.request()))
+
+        assertTrue(cached.launcher.opened.isEmpty() && fresh.launcher.opened.isEmpty())
+    }
+
+    // Point 1 - only a focused Nova window
+
+    @Test
+    fun `background, a window without focus or a locked device keep the old behaviour`() = runTest {
+        val cases: List<(FakeEnvironment) -> Unit> = listOf(
+            { it.visible = false },
+            { it.focused = false },
+            { it.locked = true },
+        )
+        cases.forEach { change ->
             val arrangement = Arrangement()
-            arrangement.activeCalls = listOf(call(CONVERSATION), call(OTHER_CONVERSATION, status))
-            assertFalse(arrangement.arrange().maybeOpen(arrangement.request()), status.name)
-            verify(exactly = 0) { arrangement.launcher.open(any(), any()) }
+            change(arrangement.environment)
+            assertFalse(arrangement.arrange().maybeOpen(arrangement.request()))
+            assertTrue(arrangement.launcher.opened.isEmpty())
+        }
+    }
+
+    // Point 6 - other calls, also across accounts, Telecom and shown ringing screens
+
+    @Test
+    fun `an ongoing or outgoing call on any account keeps the old behaviour`() = runTest {
+        listOf(USER, OTHER_USER).forEach { account ->
+            listOf(CallStatus.STARTED, CallStatus.ANSWERED, CallStatus.ESTABLISHED).forEach { status ->
+                val arrangement = Arrangement()
+                arrangement.activeCalls[account] = listOf(call(OTHER_CONVERSATION, status))
+                assertFalse(arrangement.arrange().maybeOpen(arrangement.request()), "$account $status")
+            }
         }
     }
 
     @Test
-    fun `a joinable group call in another conversation does not block the ringing screen`() = runTest {
+    fun `a joinable group call does not block the ringing screen`() = runTest {
         val arrangement = Arrangement()
-        arrangement.activeCalls = listOf(call(CONVERSATION), call(OTHER_CONVERSATION, CallStatus.STILL_ONGOING))
+        arrangement.activeCalls[OTHER_USER] = listOf(call(OTHER_CONVERSATION, CallStatus.STILL_ONGOING))
         assertTrue(arrangement.arrange().maybeOpen(arrangement.request()))
     }
 
     @Test
-    fun `a system call keeps the old behaviour`() = runTest {
-        val arrangement = Arrangement()
-        every { arrangement.environment.isSystemInCall() } returns true
-        assertFalse(arrangement.arrange().maybeOpen(arrangement.request()))
-        verify(exactly = 0) { arrangement.launcher.open(any(), any()) }
+    fun `read errors keep the old behaviour`() = runTest {
+        val attemptError = Arrangement()
+        every { attemptError.coreLogic.getSessionScope(USER).calls.getNovaCallEndInfo } throws IllegalStateException("db")
+        assertFalse(attemptError.arrange().maybeOpen(attemptError.request()))
+
+        val accountsError = Arrangement()
+        coEvery { accountsError.coreLogic.getGlobalScope().observeValidAccounts() } throws IllegalStateException("db")
+        assertFalse(accountsError.arrange().maybeOpen(accountsError.request()))
     }
 
     @Test
-    fun `a second call ringing while the first ringing screen is open does not replace it`() = runTest {
-        val arrangement = Arrangement()
-        val foregroundRinging = arrangement.arrange()
-        val firstKey = NovaTelecom.key(USER.toString(), CONVERSATION.toString())
-        val secondKey = NovaTelecom.key(USER.toString(), OTHER_CONVERSATION.toString())
-
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request(ringing = setOf(firstKey))))
-        assertFalse(
-            foregroundRinging.maybeOpen(
-                arrangement.request(conversation = OTHER_CONVERSATION, ringing = setOf(firstKey, secondKey))
-            )
+    fun `a Telecom call, a system call or a call screen in front keep the old behaviour`() = runTest {
+        val cases: List<(FakeEnvironment) -> Unit> = listOf(
+            { it.telecomOtherCall = true },
+            { it.systemInCall = true },
+            { it.callScreenInFront = true },
         )
-        // Once the first call stopped ringing, a later ringing call opens its own screen.
-        assertTrue(
-            foregroundRinging.maybeOpen(
-                arrangement.request(conversation = OTHER_CONVERSATION, occurrence = 3L, ringing = setOf(secondKey))
-            )
-        )
-        verify(exactly = 1) { arrangement.launcher.open(USER.toString(), OTHER_CONVERSATION.toString()) }
-    }
-
-    @Test
-    fun `background, locked, silenced or another account keep the old behaviour`() = runTest {
-        val cases: List<(Arrangement) -> NovaForegroundRingRequest> = listOf(
-            { every { it.environment.isAppVisible() } returns false; it.request() },
-            { every { it.environment.isDeviceLocked() } returns true; it.request() },
-            { every { it.environment.wouldIncomingCallRing(any()) } returns false; it.request() },
-            { it.request(currentSession = false) },
-        )
-        cases.forEach { case ->
+        cases.forEach { change ->
             val arrangement = Arrangement()
-            val request = case(arrangement)
-            assertFalse(arrangement.arrange().maybeOpen(request))
-            verify(exactly = 0) { arrangement.launcher.open(any(), any()) }
+            change(arrangement.environment)
+            assertFalse(arrangement.arrange().maybeOpen(arrangement.request()))
         }
     }
 
     @Test
-    fun `a blocked attempt is not marked as opened`() = runTest {
+    fun `a ringing screen opened by hand counts as shown`() = runTest {
         val arrangement = Arrangement()
-        val foregroundRinging = arrangement.arrange()
-        every { arrangement.environment.isDeviceLocked() } returns true
-        assertFalse(foregroundRinging.maybeOpen(arrangement.request()))
+        val ringing = arrangement.arrange()
+        ringing.onRingingScreenShown(USER, CONVERSATION)
+        ringing.onRingingScreenLeft()
 
-        every { arrangement.environment.isDeviceLocked() } returns false
-        assertTrue(foregroundRinging.maybeOpen(arrangement.request()))
+        assertFalse(ringing.maybeOpen(arrangement.request()))
+        assertTrue(arrangement.launcher.opened.isEmpty())
     }
 
     @Test
-    fun `a failing start of the ringing screen is reported as not opened`() = runTest {
+    fun `a second ringing call never replaces a shown or starting ringing screen`() = runTest {
         val arrangement = Arrangement()
-        every { arrangement.launcher.open(any(), any()) } throws IllegalStateException("blocked")
+        val ringing = arrangement.arrange()
+        val bothRinging = setOf(KEY, OTHER_KEY)
+
+        assertTrue(ringing.maybeOpen(arrangement.request(ringing = bothRinging)))
+        // While the first start is only reserved.
+        assertFalse(ringing.maybeOpen(arrangement.request(conversation = OTHER_CONVERSATION, ringing = bothRinging)))
+        // While the first ringing screen is shown.
+        ringing.onRingingScreenShown(USER, CONVERSATION)
+        assertFalse(ringing.maybeOpen(arrangement.request(conversation = OTHER_CONVERSATION, ringing = bothRinging)))
+        // Once that screen left, the other call may open its own.
+        ringing.onRingingScreenLeft()
+        assertTrue(ringing.maybeOpen(arrangement.request(conversation = OTHER_CONVERSATION, ringing = bothRinging)))
+    }
+
+    // Point 3 - only where the notification would ring
+
+    @Test
+    fun `a silenced call keeps the old behaviour`() = runTest {
+        val arrangement = Arrangement()
+        arrangement.environment.wouldRing = false
         assertFalse(arrangement.arrange().maybeOpen(arrangement.request()))
     }
 
+    @Test
+    fun `a call that left the incoming list or is not incoming in Kalium never opens`() = runTest {
+        val leftList = Arrangement()
+        assertFalse(leftList.arrange().maybeOpen(leftList.request(stillRinging = { false })))
+
+        listOf(CallStatus.ANSWERED, CallStatus.REJECTED, CallStatus.MISSED, CallStatus.CLOSED).forEach { status ->
+            val arrangement = Arrangement()
+            arrangement.endInfo = endInfo(status = status)
+            assertFalse(arrangement.arrange().maybeOpen(arrangement.request()), status.name)
+        }
+    }
+
+    @Test
+    fun `a call of another account never opens`() = runTest {
+        val arrangement = Arrangement()
+        assertFalse(arrangement.arrange().maybeOpen(arrangement.request(currentSession = false)))
+    }
+
+    private class FakeEnvironment : NovaForegroundRingEnvironment {
+        var visible = true
+        var focused = true
+        var callScreenInFront = false
+        var locked = false
+        var systemInCall = false
+        var telecomOtherCall = false
+        var wouldRing = true
+        var account: UserId? = USER
+        var clock = 1_000L
+
+        override fun isAppVisible() = visible
+        override fun isNovaWindowFocused() = focused
+        override fun isCallScreenInFront() = callScreenInFront
+        override fun isDeviceLocked() = locked
+        override fun isSystemInCall() = systemInCall
+        override fun hasOtherTelecomCall(callKey: String) = telecomOtherCall
+        override fun wouldIncomingCallRing(channelId: String) = wouldRing
+        override fun currentAccount() = account
+        override fun now() = clock
+    }
+
+    private class Start(val token: String, val attemptId: String?)
+
+    private class FakeLauncher : NovaIncomingScreenLauncher {
+        val opened = mutableListOf<Start>()
+        var failure: Throwable? = null
+
+        override fun open(userId: String, conversationId: String, token: String, attemptId: String?) {
+            failure?.let { throw it }
+            opened += Start(token, attemptId)
+        }
+    }
+
     private inner class Arrangement {
-        val environment = mockk<NovaForegroundRingEnvironment>()
-        val launcher = mockk<NovaIncomingScreenLauncher>(relaxed = true)
+        val environment = FakeEnvironment()
+        val launcher = FakeLauncher()
         val coreLogic = mockk<CoreLogic>()
         var endInfo: NovaCallEndInfo? = endInfo()
-        var activeCalls: List<Call> = listOf(call(CONVERSATION))
+        val activeCalls = mutableMapOf<UserId, List<Call>>(USER to listOf(call(CONVERSATION)), OTHER_USER to emptyList())
+        var currentSession: CurrentSessionResult = CurrentSessionResult.Success(AccountInfo.Valid(USER))
 
         init {
-            every { environment.isAppVisible() } returns true
-            every { environment.isDeviceLocked() } returns false
-            every { environment.isSystemInCall() } returns false
-            every { environment.wouldIncomingCallRing(any()) } returns true
-            every { coreLogic.getSessionScope(USER).calls.getNovaCallEndInfo } returns GetNovaCallEndInfoUseCase { conversationId, _ ->
-                endInfo.takeIf { conversationId == CONVERSATION || conversationId == OTHER_CONVERSATION }
-            }
-            every { coreLogic.getSessionScope(USER).calls.observeActiveCalls } returns object : ObserveActiveCallsUseCase {
-                override fun invoke(): Flow<List<Call>> = flowOf(activeCalls)
+            coEvery { coreLogic.getGlobalScope().session.currentSession() } answers { currentSession }
+            coEvery { coreLogic.getGlobalScope().observeValidAccounts() } returns flowOf(
+                listOf(TestUser.SELF_USER.copy(id = USER) to null, TestUser.SELF_USER.copy(id = OTHER_USER) to null)
+            )
+            listOf(USER, OTHER_USER).forEach { account ->
+                every { coreLogic.getSessionScope(account).calls.getNovaCallEndInfo } returns
+                        GetNovaCallEndInfoUseCase { _, _ -> endInfo }
+                every { coreLogic.getSessionScope(account).calls.observeActiveCalls } returns object : ObserveActiveCallsUseCase {
+                    override fun invoke(): Flow<List<Call>> = flowOf(activeCalls[account].orEmpty())
+                }
             }
         }
 
@@ -227,7 +413,7 @@ class NovaForegroundRingingTest {
             conversation: ConversationId = CONVERSATION,
             occurrence: Long = 1L,
             currentSession: Boolean = true,
-            stillRinging: Boolean = true,
+            stillRinging: () -> Boolean = { true },
             ringing: Set<String> = setOf(NovaTelecom.key(USER.toString(), conversation.toString())),
         ) = NovaForegroundRingRequest(
             userId = USER,
@@ -235,13 +421,15 @@ class NovaForegroundRingingTest {
             occurrence = occurrence,
             isCurrentSession = currentSession,
             channelId = "incoming",
-            isStillRinging = { stillRinging },
+            isStillRinging = stillRinging,
             ringingCallKeys = { ringing },
         )
 
         fun arrange() = NovaForegroundRinging(
             context = mockk(relaxed = true),
             currentScreenManager = mockk(relaxed = true),
+            focusedActivityTracker = mockk(relaxed = true),
+            dispatcherProvider = TestDispatcherProvider(),
             coreLogic = coreLogic,
             environment = environment,
             launcher = launcher,
@@ -250,8 +438,11 @@ class NovaForegroundRingingTest {
 
     companion object {
         private val USER = UserId("user", "domain")
+        private val OTHER_USER = UserId("other-user", "domain")
         private val CONVERSATION = ConversationId("conversation", "domain")
         private val OTHER_CONVERSATION = ConversationId("other-conversation", "domain")
+        private val KEY = NovaTelecom.key(USER.toString(), CONVERSATION.toString())
+        private val OTHER_KEY = NovaTelecom.key(USER.toString(), OTHER_CONVERSATION.toString())
 
         private fun endInfo(attemptId: String? = "attempt-1", status: CallStatus = CallStatus.INCOMING) = NovaCallEndInfo(
             attemptId = attemptId,
@@ -282,7 +473,9 @@ class NovaForegroundRingingTest {
         private val OPEN_INPUT = NovaForegroundRingInput(
             isCurrentSession = true,
             isAppVisible = true,
+            isWindowFocused = true,
             isDeviceLocked = false,
+            isStateKnown = true,
             isStillRinging = true,
             attemptStatus = CallStatus.INCOMING,
             attemptAlreadyOpened = false,
@@ -290,68 +483,64 @@ class NovaForegroundRingingTest {
             wouldNotificationRing = true,
         )
 
-        @JvmStatic
-        fun decisionCases(): List<Arguments> = listOf(
-            Arguments.of("foreground ringing call", OPEN_INPUT, NovaForegroundRingDecision.OPEN),
-            Arguments.of("unknown attempt status", OPEN_INPUT.copy(attemptStatus = null), NovaForegroundRingDecision.OPEN),
-            Arguments.of("other account", OPEN_INPUT.copy(isCurrentSession = false), NovaForegroundRingDecision.OTHER_ACCOUNT),
-            Arguments.of("app in background", OPEN_INPUT.copy(isAppVisible = false), NovaForegroundRingDecision.NOT_VISIBLE),
-            Arguments.of("device locked", OPEN_INPUT.copy(isDeviceLocked = true), NovaForegroundRingDecision.LOCKED),
-            Arguments.of("left incoming list", OPEN_INPUT.copy(isStillRinging = false), NovaForegroundRingDecision.NOT_RINGING),
-            Arguments.of("answered", OPEN_INPUT.copy(attemptStatus = CallStatus.ANSWERED), NovaForegroundRingDecision.NOT_RINGING),
-            Arguments.of("declined", OPEN_INPUT.copy(attemptStatus = CallStatus.REJECTED), NovaForegroundRingDecision.NOT_RINGING),
-            Arguments.of("missed", OPEN_INPUT.copy(attemptStatus = CallStatus.MISSED), NovaForegroundRingDecision.NOT_RINGING),
-            Arguments.of("already opened", OPEN_INPUT.copy(attemptAlreadyOpened = true), NovaForegroundRingDecision.ALREADY_OPENED),
-            Arguments.of("other call ongoing", OPEN_INPUT.copy(otherCallOngoing = true), NovaForegroundRingDecision.OTHER_CALL),
-            Arguments.of("would not ring", OPEN_INPUT.copy(wouldNotificationRing = false), NovaForegroundRingDecision.SILENCED),
+        private val DECISION_CASES: Map<String, Pair<NovaForegroundRingInput, NovaForegroundRingDecision>> = mapOf(
+            "focused foreground ringing call" to (OPEN_INPUT to NovaForegroundRingDecision.OPEN),
+            "other account" to (OPEN_INPUT.copy(isCurrentSession = false) to NovaForegroundRingDecision.OTHER_ACCOUNT),
+            "app in background" to (OPEN_INPUT.copy(isAppVisible = false) to NovaForegroundRingDecision.NOT_VISIBLE),
+            "window without focus" to (OPEN_INPUT.copy(isWindowFocused = false) to NovaForegroundRingDecision.NOT_FOCUSED),
+            "device locked" to (OPEN_INPUT.copy(isDeviceLocked = true) to NovaForegroundRingDecision.LOCKED),
+            "state unknown" to (OPEN_INPUT.copy(isStateKnown = false) to NovaForegroundRingDecision.UNKNOWN_STATE),
+            "left incoming list" to (OPEN_INPUT.copy(isStillRinging = false) to NovaForegroundRingDecision.NOT_RINGING),
+            "no Kalium entry" to (OPEN_INPUT.copy(attemptStatus = null) to NovaForegroundRingDecision.NOT_RINGING),
+            "answered" to (OPEN_INPUT.copy(attemptStatus = CallStatus.ANSWERED) to NovaForegroundRingDecision.NOT_RINGING),
+            "declined" to (OPEN_INPUT.copy(attemptStatus = CallStatus.REJECTED) to NovaForegroundRingDecision.NOT_RINGING),
+            "missed" to (OPEN_INPUT.copy(attemptStatus = CallStatus.MISSED) to NovaForegroundRingDecision.NOT_RINGING),
+            "already opened" to (OPEN_INPUT.copy(attemptAlreadyOpened = true) to NovaForegroundRingDecision.ALREADY_OPENED),
+            "other call ongoing" to (OPEN_INPUT.copy(otherCallOngoing = true) to NovaForegroundRingDecision.OTHER_CALL),
+            "would not ring" to (OPEN_INPUT.copy(wouldNotificationRing = false) to NovaForegroundRingDecision.SILENCED),
+        )
+
+        private val RINGING = NovaRingState(
+            notificationsEnabled = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            channelHasSound = true,
+            channelGroupBlocked = false,
+            ringerMode = AudioManager.RINGER_MODE_NORMAL,
+            streamVolume = 5,
+            channelBypassesDnd = false,
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALL,
+            dndAllowsCallsFromAnyone = false,
+        )
+        private val PRIORITY = RINGING.copy(interruptionFilter = NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        private val TOTAL_SILENCE = RINGING.copy(
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_NONE,
+            channelBypassesDnd = true,
+            dndAllowsCallsFromAnyone = true,
+        )
+        private val ALARMS_ONLY = TOTAL_SILENCE.copy(interruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALARMS)
+
+        private val RING_CASES: Map<String, Pair<NovaRingState, Boolean>> = mapOf(
+            "no do not disturb" to (RINGING to true),
+            "channel default importance" to (RINGING.copy(channelImportance = NotificationManager.IMPORTANCE_DEFAULT) to true),
+            "notifications off" to (RINGING.copy(notificationsEnabled = false) to false),
+            "channel low importance" to (RINGING.copy(channelImportance = NotificationManager.IMPORTANCE_LOW) to false),
+            "channel without sound" to (RINGING.copy(channelHasSound = false) to false),
+            "channel group blocked" to (RINGING.copy(channelGroupBlocked = true) to false),
+            "ringer silent" to (RINGING.copy(ringerMode = AudioManager.RINGER_MODE_SILENT) to false),
+            "ringer vibrate" to (RINGING.copy(ringerMode = AudioManager.RINGER_MODE_VIBRATE) to false),
+            "ring volume zero" to (RINGING.copy(streamVolume = 0) to false),
+            "filter unknown" to (RINGING.copy(interruptionFilter = NotificationManager.INTERRUPTION_FILTER_UNKNOWN) to false),
+            "priority blocks" to (PRIORITY to false),
+            "priority with channel bypass" to (PRIORITY.copy(channelBypassesDnd = true) to true),
+            "priority with calls from anyone" to (PRIORITY.copy(dndAllowsCallsFromAnyone = true) to true),
+            "total silence" to (TOTAL_SILENCE to false),
+            "alarms only" to (ALARMS_ONLY to false),
         )
 
         @JvmStatic
-        fun ringCases(): List<Arguments> = listOf(
-            Arguments.of(
-                "no do not disturb", true, NotificationManager.IMPORTANCE_HIGH, false,
-                NotificationManager.INTERRUPTION_FILTER_ALL, false, true
-            ),
-            Arguments.of(
-                "filter unknown", true, NotificationManager.IMPORTANCE_HIGH, false,
-                NotificationManager.INTERRUPTION_FILTER_UNKNOWN, false, true
-            ),
-            Arguments.of(
-                "notifications off", false, NotificationManager.IMPORTANCE_HIGH, false,
-                NotificationManager.INTERRUPTION_FILTER_ALL, false, false
-            ),
-            Arguments.of(
-                "channel missing", true, null, false,
-                NotificationManager.INTERRUPTION_FILTER_ALL, false, false
-            ),
-            Arguments.of(
-                "channel silent", true, NotificationManager.IMPORTANCE_LOW, false,
-                NotificationManager.INTERRUPTION_FILTER_ALL, false, false
-            ),
-            Arguments.of(
-                "channel default", true, NotificationManager.IMPORTANCE_DEFAULT, false,
-                NotificationManager.INTERRUPTION_FILTER_ALL, false, true
-            ),
-            Arguments.of(
-                "priority blocks", true, NotificationManager.IMPORTANCE_HIGH, false,
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY, false, false
-            ),
-            Arguments.of(
-                "priority bypass", true, NotificationManager.IMPORTANCE_HIGH, true,
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY, false, true
-            ),
-            Arguments.of(
-                "priority calls from anyone", true, NotificationManager.IMPORTANCE_HIGH, false,
-                NotificationManager.INTERRUPTION_FILTER_PRIORITY, true, true
-            ),
-            Arguments.of(
-                "total silence", true, NotificationManager.IMPORTANCE_HIGH, true,
-                NotificationManager.INTERRUPTION_FILTER_NONE, true, false
-            ),
-            Arguments.of(
-                "alarms only", true, NotificationManager.IMPORTANCE_HIGH, true,
-                NotificationManager.INTERRUPTION_FILTER_ALARMS, true, false
-            ),
-        )
+        fun decisionCaseNames(): List<String> = DECISION_CASES.keys.toList()
+
+        @JvmStatic
+        fun ringCaseNames(): List<String> = RING_CASES.keys.toList()
     }
 }

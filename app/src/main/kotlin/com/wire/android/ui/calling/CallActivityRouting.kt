@@ -46,6 +46,13 @@ internal fun CallActivityRequest.keepingRequestIdOf(previous: CallActivityReques
     }
 
 /**
+ * Nova foreground ringing: an automatically opened intent may only show a ringing screen that does not answer by
+ * itself, and only if its reservation confirms it ([confirm] is not asked otherwise).
+ */
+internal fun CallActivityRequest.novaMayShowAutoRing(confirm: () -> Boolean): Boolean =
+    screen == CallActivityScreen.Starting(StartingCallScreenType.Incoming) && !shouldAnswerCall && confirm()
+
+/**
  * The only parser for call routing intents.
  *
  * Both initial launch and [android.app.Activity.onNewIntent] go through this boundary, so a

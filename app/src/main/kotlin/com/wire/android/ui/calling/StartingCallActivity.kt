@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_CONVERSATION_ID
+import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_NOVA_AUTO_ATTEMPT_ID
+import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_NOVA_AUTO_TOKEN
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_REQUEST_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
@@ -100,11 +102,23 @@ class StartingCallActivity : CallActivity() {
     override fun onResume() {
         super.onResume()
         proximitySensorManager.registerListener()
+        // Nova foreground ringing: a ringing screen in front counts as shown for its attempt (auto or by hand).
+        val incoming = currentRequest()?.takeIf { it.screen == CallActivityScreen.Starting(StartingCallScreenType.Incoming) }
+        if (incoming != null) {
+            novaForegroundRinging.onRingingScreenShown(incoming.userId, incoming.conversationId)
+        } else {
+            novaForegroundRinging.onRingingScreenLeft()
+        }
     }
 
     override fun onPause() {
         super.onPause()
         proximitySensorManager.unRegisterListener()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        novaForegroundRinging.onRingingScreenLeft()
     }
 
     override fun onDestroy() {
@@ -158,4 +172,19 @@ fun getIncomingCallIntent(
     putExtra(EXTRA_CONVERSATION_ID, conversationId)
     putExtra(EXTRA_SCREEN_TYPE, StartingCallScreenType.Incoming.name)
     putExtra(EXTRA_SHOULD_ANSWER_CALL, shouldAnswerCall)
+}
+
+/**
+ * Nova foreground ringing: the incoming ringing screen opened automatically while the app is in front. It carries the
+ * reservation [token] and the Kalium attempt it was opened for; the activity checks both before it shows anything.
+ */
+fun getNovaAutoIncomingCallIntent(
+    context: Context,
+    conversationId: String,
+    userId: String,
+    token: String,
+    attemptId: String?,
+) = getIncomingCallIntent(context, conversationId, userId).apply {
+    putExtra(EXTRA_NOVA_AUTO_TOKEN, token)
+    attemptId?.let { putExtra(EXTRA_NOVA_AUTO_ATTEMPT_ID, it) }
 }

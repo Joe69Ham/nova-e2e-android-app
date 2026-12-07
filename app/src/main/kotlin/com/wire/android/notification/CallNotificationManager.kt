@@ -132,6 +132,7 @@ class CallNotificationManager @Inject constructor(
         }
         val removedConversations = previousCalls.keys - calls.map { it.conversationId }.toSet()
         removedConversations.forEach {
+            foregroundRinging.onCallStoppedRinging(userId, it)
             val key = NovaTelecom.key(userId.toString(), it.toString())
             // An answered call is tracked separately until Kalium reports it ended.
             if (!answeredKeys.contains(key)) {
