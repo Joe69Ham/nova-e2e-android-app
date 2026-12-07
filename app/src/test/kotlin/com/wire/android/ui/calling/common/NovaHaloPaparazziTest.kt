@@ -192,6 +192,16 @@ private val devices = listOf(
     "medium" to phone(width = 393, height = 852),
     "large" to phone(width = 440, height = 956),
     "tablet" to phone(width = 820, height = 1180, tablet = true),
+    // Promo only (werbung branch): 1080 x 2400 px at xxhdpi = 360 x 800 dp, for a sharp video.
+    "promo" to DeviceConfig(
+        screenWidth = 1080,
+        screenHeight = 2400,
+        xdpi = 480,
+        ydpi = 480,
+        orientation = ScreenOrientation.PORTRAIT,
+        density = Density.XXHIGH,
+        size = ScreenSize.NORMAL,
+    ),
 )
 
 private fun phone(width: Int, height: Int, tablet: Boolean = false): DeviceConfig = DeviceConfig(
