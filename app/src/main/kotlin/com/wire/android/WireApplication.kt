@@ -119,6 +119,9 @@ class WireApplication : BaseApp() {
     lateinit var currentScreenManager: CurrentScreenManager
 
     @Inject
+    lateinit var novaFocusedActivityTracker: com.wire.android.notification.NovaFocusedActivityTracker
+
+    @Inject
     lateinit var analyticsManager: Lazy<AnonymousAnalyticsManager>
 
     @Inject
@@ -381,6 +384,8 @@ class WireApplication : BaseApp() {
 
     @Suppress("EmptyFunctionBlock")
     private fun startActivityLifecycleCallback() {
+        // Nova E2E: which activity is resumed and focused, for the foreground ringing screen.
+        registerActivityLifecycleCallbacks(novaFocusedActivityTracker)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {

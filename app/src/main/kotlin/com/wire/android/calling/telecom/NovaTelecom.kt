@@ -65,6 +65,9 @@ object NovaTelecom {
     private val pending = mutableMapOf<String, IncomingRequest>()
     private val connections = mutableMapOf<String, NovaConnection>()
 
+    /** Rings Telecom refused (e.g. a managed call it cannot hold, an emergency call): shown as notification only. */
+    private val refusedKeys = mutableSetOf<String>()
+
     fun key(userId: String, conversationId: String) = "$userId|$conversationId"
 
     private fun handle(context: Context) =
@@ -107,9 +110,11 @@ object NovaTelecom {
         val permitted = runCatching { telecom?.isIncomingCallPermitted(handle) == true }.getOrDefault(false)
         if (telecom == null || !permitted) {
             appLogger.i("$TAG: incoming call not permitted by telecom, showing notification only")
+            if (telecom != null) refusedKeys.add(key)
             call.showIncomingCallUi()
             return
         }
+        refusedKeys.remove(key)
         val request = IncomingRequest(++nextRequestId, call)
         pending[key] = request
         val incomingExtras = Bundle().apply {
@@ -138,8 +143,21 @@ object NovaTelecom {
         return connection.takeIf { it.state == Connection.STATE_ACTIVE }
     }
 
+    /**
+     * Nova foreground ringing: another call is live in Telecom's view for this app (a connection of another
+     * conversation that is active, held or dialing), or Telecom refused this ring.
+     */
+    @Synchronized
+    fun hasOtherCall(key: String): Boolean =
+        key in refusedKeys || connections.any { (otherKey, connection) ->
+            otherKey != key && connection.state in LIVE_STATES
+        }
+
+    private val LIVE_STATES = setOf(Connection.STATE_ACTIVE, Connection.STATE_HOLDING, Connection.STATE_DIALING)
+
     @Synchronized
     fun endRinging(key: String) {
+        refusedKeys.remove(key)
         pending.remove(key)
         connections[key]?.takeIf {
             it.state == Connection.STATE_RINGING || it.state == Connection.STATE_INITIALIZING
@@ -151,6 +169,7 @@ object NovaTelecom {
     /** Disconnects any live connection for this conversation, including ACTIVE after hang-up. */
     @Synchronized
     fun endCall(key: String) {
+        refusedKeys.remove(key)
         pending.remove(key)
         connections[key]?.let { close(key, it, DisconnectCause.LOCAL) }
     }
@@ -173,6 +192,7 @@ object NovaTelecom {
         val extras = request?.callExtras() ?: return
         val key = extras.getString(EXTRA_CALL_KEY) ?: return
         if (pending[key]?.id == extras.getLong(EXTRA_REQUEST_ID)) {
+            refusedKeys.add(key)
             pending.remove(key)?.call?.showIncomingCallUi()
         }
     }
