@@ -47,9 +47,10 @@ fun incomingCallViewModel(conversationId: ConversationId): IncomingCallViewModel
     }
 
 @Composable
-fun outgoingCallViewModel(conversationId: ConversationId): OutgoingCallViewModel =
+fun outgoingCallViewModel(conversationId: ConversationId, requestId: String? = null): OutgoingCallViewModel =
     wireAssistedMetroViewModel<OutgoingCallViewModel, CallingManualViewModelFactory>(
-        instanceKey = "outgoing_$conversationId",
+        // One view model per start request: a new start never reuses an older attempt's (ended) state.
+        instanceKey = if (requestId == null) "outgoing_$conversationId" else "outgoing_${conversationId}_$requestId",
     ) { _ ->
         outgoingCallViewModel(conversationId)
     }

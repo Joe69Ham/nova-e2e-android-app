@@ -204,6 +204,39 @@ class NovaCallEndTest {
         )
     }
 
+    @Test
+    fun `a missed call shows the recorded end time, the classification time only without one`() {
+        val recorded = Instant.fromEpochMilliseconds(NOW_MS - 75_000)
+        val withEnd = novaCallEndForIncoming(
+            info(status = CallStatus.MISSED, cause = NovaCallEndCause.CANCELLED, storedAsMissed = true, endedTime = recorded),
+            sawRinging = true,
+            selfUserId = self,
+            now = now,
+        )
+        val withoutEnd = novaCallEndForIncoming(
+            info(status = CallStatus.MISSED, cause = NovaCallEndCause.CANCELLED, storedAsMissed = true),
+            sawRinging = true,
+            selfUserId = self,
+            now = now,
+        )
+
+        assertEquals(recorded, withEnd?.endedAt)
+        assertEquals(now, withoutEnd?.endedAt)
+    }
+
+    @Test
+    fun `a shown missed screen is withdrawn only when its own attempt was handled elsewhere`() {
+        val shown = NovaCallEndState(NovaCallEndKind.Missed, endedAt = now, selfUserId = self, attemptId = ATTEMPT)
+        val handled = info(status = CallStatus.MISSED, cause = NovaCallEndCause.CANCELLED, storedAsMissed = true)
+            .copy(answeredElsewhere = true)
+
+        assertTrue(novaCallEndWithdrawn(shown, handled))
+        assertFalse(novaCallEndWithdrawn(shown, handled.copy(attemptId = "newer-attempt")))
+        assertFalse(novaCallEndWithdrawn(shown, handled.copy(answeredElsewhere = false)))
+        assertFalse(novaCallEndWithdrawn(shown, null))
+        assertFalse(novaCallEndWithdrawn(shown.copy(kind = NovaCallEndKind.Ended), handled))
+    }
+
     // --- lock screen and new call -------------------------------------------------------------------------
 
     @Test

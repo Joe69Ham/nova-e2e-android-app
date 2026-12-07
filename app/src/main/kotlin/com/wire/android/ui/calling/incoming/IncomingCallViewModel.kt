@@ -27,7 +27,10 @@ import com.wire.android.di.metro.WireAssistedViewModelBinding
 import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
+import com.wire.android.ui.calling.common.NovaCallEndKind
+import com.wire.android.ui.calling.common.NovaCallEndState
 import com.wire.android.ui.calling.common.novaCallEndForIncoming
+import com.wire.android.ui.calling.common.novaCallEndWithdrawn
 import com.wire.android.ui.common.ActionsViewModel
 import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.CallStatus
@@ -39,6 +42,7 @@ import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
@@ -65,6 +69,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private val endCall: EndCallUseCase,
     private val servicesManager: ServicesManager,
     private val getNovaCallEndInfo: GetNovaCallEndInfoUseCase,
+    private val observeNovaCallEndInfo: ObserveNovaCallEndInfoUseCase,
     private val currentTimeProvider: CurrentTimeProvider = CurrentTimeProvider.Default,
 ) : ActionsViewModel<IncomingCallViewActions>() {
     @AssistedFactory
@@ -76,6 +81,7 @@ class IncomingCallViewModel @AssistedInject constructor(
     private var isAnswering = false
     /** The call was in the incoming list while this screen watched it, i.e. it rang here. */
     private var sawRinging = false
+    private var withdrawWatch: Job? = null
     private val observeEstablishedCallSharedFlow = MutableSharedFlow<ConversationId?>(replay = 1)
 
     var incomingCallState by mutableStateOf(IncomingCallState())
@@ -112,6 +118,7 @@ class IncomingCallViewModel @AssistedInject constructor(
                     if (incomingCallState.endScreen != null) {
                         // A new call rings in this conversation behind the shown end screen: it replaces the end
                         // screen (and its timer, which lives in that screen) and rings here again.
+                        withdrawWatch?.cancel()
                         incomingCallState = incomingCallState.copy(flowState = IncomingCallState.FlowState.Default, endScreen = null)
                     }
                 } else if (incomingCallState.flowState !is IncomingCallState.FlowState.CallClosed) {
@@ -125,7 +132,23 @@ class IncomingCallViewModel @AssistedInject constructor(
                     )
                     incomingCallState =
                         incomingCallState.copy(flowState = IncomingCallState.FlowState.CallClosed, endScreen = endScreen)
+                    endScreen?.let(::watchForHandledElsewhere)
                 }
+            }
+        }
+    }
+
+    /**
+     * A missed screen stays until a tap. If another own client answered or declined exactly this call and its signal
+     * arrives only after the close, the screen is withdrawn (it closes without content).
+     */
+    private fun watchForHandledElsewhere(shown: NovaCallEndState) {
+        withdrawWatch?.cancel()
+        if (shown.kind != NovaCallEndKind.Missed) return
+        withdrawWatch = viewModelScope.launch {
+            observeNovaCallEndInfo(conversationId).first { novaCallEndWithdrawn(shown, it) }
+            if (incomingCallState.endScreen == shown) {
+                incomingCallState = incomingCallState.copy(endScreen = shown.copy(withdrawn = true))
             }
         }
     }

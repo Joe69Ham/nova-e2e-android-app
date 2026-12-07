@@ -49,6 +49,7 @@ import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.WireActivity
 import com.wire.android.ui.calling.CallActivity
 import com.wire.android.ui.calling.getOutgoingCallIntent
+import com.wire.android.ui.calling.newOutgoingCallRequestId
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.theme.WireTheme
 import com.wire.android.util.deeplink.DeepLinkProcessor
@@ -141,8 +142,9 @@ val LocalNovaCallEndActive = compositionLocalOf { true }
  * Binding: [isCurrent] says whether [state] is still the screen's current end (a new call replaces it); together
  * with [LocalNovaCallEndActive] it gates the timer and every action.
  *
- * Privacy: the call window flags (show when locked, dismiss keyguard, turn screen on, keep screen on) are cleared
- * while this screen shows and set again if a new call replaces it. On a locked device nothing is shown: the
+ * Privacy: while this is the active end screen the activity clears the call window flags (show when locked,
+ * dismiss keyguard, turn screen on, keep screen on); the activity alone writes them, from its current content.
+ * On a locked device nothing is shown: the
  * screen closes at once, and the lock state is checked again on every resume (see [novaCallEndLockAction]).
  */
 @Composable
@@ -163,14 +165,14 @@ fun NovaCallEndHost(
     val deviceLocked: () -> Boolean = { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true }
     // Checked before the first frame (no name or photo is drawn on a locked device) and again on every resume.
     var lockAction by remember(state) { mutableStateOf(novaCallEndLockAction(deviceLocked())) }
-    DisposableEffect(activity) {
-        (activity as? CallActivity)?.cleanUpCallingFlagsForEndScreen()
-            ?: activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose {
-            // A new call replaced the end screen in this activity: it needs the call flags again.
-            if (!activity.isFinishing) {
-                (activity as? CallActivity)?.setUpCallingFlags(showWhenLocked = CallActivity.isIncomingCallIntent(activity.intent))
-            }
+    if (active) {
+        // Only the active (current) end screen tells the activity; the activity alone derives and writes the call
+        // window flags. Leaving this composition or becoming inactive only removes this screen's own registration.
+        DisposableEffect(activity) {
+            val owner = Any()
+            (activity as? CallActivity)?.onNovaEndScreenShown(owner)
+                ?: activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { (activity as? CallActivity)?.onNovaEndScreenGone(owner) }
         }
     }
     // Set while an action runs (the microphone prompt of Call back): the countdown pauses and nothing auto-closes.
@@ -188,7 +190,14 @@ fun NovaCallEndHost(
             // running instance would only reach this ended screen again; a finishing instance is not reused.
             if (mayAct()) {
                 activity.finishAndRemoveTask()
-                appContext.startActivity(getOutgoingCallIntent(appContext, conversationId.toString(), state.selfUserId.toString()))
+                appContext.startActivity(
+                    getOutgoingCallIntent(
+                        appContext,
+                        conversationId.toString(),
+                        state.selfUserId.toString(),
+                        requestId = newOutgoingCallRequestId(),
+                    )
+                )
             }
         },
         onPermissionDenied = {
@@ -223,7 +232,11 @@ fun NovaCallEndHost(
             }
         }
     }
-    if (lockAction == NovaCallEndLockAction.CloseAtOnce) {
+    if (state.withdrawn && active) {
+        // Another own client answered or declined this call after it was shown as missed: close, show nothing.
+        LaunchedEffect(state) { if (mayAct()) activity.finishAndRemoveTask() }
+    }
+    if (lockAction == NovaCallEndLockAction.CloseAtOnce || state.withdrawn) {
         NovaHaloBackdrop()
         return
     }

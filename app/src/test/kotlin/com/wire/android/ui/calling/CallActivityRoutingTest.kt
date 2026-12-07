@@ -13,6 +13,8 @@ import android.app.Application
 import android.content.Intent
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +79,40 @@ class CallActivityRoutingTest {
 
         requireNotNull(request)
         assertEquals(CallActivityScreen.Ongoing, request.screen)
+    }
+
+    @Test
+    fun givenANewOutgoingStart_whenParsed_thenItCarriesItsOwnRequestId() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val first = getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = newOutgoingCallRequestId())
+        val second = getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = newOutgoingCallRequestId())
+
+        val firstId = first.toCallActivityRequest(CallActivityDestination.STARTING, mapper)?.requestId
+        val secondId = second.toCallActivityRequest(CallActivityDestination.STARTING, mapper)?.requestId
+
+        assertNotNull(firstId)
+        assertNotNull(secondId)
+        assertNotEquals(firstId, secondId)
+    }
+
+    @Test
+    fun givenAReturnToTheCallIntent_whenParsed_thenItKeepsTheRequestIdOnScreen() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val onScreen = getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-1")
+            .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        val returning = getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID)
+            .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+
+        requireNotNull(returning)
+        assertNull(returning.requestId)
+        assertEquals("start-1", returning.keepingRequestIdOf(onScreen).requestId)
+        // A new start replaces it; another screen type does not inherit it.
+        val newStart = getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-2")
+            .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        assertEquals("start-2", requireNotNull(newStart).keepingRequestIdOf(onScreen).requestId)
+        val incoming = baseIntent().putExtra(CallActivity.EXTRA_SCREEN_TYPE, StartingCallScreenType.Incoming.name)
+            .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        assertNull(requireNotNull(incoming).keepingRequestIdOf(onScreen).requestId)
     }
 
     private fun baseIntent() = Intent()

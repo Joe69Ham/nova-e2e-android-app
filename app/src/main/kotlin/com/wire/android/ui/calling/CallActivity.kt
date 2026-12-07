@@ -96,6 +96,9 @@ abstract class CallActivity : BaseActivity() {
         const val EXTRA_USER_ID = "user_id"
         const val EXTRA_SCREEN_TYPE = "screen_type"
         const val EXTRA_SHOULD_ANSWER_CALL = "should_answer_call"
+
+        /** Nova: one id per outgoing start request, so a new start never lands in an older attempt's screen. */
+        const val EXTRA_REQUEST_ID = "nova_request_id"
         const val TAG = "CallActivity"
 
         fun isIncomingCallIntent(intent: Intent?): Boolean =
@@ -147,8 +150,11 @@ abstract class CallActivity : BaseActivity() {
             finish()
             return false
         }
+        val kept = parsedRequest.keepingRequestIdOf(request)
+        // Stored in the intent too, so a recreated activity shows the same attempt.
+        kept.requestId?.let { intent.putExtra(EXTRA_REQUEST_ID, it) }
         setIntent(intent)
-        request = parsedRequest
+        request = kept
         return true
     }
 
@@ -287,14 +293,31 @@ abstract class CallActivity : BaseActivity() {
         }
     }
 
-    /**
-     * Nova end screen: no call window flags stay while the end screen shows. Besides [cleanUpCallingFlags] this
-     * also drops FLAG_DISMISS_KEYGUARD, which the Android 8.0 path sets for an incoming call.
-     */
-    fun cleanUpCallingFlagsForEndScreen() {
-        cleanUpCallingFlags()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
-    }
+    /** The only writer of the call window flags while Nova end screens come and go (see [NovaCallWindowController]). */
+    private val novaCallWindow = NovaCallWindowController(
+        ops = object : NovaCallWindowOps {
+            override fun setWindowFlag(flag: Int, on: Boolean) {
+                if (on) window.addFlags(flag) else window.clearFlags(flag)
+            }
+
+            override fun setShowWhenLocked(on: Boolean) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) this@CallActivity.setShowWhenLocked(on)
+            }
+
+            override fun setTurnScreenOn(on: Boolean) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) this@CallActivity.setTurnScreenOn(on)
+            }
+        },
+        sdkInt = Build.VERSION.SDK_INT,
+        isIncomingCall = { isIncomingCallIntent(intent) },
+        isFinishing = { isFinishing },
+    )
+
+    /** The active Nova end screen [owner] is now the current content: the activity clears the call window flags. */
+    fun onNovaEndScreenShown(owner: Any) = novaCallWindow.onEndScreenShown(owner)
+
+    /** The end screen [owner] left; only if it was the current one are the flags derived again from the request. */
+    fun onNovaEndScreenGone(owner: Any) = novaCallWindow.onEndScreenGone(owner)
 
     private fun setScreenshotPreventionFlag(enabled: Boolean) {
         if (enabled) {

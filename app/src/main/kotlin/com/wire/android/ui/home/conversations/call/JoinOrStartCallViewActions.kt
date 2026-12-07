@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.wire.android.feature.analytics.AnonymousAnalyticsManagerImpl
 import com.wire.android.feature.analytics.model.AnalyticsEvent
 import com.wire.android.ui.calling.getOutgoingCallIntent
+import com.wire.android.ui.calling.newOutgoingCallRequestId
 import com.wire.android.ui.calling.ongoing.getOngoingCallIntent
 import com.wire.android.ui.common.HandleActions
 import com.wire.kalium.logic.data.id.ConversationId
@@ -40,7 +41,15 @@ fun Flow<JoinOrStartCallViewActions>.HandleActions() {
     HandleActions(this) { action ->
         when (action) {
             is JoinOrStartCallViewActions.InitiatedCall -> {
-                context.startActivity(getOutgoingCallIntent(context, action.conversationId.toString(), action.userId.toString()))
+                // A new start: its own request id, so it never lands in an older attempt's ended screen.
+                context.startActivity(
+                    getOutgoingCallIntent(
+                        context,
+                        action.conversationId.toString(),
+                        action.userId.toString(),
+                        requestId = newOutgoingCallRequestId(),
+                    )
+                )
                 AnonymousAnalyticsManagerImpl.sendEvent(event = AnalyticsEvent.CallInitiated)
             }
 

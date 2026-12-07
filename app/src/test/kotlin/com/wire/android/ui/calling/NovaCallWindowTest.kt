@@ -1,0 +1,157 @@
+/*
+ * Nova E2E
+ * Copyright (C) 2026 Avegando AI Labs LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see http://www.gnu.org/licenses/.
+ */
+package com.wire.android.ui.calling
+
+import android.os.Build
+import android.view.WindowManager
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
+
+class NovaCallWindowTest {
+
+    /** Records the effective window state like a real window would keep it. */
+    private class FakeWindow : NovaCallWindowOps {
+        val flags = mutableSetOf<Int>()
+        var showWhenLocked = false
+        var turnScreenOn = false
+
+        override fun setWindowFlag(flag: Int, on: Boolean) {
+            if (on) flags += flag else flags -= flag
+        }
+
+        override fun setShowWhenLocked(on: Boolean) {
+            showWhenLocked = on
+        }
+
+        override fun setTurnScreenOn(on: Boolean) {
+            turnScreenOn = on
+        }
+
+        /** Anything that could show this window over the keyguard or wake the screen. */
+        @Suppress("DEPRECATION")
+        fun exposesLockScreen(sdkInt: Int): Boolean {
+            val legacy = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED in flags ||
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON in flags
+            val modern = showWhenLocked || turnScreenOn
+            return WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON in flags ||
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD in flags ||
+                if (sdkInt >= Build.VERSION_CODES.O_MR1) modern else legacy
+        }
+    }
+
+    @Test
+    fun `an end screen clears every call flag, a call keeps them as before`() {
+        assertEquals(
+            NovaCallWindowFlags(keepScreenOn = false, showWhenLocked = false, turnScreenOn = false, dismissKeyguard = false),
+            novaCallWindowFlags(endScreenShown = true, incomingCall = true),
+        )
+        assertEquals(
+            NovaCallWindowFlags(keepScreenOn = true, showWhenLocked = true, turnScreenOn = true, dismissKeyguard = true),
+            novaCallWindowFlags(endScreenShown = false, incomingCall = true),
+        )
+        assertEquals(
+            NovaCallWindowFlags(keepScreenOn = true, showWhenLocked = false, turnScreenOn = true, dismissKeyguard = false),
+            novaCallWindowFlags(endScreenShown = false, incomingCall = false),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [Build.VERSION_CODES.O, Build.VERSION_CODES.O_MR1, Build.VERSION_CODES.TIRAMISU])
+    fun `applying the end screen flags leaves nothing that exposes the lock screen`(sdkInt: Int) {
+        val window = FakeWindow()
+        applyNovaCallWindowFlags(novaCallWindowFlags(endScreenShown = false, incomingCall = true), sdkInt, window)
+        assertTrue(window.exposesLockScreen(sdkInt))
+
+        applyNovaCallWindowFlags(novaCallWindowFlags(endScreenShown = true, incomingCall = true), sdkInt, window)
+
+        assertFalse(window.exposesLockScreen(sdkInt))
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [Build.VERSION_CODES.O, Build.VERSION_CODES.O_MR1])
+    fun `outgoing end screen, then incoming, then the incoming ends during the animation - flags stay cleared`(sdkInt: Int) {
+        val window = FakeWindow()
+        var incoming = false
+        val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { incoming }, isFinishing = { false })
+        val outgoingEnd = Any()
+        val incomingEnd = Any()
+
+        controller.onEndScreenShown(outgoingEnd)
+        assertFalse(window.exposesLockScreen(sdkInt))
+
+        // A new incoming call replaces the request; the outgoing end screen becomes inactive (leaving).
+        incoming = true
+        controller.onEndScreenGone(outgoingEnd)
+        assertTrue(window.exposesLockScreen(sdkInt), "the ringing call shows over the lock screen as before")
+
+        // The incoming call ends while the old content is still animating out.
+        controller.onEndScreenShown(incomingEnd)
+        assertFalse(window.exposesLockScreen(sdkInt))
+
+        // The old host finally leaves the composition: it must not bring the flags back.
+        controller.onEndScreenGone(outgoingEnd)
+        assertFalse(window.exposesLockScreen(sdkInt))
+        assertTrue(controller.endScreenShown)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [Build.VERSION_CODES.O, Build.VERSION_CODES.O_MR1])
+    fun `a new end screen registering before the old one leaves keeps the flags cleared`(sdkInt: Int) {
+        val window = FakeWindow()
+        val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { false })
+        val old = Any()
+        val new = Any()
+
+        controller.onEndScreenShown(old)
+        controller.onEndScreenShown(new)
+        controller.onEndScreenGone(old)
+
+        assertFalse(window.exposesLockScreen(sdkInt))
+    }
+
+    @Test
+    fun `a finishing activity does not restore the call flags when its end screen leaves`() {
+        val window = FakeWindow()
+        val sdkInt = Build.VERSION_CODES.O_MR1
+        val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { true })
+        val end = Any()
+
+        controller.onEndScreenShown(end)
+        controller.onEndScreenGone(end)
+
+        assertFalse(window.exposesLockScreen(sdkInt))
+    }
+
+    @Test
+    fun `a new call replacing the end screen in the same content gets its call flags back`() {
+        val window = FakeWindow()
+        val sdkInt = Build.VERSION_CODES.O_MR1
+        val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { false })
+        val missed = Any()
+
+        controller.onEndScreenShown(missed)
+        controller.onEndScreenGone(missed)
+
+        assertTrue(window.exposesLockScreen(sdkInt))
+        assertFalse(controller.endScreenShown)
+    }
+}

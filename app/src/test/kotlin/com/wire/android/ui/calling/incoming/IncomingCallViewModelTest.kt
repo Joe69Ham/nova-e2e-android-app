@@ -37,6 +37,7 @@ import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import io.mockk.MockKAnnotations
@@ -93,6 +94,7 @@ class IncomingCallViewModelTest {
         lateinit var servicesManager: ServicesManager
 
         var novaCallEndInfo: NovaCallEndInfo? = null
+        val observedEndInfo = MutableStateFlow<NovaCallEndInfo?>(null)
 
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
@@ -129,6 +131,7 @@ class IncomingCallViewModelTest {
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
             getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+            observeNovaCallEndInfo = ObserveNovaCallEndInfoUseCase { observedEndInfo },
             currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },
         )
     }
@@ -425,6 +428,52 @@ class IncomingCallViewModelTest {
         advanceUntilIdle()
         assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
     }
+
+    @Test
+    fun `given another own client declined before the close, when the call leaves the list, then no missed screen shows`() =
+        runTest {
+            val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED).copy(answeredElsewhere = true))
+
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertNull(viewModel.incomingCallState.endScreen)
+        }
+
+    @Test
+    fun `given a shown missed screen, when another own client's decline arrives after the close, then the screen is withdrawn`() =
+        runTest {
+            val missed = endInfo(status = CallStatus.MISSED)
+            val arrangement = Arrangement().withEndInfo(missed)
+            arrangement.observedEndInfo.value = missed
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            calls.value = emptyList()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.incomingCallState.endScreen?.withdrawn)
+
+            arrangement.observedEndInfo.value = missed.copy(answeredElsewhere = true)
+            advanceUntilIdle()
+
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            assertEquals(true, viewModel.incomingCallState.endScreen?.withdrawn)
+        }
+
+    @Test
+    fun `given a shown missed screen, when an older attempt is reported handled elsewhere, then the screen stays`() =
+        runTest {
+            val missed = endInfo(status = CallStatus.MISSED)
+            val arrangement = Arrangement().withEndInfo(missed)
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            calls.value = emptyList()
+            advanceUntilIdle()
+
+            arrangement.observedEndInfo.value = missed.copy(attemptId = "another-attempt", answeredElsewhere = true)
+            advanceUntilIdle()
+
+            assertEquals(false, viewModel.incomingCallState.endScreen?.withdrawn)
+        }
 
     @Test
     fun `given the user declined on this screen, then no end screen shows`() = runTest {

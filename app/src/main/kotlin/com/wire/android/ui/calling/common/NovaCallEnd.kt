@@ -82,7 +82,8 @@ fun novaCallEndKind(facts: NovaCallEndFacts): NovaCallEndKind? = when {
 
 /**
  * A shown end screen. [durationMs] is set for [NovaCallEndKind.Ended] (first established until the recorded end),
- * [endedAt] is the moment the screen classified the end (time of day for [NovaCallEndKind.Missed]).
+ * [endedAt] is the recorded end of the attempt, else the moment the screen classified it (time of day for
+ * [NovaCallEndKind.Missed]).
  * [selfUserId] is the account that opens the conversation or calls back; [attemptId] the call attempt shown.
  */
 data class NovaCallEndState(
@@ -91,6 +92,8 @@ data class NovaCallEndState(
     val selfUserId: UserId,
     val durationMs: Long? = null,
     val attemptId: String? = null,
+    /** Another own client answered or declined this call after it was shown: the screen closes without content. */
+    val withdrawn: Boolean = false,
 )
 
 /** Ended, declined and no answer close by themselves 2.5 s after they became visible. */
@@ -152,6 +155,13 @@ fun novaCallEndLockAction(deviceLocked: Boolean): NovaCallEndLockAction =
 /** Re-check on resume: a screen that once had to close for the lock stays closed, even after an unlock. */
 fun novaCallEndLockStays(current: NovaCallEndLockAction, deviceLocked: Boolean): NovaCallEndLockAction =
     if (current == NovaCallEndLockAction.CloseAtOnce) current else novaCallEndLockAction(deviceLocked)
+
+/**
+ * A shown missed screen and a newer snapshot of the same attempt: true when another own client has since answered or
+ * declined it, so the screen must close.
+ */
+fun novaCallEndWithdrawn(shown: NovaCallEndState, latest: NovaCallEndInfo?): Boolean =
+    shown.kind == NovaCallEndKind.Missed && latest != null && latest.attemptId == shown.attemptId && latest.answeredElsewhere
 
 /** What a new call in the same conversation does to a shown end screen. */
 enum class NovaCallEndNewCall {
@@ -253,7 +263,8 @@ private val answeredStatuses = setOf(CallStatus.ANSWERED, CallStatus.ESTABLISHED
 
 private fun NovaCallEndInfo.toState(kind: NovaCallEndKind, selfUserId: UserId, now: Instant) = NovaCallEndState(
     kind = kind,
-    endedAt = now,
+    // The recorded end of this attempt (time of day of a missed call); the moment of classification if none.
+    endedAt = endedTime ?: now,
     selfUserId = selfUserId,
     // From the first established time to the recorded end (the screen may notice it a little later).
     durationMs = establishedTime?.takeIf { kind == NovaCallEndKind.Ended }

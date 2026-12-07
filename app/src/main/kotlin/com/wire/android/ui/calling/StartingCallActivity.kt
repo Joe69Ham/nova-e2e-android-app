@@ -25,12 +25,14 @@ import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.navigation.style.TransitionAnimationType
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_CONVERSATION_ID
+import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_REQUEST_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_USER_ID
@@ -38,6 +40,7 @@ import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.incoming.IncomingCallScreen
 import com.wire.android.ui.calling.ongoing.getOngoingCallIntent
 import com.wire.android.ui.calling.outgoing.OutgoingCallScreen
+import java.util.UUID
 
 /**
  * Activity that handles starting call screens, Incoming and Outgoing
@@ -69,15 +72,19 @@ class StartingCallActivity : CallActivity() {
             CompositionLocalProvider(LocalNovaCallEndActive provides (transition.targetState == EnterExitState.Visible)) {
                 when (screenType) {
                     StartingCallScreenType.Outgoing -> {
-                        OutgoingCallScreen(conversationId = request.conversationId) {
-                            getOngoingCallIntent(
-                                this@StartingCallActivity,
-                                request.conversationId.toString(),
-                                request.userId.toString(),
-                            ).run {
-                                this@StartingCallActivity.startActivity(this)
+                        // A new start request (new id) gets its own view model and composition; the old attempt's
+                        // screen, timer and actions leave with the old key.
+                        key(request.requestId) {
+                            OutgoingCallScreen(conversationId = request.conversationId, requestId = request.requestId) {
+                                getOngoingCallIntent(
+                                    this@StartingCallActivity,
+                                    request.conversationId.toString(),
+                                    request.userId.toString(),
+                                ).run {
+                                    this@StartingCallActivity.startActivity(this)
+                                }
+                                this@StartingCallActivity.finishAndRemoveTask()
                             }
-                            this@StartingCallActivity.finishAndRemoveTask()
                         }
                     }
 
@@ -121,12 +128,18 @@ fun getOutgoingCallIntent(
     context: Context,
     conversationId: String,
     userId: String,
+    /** Set only for a new start (see [newOutgoingCallRequestId]); "return to the call" intents leave it out. */
+    requestId: String? = null,
 ) = Intent(context, StartingCallActivity::class.java).apply {
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     putExtra(EXTRA_USER_ID, userId)
     putExtra(EXTRA_CONVERSATION_ID, conversationId)
     putExtra(EXTRA_SCREEN_TYPE, StartingCallScreenType.Outgoing.name)
+    requestId?.let { putExtra(EXTRA_REQUEST_ID, it) }
 }
+
+/** A fresh id for a new outgoing start request. */
+fun newOutgoingCallRequestId(): String = UUID.randomUUID().toString()
 
 fun getIncomingCallIntent(
     context: Context,

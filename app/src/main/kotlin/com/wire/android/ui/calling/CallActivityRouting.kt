@@ -20,6 +20,8 @@ data class CallActivityRequest(
     val conversationId: ConversationId,
     val screen: CallActivityScreen,
     val shouldAnswerCall: Boolean,
+    /** Identifies one outgoing start request (kept across recreation with the intent); null for other intents. */
+    val requestId: String? = null,
 )
 
 sealed interface CallActivityScreen {
@@ -31,6 +33,17 @@ enum class CallActivityDestination {
     STARTING,
     ONGOING,
 }
+
+/**
+ * A "return to the call" intent carries no request id. For the same conversation and screen it keeps the id of the
+ * request on screen, so it shows that attempt's view model instead of starting a fresh one.
+ */
+internal fun CallActivityRequest.keepingRequestIdOf(previous: CallActivityRequest?): CallActivityRequest =
+    if (requestId == null && previous?.requestId != null && previous.conversationId == conversationId && previous.screen == screen) {
+        copy(requestId = previous.requestId)
+    } else {
+        this
+    }
 
 /**
  * The only parser for call routing intents.
@@ -61,6 +74,7 @@ internal fun Intent.toCallActivityRequest(
                 conversationId = qualifiedIdMapper.fromStringToQualifiedID(conversationId),
                 screen = screen,
                 shouldAnswerCall = getBooleanExtra(CallActivity.EXTRA_SHOULD_ANSWER_CALL, false),
+                requestId = getStringExtra(CallActivity.EXTRA_REQUEST_ID),
             )
         }.getOrNull()
     }
