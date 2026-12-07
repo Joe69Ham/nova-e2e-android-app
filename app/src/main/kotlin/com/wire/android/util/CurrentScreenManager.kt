@@ -1,6 +1,7 @@
 /*
  * Wire
  * Copyright (C) 2024 Wire Swiss GmbH
+ * Nova E2E changes: Copyright (C) 2026 Avegando AI Labs LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -54,7 +55,7 @@ import dev.zacsweers.metro.SingleIn
 @OptIn(ExperimentalCoroutinesApi::class)
 @SingleIn(AppScope::class)
 class CurrentScreenManager @Inject constructor(
-    screenStateObserver: ScreenStateObserver
+    private val screenStateObserver: ScreenStateObserver
 ) : DefaultLifecycleObserver {
 
     private var stopAnalyticsView: (String) -> Unit = AnonymousAnalyticsManagerImpl::stopView
@@ -102,6 +103,12 @@ class CurrentScreenManager @Inject constructor(
      * the app is considered to be on the background, but **still visible and working** fine.
      */
     fun isAppVisibleFlow(): StateFlow<Boolean> = isApplicationVisibleFlow
+
+    /**
+     * Nova E2E: right now an activity of the app is started and the screen is on, the same two inputs that
+     * [observeCurrentScreen] combines. Read once (e.g. when an incoming call starts ringing).
+     */
+    fun isAppVisibleWithScreenOn(): Boolean = isApplicationVisibleFlow.value && screenStateObserver.screenStateFlow.value
 
     override fun onStart(owner: LifecycleOwner) {
         super.onStart(owner)
