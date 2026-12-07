@@ -19,9 +19,15 @@ package com.wire.android.ui.calling
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +37,8 @@ import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_REQUEST_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_USER_ID
+import com.wire.android.navigation.style.TransitionAnimationType
+import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.incoming.IncomingCallScreen
 import com.wire.android.ui.calling.ongoing.getOngoingCallIntent
 import com.wire.android.ui.calling.outgoing.OutgoingCallScreen
@@ -45,20 +53,25 @@ import java.util.UUID
  * @see IncomingCallScreen
  * @see OutgoingCallScreen
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalAnimationApi::class)
 class StartingCallActivity : CallActivity() {
     override val destination: CallActivityDestination = CallActivityDestination.STARTING
 
     @Composable
     override fun Content(request: CallActivityRequest) {
-        // No animated switch (Codex R4): content that is leaving must never create a view model, start or answer a
-        // call, or show personal data. Each slot is keyed by and uses only the immutable request it was made for,
-        // so a new request replaces the old slot at once, and exactly one slot is ever composed.
-        Box(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
-            composedStartingSlots(request).forEach { slot ->
-                key(slot) {
-                    StartingCallSlotContent(slot)
-                }
+        val slot = startingCallSlot(request) ?: return
+        // The original switch animation (as before Nova): POP_UP when the screen type changes, none otherwise.
+        // The target is the whole immutable request (slot); each slot's content uses only its own slot. A leaving slot
+        // (not the target) is inactive: it never creates a view model, starts or answers a call, asks for permissions,
+        // registers its end screen or reports drawn content, and its end screen draws only the backdrop.
+        AnimatedContent(
+            targetState = slot,
+            transitionSpec = { novaStartingSlotTransform(initialState, targetState) },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            label = slot.type.name
+        ) { shownSlot ->
+            CompositionLocalProvider(LocalNovaCallEndActive provides (transition.targetState == EnterExitState.Visible)) {
+                StartingCallSlotContent(shownSlot)
             }
         }
     }
@@ -70,8 +83,8 @@ class StartingCallActivity : CallActivity() {
             finishAndRemoveTask()
         }
         when (slot.type) {
-            // Only an outgoing slot creates the outgoing view model (which starts the call); its own request id
-            // keeps a new start apart from an older attempt.
+            // Only an outgoing slot creates the outgoing view model (which starts the call), keyed by its own request
+            // id; a leaving slot only reads the view model it already created.
             StartingCallScreenType.Outgoing ->
                 OutgoingCallScreen(conversationId = slot.conversationId, requestId = slot.requestId, onCallAccepted = openOngoingCall)
 
@@ -99,6 +112,23 @@ class StartingCallActivity : CallActivity() {
         super.onDestroy()
     }
 }
+
+/** The original transition of this activity: POP_UP in and out. */
+internal fun novaStartingCallPopUp(): ContentTransform =
+    TransitionAnimationType.POP_UP.enterTransition.togetherWith(
+        TransitionAnimationType.POP_UP.exitTransition
+    )
+
+/**
+ * As before Nova the content only animated when the screen type changed; a new request of the same type (other
+ * conversation or request id) switches at once, as the old single content showed the new request at once.
+ */
+internal fun novaStartingSlotTransform(initial: StartingCallSlot, target: StartingCallSlot): ContentTransform =
+    if (initial.type == target.type) {
+        EnterTransition.None togetherWith ExitTransition.None
+    } else {
+        novaStartingCallPopUp()
+    }
 
 fun getOutgoingCallIntent(
     context: Context,

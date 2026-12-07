@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ import com.wire.android.ui.common.R as commonR
 import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
+import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.common.NovaCallEndHost
 import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
 import com.wire.android.ui.calling.common.NovaHaloButton
@@ -71,6 +73,7 @@ import com.wire.android.ui.calling.common.rememberCallingCameraClick
 import com.wire.android.ui.calling.common.ringingSubtitle
 import com.wire.android.ui.calling.common.SharedCallingViewModel
 import com.wire.android.ui.calling.incomingCallViewModel
+import com.wire.android.ui.calling.novaSlotMayAutoAnswer
 import com.wire.android.ui.calling.sharedCallingViewModel
 import com.wire.android.ui.calling.model.CallState
 import com.wire.android.ui.calling.model.ConversationName
@@ -112,6 +115,8 @@ fun IncomingCallScreen(
 ) {
     val activity = LocalActivity.current
     val context = LocalContext.current
+    val slotActive = LocalNovaCallEndActive.current
+    val currentSlotActive by rememberUpdatedState(slotActive)
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var showMicExplanation by remember { mutableStateOf(false) }
@@ -163,6 +168,8 @@ fun IncomingCallScreen(
     )
 
     fun beginAccept() {
+        // A leaving slot never asks for the microphone or accepts.
+        if (!currentSlotActive) return
         // Bind this Accept to the call ringing now, before any prompt or unlock.
         if (!incomingCallViewModel.beginAccept()) return
         val hasPermission = ContextCompat.checkSelfPermission(
@@ -247,8 +254,9 @@ fun IncomingCallScreen(
         microphoneStoredResult = store?.microphonePromptResult()?.first() ?: MicrophoneStoredResult.Undecided
         microphonePromptLoaded = true
     }
-    LaunchedEffect(shouldTryToAnswerCallAutomatically, microphonePromptLoaded) {
-        if (shouldTryToAnswerCallAutomatically && microphonePromptLoaded) {
+    LaunchedEffect(shouldTryToAnswerCallAutomatically, microphonePromptLoaded, slotActive) {
+        // Only the active slot (AnimatedContent target) answers by itself; a leaving one never does.
+        if (novaSlotMayAutoAnswer(shouldTryToAnswerCallAutomatically, slotActive) && microphonePromptLoaded) {
             appLogger.d("IncomingCall - Trying to automatically accept the call")
             beginAccept()
         }

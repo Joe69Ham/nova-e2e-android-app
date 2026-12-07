@@ -11,6 +11,10 @@ package com.wire.android.ui.calling
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
+import com.wire.android.navigation.style.TransitionAnimationType
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -116,7 +120,7 @@ class CallActivityRoutingTest {
     }
 
     @Test
-    fun givenAnOutgoingStartThenAnIncomingCallOfTheSameConversation_whenSwitching_thenNothingStartsOrAnswers() {
+    fun givenAnOutgoingStartThenAnIncomingCallOfTheSameConversation_whenSwitchingDuringTheAnimation_thenNothingStartsOrAnswers() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val outgoing = requireNotNull(
             getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-1")
@@ -127,35 +131,76 @@ class CallActivityRoutingTest {
                 .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
                 ?.keepingRequestIdOf(outgoing)
         )
+        val leavingSlot = requireNotNull(startingCallSlot(outgoing))
+        val targetSlot = requireNotNull(startingCallSlot(incoming))
 
-        val before = composedStartingSlots(outgoing)
-        val after = composedStartingSlots(incoming)
-
-        // Exactly one slot per request, made only from that request; the old outgoing slot is not composed any more.
-        assertEquals(1, before.size)
-        assertEquals(1, after.size)
-        assertEquals(true, before.single().startsOutgoingCall)
-        assertEquals(false, after.single().startsOutgoingCall)
-        assertEquals(false, after.single().answersAutomatically)
-        assertNull(after.single().requestId)
-        assertNotEquals(before.single(), after.single())
+        // Two different AnimatedContent targets: each slot keeps only its own request.
+        assertNotEquals(leavingSlot, targetSlot)
+        assertEquals("start-1", leavingSlot.requestId)
+        assertNull(targetSlot.requestId)
+        // The leaving outgoing slot is inactive: no auto-answer, no drawn report.
+        assertEquals(false, novaSlotMayAutoAnswer(leavingSlot.shouldAnswerCall, active = false))
+        assertEquals(false, novaSlotMayReportDrawn(active = false))
+        // The new incoming slot did not ask to answer, so even active it does not answer by itself.
+        assertEquals(false, targetSlot.startsOutgoingCall)
+        assertEquals(false, novaSlotMayAutoAnswer(targetSlot.shouldAnswerCall, active = true))
+        // The type changed, so the original POP_UP animation runs.
+        val transform = novaStartingSlotTransform(leavingSlot, targetSlot)
+        assertEquals(TransitionAnimationType.POP_UP.enterTransition, transform.targetContentEnter)
+        assertEquals(TransitionAnimationType.POP_UP.exitTransition, transform.initialContentExit)
     }
 
     @Test
-    fun givenAnIncomingRequestThatAsksToAnswer_thenOnlyItsOwnSlotAnswers() {
+    fun givenAnIncomingRequestThatAsksToAnswer_thenOnlyItsActiveSlotAnswers() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val answering = requireNotNull(
-            getIncomingCallIntent(context, CONVERSATION_ID, USER_ID, shouldAnswerCall = true)
-                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
-        )
-        val outgoing = requireNotNull(
-            getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-2")
-                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+            startingCallSlot(
+                requireNotNull(
+                    getIncomingCallIntent(context, CONVERSATION_ID, USER_ID, shouldAnswerCall = true)
+                        .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+                )
+            )
         )
 
-        assertEquals(true, composedStartingSlots(answering).single().answersAutomatically)
-        assertEquals(false, composedStartingSlots(outgoing).single().answersAutomatically)
-        assertEquals(emptyList<StartingCallSlot>(), composedStartingSlots(answering.copy(screen = CallActivityScreen.Ongoing)))
+        assertEquals(true, answering.answersAutomatically)
+        assertEquals(true, novaSlotMayAutoAnswer(answering.shouldAnswerCall, active = true))
+        assertEquals(false, novaSlotMayAutoAnswer(answering.shouldAnswerCall, active = false))
+        assertNull(startingCallSlot(baseIntent().toCallActivityRequest(CallActivityDestination.ONGOING, mapper)!!))
+    }
+
+    @Test
+    fun givenLeavingCallContent_thenItNeverReportsADrawnFrame() {
+        assertEquals(false, novaSlotMayReportDrawn(active = false))
+        assertEquals(true, novaSlotMayReportDrawn(active = true))
+    }
+
+    @Test
+    fun givenTheScreenTypeChanges_thenTheTransitionIsTheOriginalPopUp() {
+        val original = TransitionAnimationType.POP_UP.enterTransition.togetherWith(TransitionAnimationType.POP_UP.exitTransition)
+        val restored = novaStartingCallPopUp()
+
+        assertEquals(original.targetContentEnter, restored.targetContentEnter)
+        assertEquals(original.initialContentExit, restored.initialContentExit)
+        assertEquals(original.targetContentZIndex, restored.targetContentZIndex)
+    }
+
+    @Test
+    fun givenANewRequestOfTheSameScreenType_thenItSwitchesWithoutAnimationAsBefore() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val first = requireNotNull(
+            startingCallSlot(
+                requireNotNull(
+                    getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-1")
+                        .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+                )
+            )
+        )
+        val second = first.copy(requestId = "start-2")
+
+        val transform = novaStartingSlotTransform(first, second)
+
+        assertEquals(EnterTransition.None, transform.targetContentEnter)
+        assertEquals(ExitTransition.None, transform.initialContentExit)
     }
 
     private fun baseIntent() = Intent()

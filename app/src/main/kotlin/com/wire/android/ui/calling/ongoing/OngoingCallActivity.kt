@@ -20,15 +20,20 @@ package com.wire.android.ui.calling.ongoing
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.ExperimentalAnimationApi
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.di.metro.wireApplicationGraph
+import com.wire.android.navigation.style.TransitionAnimationType
+import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.calling.CallActivity
@@ -48,7 +53,7 @@ import dev.zacsweers.metro.Inject
  *
  * @see OngoingCallScreen
  */
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class, ExperimentalAnimationApi::class)
 class OngoingCallActivity : CallActivity() {
     @Inject
     lateinit var servicesManager: ServicesManager
@@ -70,11 +75,20 @@ class OngoingCallActivity : CallActivity() {
                 servicesManager.startCallServiceToAnswer(request.userId, request.conversationId)
             }
         }
-        // No animated switch (Codex R4): an old conversation's screen leaves at once and never shows its end screen
-        // while the next call's window flags apply.
-        Box(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
-            key(request.conversationId) {
-                OngoingCallScreen(request.conversationId)
+        AnimatedContent(
+            targetState = request.conversationId,
+            transitionSpec = {
+                TransitionAnimationType.POP_UP.enterTransition.togetherWith(
+                    TransitionAnimationType.POP_UP.exitTransition
+                )
+            },
+            modifier = Modifier.semantics { testTagsAsResourceId = true },
+            label = TAG
+        ) { conversationId ->
+            // The leaving conversation is inactive: its end screen draws only the backdrop and registers nothing,
+            // and its content reports no drawn frame.
+            CompositionLocalProvider(LocalNovaCallEndActive provides (transition.targetState == EnterExitState.Visible)) {
+                OngoingCallScreen(conversationId)
             }
         }
     }
