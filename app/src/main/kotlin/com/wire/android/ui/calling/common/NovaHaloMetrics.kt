@@ -386,6 +386,62 @@ internal fun novaHaloButtonChrome(
     )
 }
 
+/** Insets and shown buttons of the video/group glass bar ([NovaHaloFixedControlRow]). */
+internal data class NovaHaloVideoBarLayout(
+    /** Buttons that are drawn: all of them, or all but the droppable one (reactions). */
+    val shownCount: Int,
+    /** True when the droppable button (reactions) is left out. */
+    val droppedExtra: Boolean,
+    val outerInsetDp: Float,
+    val cardPadHDp: Float,
+    val contentWidthDp: Float,
+    val hideLabels: Boolean,
+)
+
+/**
+ * Video and group bar only; the ringing and audio cards keep [novaHaloButtonChrome].
+ * Each button has an equal slot and needs 48 dp + 4 dp of it (circle and gap, see [novaHaloFixedRow]).
+ * Order when the bar is short:
+ * 1. all buttons inside the 16 dp card inset with labels, if every slot holds 48 + 4 dp;
+ * 2. otherwise the droppable button (reactions) goes and the rest is checked the same way;
+ * 3. only then, as a last resort, the labels hide and the card inset shrinks towards 8 dp, then the screen inset.
+ */
+internal fun novaHaloVideoBarLayout(
+    windowWidthDp: Float,
+    buttonCount: Int,
+    hasDroppable: Boolean,
+    wide: Boolean = false,
+): NovaHaloVideoBarLayout {
+    val count = buttonCount.coerceAtLeast(0)
+    val canDrop = hasDroppable && count > 1
+    val fullOuter = NOVA_HALO_STAGE_HORIZONTAL_INSET_DP
+    val fullPad = NOVA_HALO_CARD_PAD_H_DP
+    val fullContent = novaHaloChromeContentDp(windowWidthDp, fullOuter, fullPad, wide)
+    if (count == 0 || novaHaloVideoBarFits(fullContent, count)) {
+        return NovaHaloVideoBarLayout(count, false, fullOuter, fullPad, fullContent, hideLabels = false)
+    }
+    val shown = if (canDrop) count - 1 else count
+    if (canDrop && novaHaloVideoBarFits(fullContent, shown)) {
+        return NovaHaloVideoBarLayout(shown, true, fullOuter, fullPad, fullContent, hideLabels = false)
+    }
+    // Last resort: the card inset shrinks only as far as needed (16 → 8 dp), then the screen inset.
+    val needed = novaHaloVideoBarSlotDp() * shown
+    val column = windowWidthDp - NOVA_HALO_BOTH_EDGES * fullOuter
+    val tightPad = ((column - needed) / NOVA_HALO_BOTH_EDGES).coerceIn(NOVA_HALO_CARD_PAD_H_MIN_DP, fullPad)
+    val rawOuter = (windowWidthDp - needed - NOVA_HALO_BOTH_EDGES * tightPad) / NOVA_HALO_BOTH_EDGES
+    val tightOuter = rawOuter.coerceIn(0f, fullOuter)
+    val tightContent = novaHaloChromeContentDp(windowWidthDp, tightOuter, tightPad, wide)
+    return NovaHaloVideoBarLayout(shown, canDrop, tightOuter, tightPad, tightContent, hideLabels = true)
+}
+
+/** True when [buttonCount] equal slots of at least 48 dp circle + 4 dp gap fit into [contentWidthDp]. */
+internal fun novaHaloVideoBarFits(contentWidthDp: Float, buttonCount: Int): Boolean =
+    buttonCount <= 0 || contentWidthDp + NOVA_HALO_FIT_TOLERANCE_DP >= novaHaloVideoBarSlotDp() * buttonCount
+
+private fun novaHaloVideoBarSlotDp(): Float = NOVA_HALO_BUTTON_FLOOR_DP + NOVA_HALO_ROW_GUTTER_DP
+
+private const val NOVA_HALO_FIT_TOLERANCE_DP = 0.05f
+
 private fun novaHaloChromeContentDp(
     windowWidthDp: Float,
     outerInsetDp: Float,

@@ -716,10 +716,10 @@ class NovaHaloFormatTest {
         val videoAt260 = novaHaloFixedRow(availableWidthDp = 260f, buttonCount = 5)
         assertFalse(videoAt260.even)
         assertEquals(NOVA_HALO_BUTTON_FLOOR_DP, videoAt260.buttonDp, 0.01f)
-        assertEquals(5f, videoAt260.gapDp, 0.01f)
-        assertTrue(videoAt260.gapDp + 0.01f >= NOVA_HALO_ROW_GUTTER_FLOOR_DP)
+        // equal 52 dp slots: 48 dp circles, 4 dp between neighbours, 2 dp at each end
+        assertEquals(NOVA_HALO_ROW_GUTTER_DP, videoAt260.gapDp, 0.01f)
         val videoUsed = 5f * videoAt260.buttonDp + 4f * videoAt260.gapDp
-        assertEquals(260f, videoUsed, 0.01f)
+        assertEquals(256f, videoUsed, 0.01f)
         val fourAt260 = novaHaloFixedRow(availableWidthDp = 260f, buttonCount = 4)
         assertTrue(fourAt260.even)
         assertEquals(NOVA_HALO_VIDEO_BUTTON_DP, fourAt260.buttonDp)

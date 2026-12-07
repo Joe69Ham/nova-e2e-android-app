@@ -793,13 +793,14 @@ private fun NovaHaloFittedLabel(text: String, maxWidth: Dp) {
  * Same horizontal insets as the ringing card, 16 dp inside, at most 560 dp wide on tablets, centred.
  * No E2E line here: in a running video call it is in the header. Labels under the circles.
  * The row does not scroll: the gap shrinks to 4 dp, then the circles to 48 dp; reactions go first when a
- * narrow window cannot hold all circles.
+ * narrow window cannot hold all circles that way, and only then the card inset shrinks and the labels hide
+ * ([novaHaloVideoBarLayout]).
  */
 @Composable
 internal fun NovaHaloFixedControlRow(
     buttons: List<NovaHaloButton>,
     modifier: Modifier = Modifier,
-    /** An extra button (reactions) that is left out when the row cannot hold all circles at 48 dp. */
+    /** An extra button (reactions), left out first when the row cannot hold all circles at 48 dp with 4 dp gaps. */
     droppableWhenNarrow: NovaHaloButton? = null,
     /** Called while [droppableWhenNarrow] is left out, e.g. to close the panel it toggles. */
     onDroppableHidden: () -> Unit = {},
@@ -812,31 +813,34 @@ internal fun NovaHaloFixedControlRow(
             .padding(top = NOVA_HALO_VIDEO_PAD_TOP_DP.dp, bottom = NOVA_HALO_VIDEO_PAD_BOTTOM_DP.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val allChrome = novaHaloButtonChrome(
+        val droppable = droppableWhenNarrow?.takeIf { it in buttons }
+        // Reactions go first, before the card inset shrinks or the labels are hidden.
+        val bar = novaHaloVideoBarLayout(
             windowWidthDp = maxWidth.value,
             buttonCount = buttons.size,
-            primaryCount = novaHaloPrimaryCount(buttons),
+            hasDroppable = droppable != null,
             wide = wide,
         )
-        val dropped = droppableWhenNarrow != null && !novaHaloFixedRowFits(allChrome.contentWidthDp, buttons.size)
-        val shown = if (dropped) buttons - droppableWhenNarrow else buttons
+        val dropped = droppable != null && bar.droppedExtra
+        val shown = droppable?.takeIf { dropped }?.let { buttons - it } ?: buttons
         if (dropped) SideEffect { onDroppableHidden() }
-        // Insets, labels and circle size follow the buttons that are actually shown.
-        val chrome = novaHaloButtonChrome(
-            windowWidthDp = maxWidth.value,
-            buttonCount = shown.size,
-            primaryCount = novaHaloPrimaryCount(shown),
-            wide = wide,
-        )
-        val fit = novaHaloFixedRow(chrome.contentWidthDp, shown.size)
-        // Width each button may use for its label: its share of the row.
-        val slot = (chrome.contentWidthDp / shown.size.coerceAtLeast(1)).dp
+        val density = LocalDensity.current
+        // Whole-pixel slots that add up to the row, so rounding never pushes two circles together.
+        val slotsPx = with(density) {
+            val outerPx = bar.outerInsetDp.dp.roundToPx()
+            val padPx = bar.cardPadHDp.dp.roundToPx()
+            val columnPx = (constraints.maxWidth - 2 * outerPx).coerceAtLeast(0)
+            val cardPx = if (wide) minOf(columnPx, NOVA_HALO_CARD_MAX_WIDTH_DP.dp.roundToPx()) else columnPx
+            novaHaloSlotWidthsPx((cardPx - 2 * padPx).coerceAtLeast(0), shown.size)
+        }
+        val circlePx = novaHaloSlotCirclePx(slotsPx.minOrNull() ?: 0, density.density)
+        val circle = with(density) { circlePx.toDp() }
         val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
         val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
         val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.VideoBarFill
         Box(
             modifier = Modifier
-                .padding(horizontal = chrome.outerInsetDp.dp)
+                .padding(horizontal = bar.outerInsetDp.dp)
                 .widthIn(max = if (wide) NOVA_HALO_CARD_MAX_WIDTH_DP.dp else Dp.Unspecified)
                 .fillMaxWidth()
                 .graphicsLayer { clip = false }
@@ -849,23 +853,23 @@ internal fun NovaHaloFixedControlRow(
                     .clip(shape)
                     .border(1.dp, borderColor, shape)
                     .padding(
-                        horizontal = chrome.cardPadHDp.dp,
+                        horizontal = bar.cardPadHDp.dp,
                         vertical = NOVA_HALO_COMPACT_PAD_V_DP.dp,
                     ),
                 // Every button gets an equal slot (circle centred, label may use the slot), so no extra gaps.
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.Top,
             ) {
-                shown.forEach { button ->
+                shown.forEachIndexed { index, button ->
                     NovaHaloRoundButton(
                         button = button,
-                        size = fit.buttonDp.dp,
-                        showLabel = !chrome.fit.hideLabels,
+                        size = circle,
+                        showLabel = !bar.hideLabels,
                         // One line in the slot; the font shrinks before a word would break ("Reaktionen").
                         labelLines = 1,
                         glass = glass,
                         dimOnlyCircleWhenDisabled = true,
-                        slotWidth = slot,
+                        slotWidth = with(density) { slotsPx[index].toDp() },
                     )
                 }
             }
@@ -2052,37 +2056,73 @@ internal fun novaHaloCompactRow(availableWidthDp: Float, buttonCount: Int): Nova
 
 internal data class NovaHaloFixedRowFit(
     val buttonDp: Float,
+    /** Space between two neighbouring circles: slot minus circle. */
     val gapDp: Float,
-    /** True when the circles stay at 56 dp and the row uses [Arrangement.SpaceEvenly]. */
+    /** True when the circles stay at 56 dp. */
     val even: Boolean,
 )
 
 /**
- * Video and group row.
- * At or above one 56 dp circle per button the row stays evenly spaced, as on a 300 dp window.
- * Below that the circles are 48 dp and the leftover is the gap, never under 1 dp.
+ * Video and group row. Every button has an equal slot (row / count) with its circle centred,
+ * so two neighbouring circles are one slot minus one circle apart.
+ * The circle is slot − 4 dp, at most 56 dp: the gap first shrinks to 4 dp, then the circles shrink
+ * continuously from 56 to 48 dp. Below that the circles stay at 48 dp and the gap goes down to 1 dp;
+ * narrower still, every circle shrinks the same way with 1 dp between them.
  * Nothing is hidden and the row does not scroll.
  */
 internal fun novaHaloFixedRow(availableWidthDp: Float, buttonCount: Int): NovaHaloFixedRowFit {
     val count = buttonCount.coerceAtLeast(0)
     if (count == 0) return NovaHaloFixedRowFit(0f, 0f, even = true)
-    val designWidth = NOVA_HALO_VIDEO_BUTTON_DP * count
-    if (availableWidthDp + 0.05f >= designWidth) {
-        return NovaHaloFixedRowFit(NOVA_HALO_VIDEO_BUTTON_DP, 0f, even = true)
-    }
-    val gaps = count - 1
-    if (gaps == 0) return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, 0f, even = false)
-    val atFloor = NOVA_HALO_BUTTON_FLOOR_DP * count + NOVA_HALO_ROW_GUTTER_FLOOR_DP * gaps
-    if (availableWidthDp + 0.05f < atFloor) {
-        // Narrower than 48 dp circles allow (split screen under about 245 dp): every circle shrinks the same way,
-        // so hang-up stays whole and inside the row instead of being cut off at the edge.
-        val button = ((availableWidthDp - NOVA_HALO_ROW_GUTTER_FLOOR_DP * gaps) / count).coerceAtLeast(0f)
-        return NovaHaloFixedRowFit(button, NOVA_HALO_ROW_GUTTER_FLOOR_DP, even = false)
-    }
-    val gap = ((availableWidthDp - NOVA_HALO_BUTTON_FLOOR_DP * count) / gaps.toFloat())
-        .coerceAtLeast(NOVA_HALO_ROW_GUTTER_FLOOR_DP)
-    return NovaHaloFixedRowFit(NOVA_HALO_BUTTON_FLOOR_DP, gap, even = false)
+    val slot = availableWidthDp.coerceAtLeast(0f) / count
+    val circle = novaHaloSlotCircle(
+        slot = slot,
+        max = NOVA_HALO_VIDEO_BUTTON_DP,
+        floor = NOVA_HALO_BUTTON_FLOOR_DP,
+        gap = NOVA_HALO_ROW_GUTTER_DP,
+        gapFloor = NOVA_HALO_ROW_GUTTER_FLOOR_DP,
+    )
+    return NovaHaloFixedRowFit(circle, slot - circle, even = circle + 0.05f >= NOVA_HALO_VIDEO_BUTTON_DP)
 }
+
+/**
+ * Splits [contentPx] into [count] whole-pixel slots that add up exactly to [contentPx].
+ * The leftover pixels go one each to the middle slots, so the row stays symmetric where it can.
+ */
+internal fun novaHaloSlotWidthsPx(contentPx: Int, count: Int): List<Int> {
+    if (count <= 0) return emptyList()
+    val content = contentPx.coerceAtLeast(0)
+    val base = content / count
+    val extra = content % count
+    val first = (count - extra) / 2
+    return List(count) { index -> if (index >= first && index < first + extra) base + 1 else base }
+}
+
+/**
+ * Circle diameter in pixels for the narrowest slot of the video/group row, same rule as [novaHaloFixedRow]:
+ * min(56 dp, slot − 4 dp), never under 48 dp; below that 48 dp with at least 1 dp gap, then smaller.
+ * The gaps are rounded up to whole pixels, so a circle never touches or overlaps its neighbour.
+ */
+internal fun novaHaloSlotCirclePx(slotPx: Int, density: Float): Int {
+    val d = density.coerceAtLeast(MIN_DENSITY)
+    return novaHaloSlotCircle(
+        slot = slotPx.coerceAtLeast(0).toFloat(),
+        max = (NOVA_HALO_VIDEO_BUTTON_DP * d).roundToInt().toFloat(),
+        floor = (NOVA_HALO_BUTTON_FLOOR_DP * d).roundToInt().toFloat(),
+        gap = ceil(NOVA_HALO_ROW_GUTTER_DP * d - PX_EPSILON),
+        gapFloor = ceil(NOVA_HALO_ROW_GUTTER_FLOOR_DP * d - PX_EPSILON),
+    ).toInt()
+}
+
+private fun novaHaloSlotCircle(slot: Float, max: Float, floor: Float, gap: Float, gapFloor: Float): Float {
+    val comfortable = slot - gap
+    if (comfortable + PX_EPSILON >= floor) return minOf(max, comfortable)
+    val narrow = slot - gapFloor
+    if (narrow + PX_EPSILON >= floor) return floor
+    return narrow.coerceAtLeast(0f)
+}
+
+private const val MIN_DENSITY = 0.1f
+private const val PX_EPSILON = 0.001f
 
 /** True when [buttonCount] circles of 48 dp with at least 1 dp between them fit into [availableWidthDp]. */
 internal fun novaHaloFixedRowFits(availableWidthDp: Float, buttonCount: Int): Boolean {
