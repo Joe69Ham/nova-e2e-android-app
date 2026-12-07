@@ -159,6 +159,8 @@ object NovaHalo {
     val CardFill = Veil.copy(alpha = 0.45f)
     val CardBorder = Color.White.copy(alpha = 0.18f)
     val CardBorderStrong = Color.White.copy(alpha = 0.55f)
+    /** End screen card rim (Design D "Endbildschirm": white 10 %). */
+    val EndCardBorder = Color.White.copy(alpha = 0.10f)
     val NeutralButton = Color.White.copy(alpha = 0.40f)
     val NeutralBorder = Color.White.copy(alpha = 0.20f)
     val AcceptBlue = Color(0xFF3A7BFF)
@@ -248,6 +250,8 @@ fun NovaHaloPortrait(
     diameter: Dp? = null,
     drawInitials: Boolean = true,
     allowProfilePicture: Boolean = true,
+    /** Static glow diameter as a multiple of the circle: 1.6 on the call screens, 1.7 on the end screen. */
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     val config = LocalConfiguration.current
     val wide = isCallWideLayout()
@@ -267,7 +271,12 @@ fun NovaHaloPortrait(
         if (animate) {
             NovaHaloAnimatedLayers(modifier = Modifier.fillMaxSize(), portrait = portrait)
         } else {
-            NovaHaloStaticGlow(modifier = Modifier.fillMaxSize(), portrait = portrait, dimmed = phase == NovaHaloPhase.Dimmed)
+            NovaHaloStaticGlow(
+                modifier = Modifier.fillMaxSize(),
+                portrait = portrait,
+                dimmed = phase == NovaHaloPhase.Dimmed,
+                glowFactor = glowFactor,
+            )
         }
         val ringWidth = 3.dp
         if (animate) {
@@ -314,11 +323,11 @@ fun NovaHaloPortrait(
 }
 
 @Composable
-private fun NovaHaloStaticGlow(modifier: Modifier, portrait: Dp, dimmed: Boolean) {
+private fun NovaHaloStaticGlow(modifier: Modifier, portrait: Dp, dimmed: Boolean, glowFactor: Float = NOVA_HALO_GLOW_FACTOR) {
     val density = LocalDensity.current
     Spacer(
         modifier = modifier.drawWithCache {
-            val radius = with(density) { portrait.toPx() } / 2f * 1.6f
+            val radius = with(density) { portrait.toPx() } / 2f * glowFactor
             // CacheDrawScope is not a DrawScope, so DrawScope.center is not in scope here.
             val glowCenter = Offset(size.width / 2f, size.height / 2f)
             val brush = Brush.radialGradient(
@@ -646,11 +655,12 @@ private fun NovaHaloControlCard(
     plan: NovaHaloCardPlan,
     modifier: Modifier = Modifier,
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
 ) {
     val wide = isCallWideLayout()
     val glass = rememberNovaHaloGlassFlags()
     val shape = RoundedCornerShape(NOVA_HALO_CARD_RADIUS_DP.dp)
-    val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else NovaHalo.CardBorder
+    val borderColor = if (glass.highContrast) NovaHalo.CardBorderStrong else cardBorder
     val fill = if (glass.opaque) NovaHalo.OpaqueCard else NovaHalo.CardFill
     Box(
         modifier = modifier
@@ -931,6 +941,11 @@ fun NovaHaloStage(
     belowTitle: @Composable () -> Unit = {},
     backdrop: @Composable () -> Unit = { NovaHaloBackdrop() },
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
+    /** Circle edge to name. 24 dp on the call screens; the end screen passes 36 dp. */
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
+    /** Static glow as a multiple of the circle. 1.6 on the call screens; the end screen passes 1.7. */
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     var stageInWindow by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(
@@ -956,6 +971,9 @@ fun NovaHaloStage(
                 nameTrailing = nameTrailing,
                 belowTitle = belowTitle,
                 blurBackdrop = blurBackdrop,
+                cardBorder = cardBorder,
+                circleToNameDp = circleToNameDp,
+                glowFactor = glowFactor,
                 modifier = Modifier.fillMaxSize(),
             )
             Box(
@@ -1003,6 +1021,9 @@ internal fun NovaHaloAnchoredIdentity(
     topInset: Dp = 0.dp,
     drawCard: Boolean = true,
     blurBackdrop: Boolean = true,
+    cardBorder: Color = NovaHalo.CardBorder,
+    circleToNameDp: Float = NOVA_HALO_CIRCLE_TO_NAME_DP,
+    glowFactor: Float = NOVA_HALO_GLOW_FACTOR,
 ) {
     val wide = isCallWideLayout()
     val density = LocalDensity.current
@@ -1070,6 +1091,7 @@ internal fun NovaHaloAnchoredIdentity(
             wordmarkDp = with(this) { wordmark.height.toDp().value },
             fontScale = fontScale,
             extraReserveDp = securityDp,
+            circleToNameDp = circleToNameDp,
         )
         val encryptedPlan = novaHaloResolveCard(
             controlsWidthDp = controlsWidth,
@@ -1099,7 +1121,7 @@ internal fun NovaHaloAnchoredIdentity(
         }
         val card = if (drawCard && buttons.isNotEmpty()) {
             subcompose("card") {
-                NovaHaloControlCard(buttons = buttons, plan = plan, blurBackdrop = blurBackdrop)
+                NovaHaloControlCard(buttons = buttons, plan = plan, blurBackdrop = blurBackdrop, cardBorder = cardBorder)
             }.first().measure(loose.copy(maxWidth = cardMaxPx))
         } else {
             null
@@ -1121,6 +1143,7 @@ internal fun NovaHaloAnchoredIdentity(
             cardTopDp = cardTopInView,
             topLimitDp = topLimitInView,
             wantedCenterDp = with(this) { centerPx.toDp().value },
+            circleToNameDp = circleToNameDp,
         )
         var shownTitle = title
         // Circle first. Only then the one-line name. The security block stays in both.
@@ -1137,6 +1160,7 @@ internal fun NovaHaloAnchoredIdentity(
                 cardTopDp = cardTopInView,
                 topLimitDp = topLimitInView,
                 wantedCenterDp = with(this) { centerPx.toDp().value },
+                circleToNameDp = circleToNameDp,
             )
             if (novaHaloChooseIdentity(fullDp, compactDp, securityDp, refit.textLimitDp).compactName) {
                 placed = refit
@@ -1154,6 +1178,7 @@ internal fun NovaHaloAnchoredIdentity(
                     showPictureInPreview = showPictureInPreview,
                     allowProfilePicture = allowProfilePicture,
                     diameter = placed.diameterDp.dp,
+                    glowFactor = glowFactor,
                 )
             }.first().measure(loose)
         } else {
@@ -1162,7 +1187,7 @@ internal fun NovaHaloAnchoredIdentity(
         val centerInBox = placed.centerYDp.dp.roundToPx() - topInsetPx
         // A card taller than the view keeps its bottom on screen, so the buttons stay tappable.
         val cardY = boxHeight - cardBottomPx - cardHeightPx
-        val preferredNameTop = centerInBox + diameterPx / 2 + NOVA_HALO_CIRCLE_TO_NAME_DP.dp.roundToPx()
+        val preferredNameTop = centerInBox + diameterPx / 2 + circleToNameDp.dp.roundToPx()
         // Never above the wordmark: on a very low window with large text the title gets the room between
         // wordmark and card and scrolls inside it, so name and security lines stay reachable.
         val titleTopLimit = wordmarkTopPx + wordmark.height + NOVA_HALO_TITLE_BELOW_WORDMARK_DP.dp.roundToPx()
@@ -1659,6 +1684,12 @@ fun novaHaloGlyphCount(circumferencePx: Float, spacingPx: Float): Int {
 
 internal const val NOVA_HALO_PORTRAIT_STAGE = 1.7f
 
+/** Static glow diameter / circle on the call screens. */
+internal const val NOVA_HALO_GLOW_FACTOR = 1.6f
+
+/** Static glow diameter / circle on the end screen (iOS: halo 1.7 × circle). */
+internal const val NOVA_HALO_END_GLOW_FACTOR = 1.7f
+
 internal const val NOVA_HALO_STAGE_HORIZONTAL_INSET_DP = 16f
 
 internal const val NOVA_HALO_STAGE_BOTTOM_INSET_DP = 12f
@@ -1718,6 +1749,7 @@ private val NOVA_ICONS = setOf(
     R.drawable.ic_nova_lautsprecher, R.drawable.ic_nova_lautsprecher_aus,
     R.drawable.ic_nova_kamera, R.drawable.ic_nova_kamera_aus, R.drawable.ic_nova_kamera_wechseln,
     R.drawable.ic_nova_auflegen, R.drawable.ic_nova_annehmen, R.drawable.ic_nova_nachricht,
+    R.drawable.ic_nova_schliessen,
 )
 
 internal const val NOVA_HALO_ENCRYPTION_TEXT_SP = 14f

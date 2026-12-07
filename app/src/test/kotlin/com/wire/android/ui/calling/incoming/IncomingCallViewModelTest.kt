@@ -23,15 +23,21 @@ import com.wire.android.config.CoroutineTestExtension
 import com.wire.android.framework.TestUser
 import com.wire.android.notification.CallNotificationManager
 import com.wire.android.services.ServicesManager
+import com.wire.android.ui.calling.common.NovaCallEndKind
+import com.wire.android.util.CurrentTimeProvider
 import com.wire.kalium.logic.data.call.Call
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.AnswerCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.MuteCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.RejectCallUseCase
 import io.mockk.MockKAnnotations
@@ -47,12 +53,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.consumeAsFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.ExtendWith
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @ExtendWith(CoroutineTestExtension::class)
@@ -84,6 +93,11 @@ class IncomingCallViewModelTest {
         @MockK
         lateinit var servicesManager: ServicesManager
 
+        var novaCallEndInfo: NovaCallEndInfo? = null
+        /** End info of attempts read by id (what the repository keeps after a newer attempt replaced them). */
+        val attemptInfos = mutableMapOf<String, NovaCallEndInfo>()
+        val observedEndInfo = MutableStateFlow<NovaCallEndInfo?>(null)
+
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
 
@@ -97,6 +111,10 @@ class IncomingCallViewModelTest {
 
         fun withEstablishedCalls(flow: Flow<List<Call>>) = apply {
             coEvery { observeEstablishedCalls.invoke() } returns flow
+        }
+
+        fun withEndInfo(info: NovaCallEndInfo?) = apply {
+            novaCallEndInfo = info
         }
 
         fun withEndCall(action: suspend () -> Unit) = apply {
@@ -114,6 +132,11 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
+            getNovaCallEndInfo = GetNovaCallEndInfoUseCase { _, attemptId ->
+                if (attemptId == null) novaCallEndInfo else attemptInfos[attemptId] ?: novaCallEndInfo?.takeIf { it.attemptId == attemptId }
+            },
+            observeNovaCallEndInfo = ObserveNovaCallEndInfoUseCase { observedEndInfo },
+            currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },
         )
     }
 
@@ -177,6 +200,10 @@ class IncomingCallViewModelTest {
                 .withEndCall { establishedCallsChannel.send(listOf()) }
                 .arrange()
 
+            // The dialog is shown for the ringing call first; confirming it accepts exactly that call.
+            viewModel.acceptCall()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
             viewModel.acceptCallAnyway()
             advanceUntilIdle()
 
@@ -310,8 +337,252 @@ class IncomingCallViewModelTest {
         assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
     }
 
+    private fun TestScope.closeRingingCall(info: NovaCallEndInfo?): IncomingCallViewModel {
+        val arrangement = Arrangement().withEndInfo(info)
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        advanceUntilIdle()
+        calls.value = emptyList()
+        advanceUntilIdle()
+        return viewModel
+    }
+
+    @Test
+    fun `given a 1to1 call rang and the caller cancelled, when it leaves the list, then the missed end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED))
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+        assertEquals(Instant.fromEpochMilliseconds(NOW_MS), viewModel.incomingCallState.endScreen?.endedAt)
+        assertEquals(TestUser.SELF_USER_ID, viewModel.incomingCallState.endScreen?.selfUserId)
+    }
+
+    @Test
+    fun `given a call answered on another own device, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, answeredElsewhere = true))
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a call declined from the notification, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.REJECTED, cause = NovaCallEndCause.REJECTED, localEnd = true))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a call answered from the notification, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.ANSWERED))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a group call rang and was cancelled, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED, type = Conversation.Type.Group.Regular))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given the screen never saw the call ring, when the list has no call, then no end screen shows`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withEndInfo(endInfo(status = CallStatus.MISSED))
+            .also { coEvery { it.incomingCalls() } returns flowOf(emptyList()) }
+            .arrange()
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a local end while ringing, like accepting another call, when it leaves the list, then no end screen shows`() =
+        runTest {
+            val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.LOCAL, localEnd = true))
+
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertNull(viewModel.incomingCallState.endScreen)
+        }
+
+    @Test
+    fun `given a technical error while ringing, when it leaves the list, then no end screen shows`() = runTest {
+        val viewModel = closeRingingCall(endInfo(status = CallStatus.CLOSED, cause = NovaCallEndCause.ERROR, storedAsMissed = false))
+
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
+    @Test
+    fun `given a missed end screen, when a new call rings in the same conversation, then it replaces the end screen`() = runTest {
+        val arrangement = Arrangement().withEndInfo(endInfo(status = CallStatus.MISSED))
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        calls.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+
+        calls.value = listOf(provideCall())
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default }
+        assertNull(viewModel.incomingCallState.endScreen)
+
+        // and the new call can be missed again
+        calls.value = emptyList()
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+    }
+
+    @Test
+    fun `given another own client declined before the close, when the call leaves the list, then no missed screen shows`() =
+        runTest {
+            val viewModel = closeRingingCall(endInfo(status = CallStatus.MISSED).copy(answeredElsewhere = true))
+
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+            assertNull(viewModel.incomingCallState.endScreen)
+        }
+
+    @Test
+    fun `given a shown missed screen, when another own client's decline arrives after the close, then the screen is withdrawn`() =
+        runTest {
+            val missed = endInfo(status = CallStatus.MISSED)
+            val arrangement = Arrangement().withEndInfo(missed)
+            arrangement.observedEndInfo.value = missed
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            calls.value = emptyList()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.incomingCallState.endScreen?.withdrawn)
+
+            arrangement.observedEndInfo.value = missed.copy(answeredElsewhere = true)
+            advanceUntilIdle()
+
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            assertEquals(true, viewModel.incomingCallState.endScreen?.withdrawn)
+        }
+
+    @Test
+    fun `given a shown missed screen, when an older attempt is reported handled elsewhere, then the screen stays`() =
+        runTest {
+            val missed = endInfo(status = CallStatus.MISSED)
+            val arrangement = Arrangement().withEndInfo(missed)
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            calls.value = emptyList()
+            advanceUntilIdle()
+
+            arrangement.observedEndInfo.value = missed.copy(attemptId = "another-attempt", answeredElsewhere = true)
+            advanceUntilIdle()
+
+            assertEquals(false, viewModel.incomingCallState.endScreen?.withdrawn)
+        }
+
+    @Test
+    fun `given call A ended during the permission prompt and call B rings, when the permission is granted, then B is not accepted`() =
+        runTest {
+            // A will be missed, so its end screen keeps the activity open (the case Wire never had).
+            val arrangement = Arrangement().withEndInfo(endInfo(status = CallStatus.MISSED))
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            advanceUntilIdle()
+
+            // Tap on Accept for A; the microphone prompt opens.
+            assertTrue(viewModel.beginAccept())
+            // A ends while the prompt is open (missed), then B rings in the same conversation.
+            calls.value = emptyList()
+            advanceUntilIdle()
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            calls.value = listOf(provideCall())
+            advanceUntilIdle()
+
+            // The prompt returns "granted" for the tap on A.
+            viewModel.confirmAccept()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+            verify(exactly = 0) { arrangement.servicesManager.startCallServiceForAnswering(any(), any()) }
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default }
+        }
+
+    @Test
+    fun `given a tap on Accept, when the permission is granted for the same ringing call, then it is accepted`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.beginAccept())
+        viewModel.confirmAccept()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+    }
+
+    @Test
+    fun `given the ringing attempt was replaced before the close, when it leaves the list, then its own end info is evaluated`() =
+        runTest {
+            val arrangement = Arrangement()
+            val ringingA = endInfo(status = CallStatus.INCOMING, cause = null, storedAsMissed = false).copy(attemptId = "attempt-a")
+            arrangement.novaCallEndInfo = ringingA
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            advanceUntilIdle()
+
+            // A was missed, and the newest snapshot is already a newer attempt B that is not missed.
+            arrangement.attemptInfos["attempt-a"] = endInfo(status = CallStatus.MISSED).copy(attemptId = "attempt-a")
+            arrangement.novaCallEndInfo = endInfo(status = CallStatus.STARTED, cause = null, storedAsMissed = false)
+                .copy(attemptId = "attempt-b")
+            calls.value = emptyList()
+            advanceUntilIdle()
+
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            assertEquals("attempt-a", viewModel.incomingCallState.endScreen?.attemptId)
+        }
+
+    @Test
+    fun `given the user declined on this screen, then no end screen shows`() = runTest {
+        val (_, viewModel) = Arrangement()
+            .withEndInfo(endInfo(status = CallStatus.REJECTED))
+            .arrange()
+
+        viewModel.declineCall()
+        advanceUntilIdle()
+
+        assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.CallClosed }
+        assertNull(viewModel.incomingCallState.endScreen)
+    }
+
     companion object {
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+
+        private const val NOW_MS = 1_000_000L
+
+        private fun endInfo(
+            status: CallStatus,
+            type: Conversation.Type = Conversation.Type.OneOnOne,
+            answeredElsewhere: Boolean = false,
+            cause: NovaCallEndCause? = NovaCallEndCause.CANCELLED,
+            localEnd: Boolean = false,
+            // What OnCloseCall decided for a caller's cancel of a call that rang here unanswered.
+            storedAsMissed: Boolean = true,
+        ) = NovaCallEndInfo(
+            attemptId = "attempt-1",
+            conversationType = type,
+            callStatus = status,
+            callerId = UserId("caller", "domain"),
+            establishedTime = null,
+            endCause = if (answeredElsewhere) NovaCallEndCause.ANSWERED_ELSEWHERE else cause,
+            localEnd = localEnd,
+            endedTime = null,
+            answeredElsewhere = answeredElsewhere,
+            storedAsMissed = storedAsMissed,
+        )
 
         private fun provideCall(id: ConversationId = dummyConversationId, status: CallStatus = CallStatus.INCOMING) = Call(
             conversationId = id,

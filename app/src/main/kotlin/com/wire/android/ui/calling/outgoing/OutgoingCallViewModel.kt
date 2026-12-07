@@ -25,9 +25,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.wire.android.R
 import com.wire.android.appLogger
+import com.wire.android.di.CurrentAccount
 import com.wire.android.media.CallRinger
+import com.wire.android.ui.calling.common.novaCallEndForOutgoing
+import com.wire.android.util.CurrentTimeProvider
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
+import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveEstablishedCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveOutgoingCallUseCase
@@ -48,12 +54,15 @@ import com.wire.android.ui.calling.CallingManualViewModelFactoryGroup
 @WireAssistedViewModelBinding(CallingManualViewModelFactoryGroup::class)
 class OutgoingCallViewModel @AssistedInject constructor(
     @Assisted val conversationId: ConversationId,
+    @CurrentAccount private val currentAccount: UserId,
     private val observeEstablishedCalls: ObserveEstablishedCallsUseCase,
     private val observeOutgoingCall: ObserveOutgoingCallUseCase,
     private val startCall: StartCallUseCase,
     private val endCall: EndCallUseCase,
     private val isLastCallClosed: IsLastCallClosedUseCase,
-    private val callRinger: CallRinger
+    private val getNovaCallEndInfo: GetNovaCallEndInfoUseCase,
+    private val callRinger: CallRinger,
+    private val currentTimeProvider: CurrentTimeProvider = CurrentTimeProvider.Default,
 ) : ViewModel() {
     @AssistedFactory
     interface Factory {
@@ -62,6 +71,8 @@ class OutgoingCallViewModel @AssistedInject constructor(
 
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
     private var wasCallHangUp: Boolean = false
+    /** The attempt this screen started or shows, kept until its end has been evaluated. */
+    private var observedAttemptId: String? = null
 
     var state by mutableStateOf(OutgoingCallState())
         private set
@@ -94,7 +105,14 @@ class OutgoingCallViewModel @AssistedInject constructor(
         ).collect { isCurrentCallClosed ->
             if (isCurrentCallClosed && wasCallHangUp.not()) {
                 stopRingerAndMarkCallAsHungUp()
-                state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed)
+                // Closed without the own hang-up on this screen: declined by the callee or not answered.
+                val endScreen = novaCallEndForOutgoing(
+                    info = getNovaCallEndInfo(conversationId, observedAttemptId),
+                    selfHungUp = false,
+                    selfUserId = currentAccount,
+                    now = currentTimeProvider(),
+                )
+                state = state.copy(flowState = OutgoingCallState.FlowState.CallClosed, endScreen = endScreen)
             }
         }
     }
@@ -109,8 +127,21 @@ class OutgoingCallViewModel @AssistedInject constructor(
         state = state.copy(flowState = OutgoingCallState.FlowState.CallEstablished)
     }
 
+    /** Remembers the own outgoing attempt now in this conversation (STARTED), if there is one. */
+    private fun noteOutgoingAttempt() {
+        getNovaCallEndInfo(conversationId, null)
+            ?.takeIf { it.callStatus == CallStatus.STARTED }
+            ?.attemptId
+            ?.let { observedAttemptId = it }
+    }
+
     @VisibleForTesting
     suspend fun initiateCall() {
+        initiateCallOnly()
+        noteOutgoingAttempt()
+    }
+
+    private suspend fun initiateCallOnly() {
         observeOutgoingCall().first().run {
             if (isEmpty()) {
                 val result = startCall(

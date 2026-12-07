@@ -109,11 +109,23 @@ import kotlin.uuid.Uuid
 
 internal val CALL_SUBCONVERSATION_ID = SubconversationId("conference")
 
+/** How many replaced call attempts the Nova end screen can still read by id. */
+private const val NOVA_REPLACED_ATTEMPTS = 8
+
 @Suppress("TooManyFunctions")
 internal interface CallRepository {
     suspend fun getCallConfigResponse(limit: Int?): Either<CoreFailure, String>
     suspend fun connectToSFT(url: String, data: String): Either<CoreFailure, ByteArray>
     fun getCallMetadata(conversationId: ConversationId): CallMetadata?
+
+    /**
+     * Nova end screen: the metadata of exactly the attempt [attemptId] in [conversationId], also after a newer attempt
+     * replaced it (a few replaced attempts are kept in memory); null if unknown.
+     */
+    fun getCallMetadataForAttempt(conversationId: ConversationId, attemptId: String): CallMetadata?
+
+    /** The call metadata of [conversationId] as it changes (null while there is none). */
+    fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?>
 
     /** Returns whether this atomic snapshot confirms the requested hand state for the participation. */
     fun updateHand(
@@ -163,6 +175,13 @@ internal interface CallRepository {
      */
     suspend fun endOwnRingingCallForNovaDecline(conversationId: ConversationId, sessid: String, endNatively: suspend () -> Unit): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
+
+    /**
+     * Nova end screen: records why the current attempt in [conversationId] ended, before its status is written.
+     * The first cause wins; [local] marks an end by this client and is never cleared for this attempt;
+     * [missed] is Wire's own missed-call decision for this close (the same one that stores the missed-call entry).
+     */
+    fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean, missed: Boolean)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
     fun updateIsCameraOnById(conversationId: ConversationId, isCameraOn: Boolean)
@@ -275,6 +294,24 @@ internal class CallDataSource(
 
     override fun getCallMetadata(conversationId: ConversationId): CallMetadata? = _callMetadataProfile[conversationId]
 
+    /** Replaced attempts by (conversation, attempt id); bounded, in memory only. */
+    private val novaReplacedAttempts = MutableStateFlow<Map<Pair<ConversationId, String>, CallMetadata>>(emptyMap())
+
+    private fun keepReplacedNovaAttempt(conversationId: ConversationId, replaced: CallMetadata) {
+        val attemptId = replaced.novaAttemptId ?: return
+        novaReplacedAttempts.update { kept ->
+            (kept - (conversationId to attemptId) + ((conversationId to attemptId) to replaced)).entries
+                .toList().takeLast(NOVA_REPLACED_ATTEMPTS).associate { it.key to it.value }
+        }
+    }
+
+    override fun getCallMetadataForAttempt(conversationId: ConversationId, attemptId: String): CallMetadata? =
+        _callMetadataProfile[conversationId]?.takeIf { it.novaAttemptId == attemptId }
+            ?: novaReplacedAttempts.value[conversationId to attemptId]
+
+    override fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?> =
+        _callMetadataProfile.map { it[conversationId] }.distinctUntilChanged()
+
     override fun updateHand(
         conversationId: ConversationId,
         identity: CallHandIdentity,
@@ -382,8 +419,18 @@ internal class CallDataSource(
             callStatus = status,
             callAnsweredElsewhere = false,
             protocol = conversation.protocol,
-            activeSpeakers = mapOf()
-        )
+            activeSpeakers = mapOf(),
+            novaAttemptId = callEntity.id,
+        ).let { created ->
+            // Nova end screen: an incoming attempt is linked to the caller's offer if it was noted already
+            // (otherwise noteIncomingCallSetup links it when the offer is noted).
+            val setup = if (status == CallStatus.INCOMING) {
+                missedCallsHandledElsewhere.newestSetupFrom(conversationId, callerId, DateTimeUtil.currentInstant())
+            } else {
+                null
+            }
+            setup?.let { created.linkedToSetup(it) } ?: created
+        }
 
         val isCallInCurrentSession = _callMetadataProfile.value.containsKey(conversationId)
         val lastCallStatus = callDAO.getCallStatusByConversationId(conversationId = callEntity.conversationId)
@@ -411,6 +458,8 @@ internal class CallDataSource(
         val currentCallStatus = _callMetadataProfile.value[conversationId]?.callStatus
         if (shouldUpdateCallMetadataFromCreateCall(currentCallStatus, currentSessionLastCallStatus, activePersistedCallStatuses, status)) {
             _callMetadataProfile.update { callMetadataProfile ->
+                // Nova end screen: the attempt being replaced stays readable by its id until a screen evaluated it.
+                callMetadataProfile[conversationId]?.let { replaced -> keepReplacedNovaAttempt(conversationId, replaced) }
                 callMetadataProfile.plus(conversationId = conversationId, metadata = metadata)
             }
         }
@@ -500,6 +549,7 @@ internal class CallDataSource(
         // close can treat the call as missed; the database write follows the native end.
         if (novaCallDecline.isNativelyAnswered(conversationId)) return@withLock false
         novaCallDecline.markDeclinedByCallee(conversationId)
+        markNovaCallEnd(conversationId, NovaCallEndCause.DECLINED_BY_CALLEE, local = false, missed = false)
         endNatively()
         applyCallStatus(conversationId, CallStatus.CLOSED)
         // Still under the lock, so a new video attempt cannot have switched the camera on in between.
@@ -518,6 +568,8 @@ internal class CallDataSource(
                     CallStatus.ESTABLISHED -> DateTimeUtil.currentInstant()
                     else -> metadata.establishedTime
                 },
+                novaFirstEstablishedTime = metadata.novaFirstEstablishedTime
+                    ?: DateTimeUtil.currentInstant().takeIf { status == CallStatus.ESTABLISHED },
             )
         }
     }
@@ -603,9 +655,24 @@ internal class CallDataSource(
 
     override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
         missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time)
+        // Nova end screen: link the ringing attempt of that caller to this (newer) offer, in either order of
+        // "attempt created" and "SETUP noted"; a handled-elsewhere note that came first applies now.
+        val key = MissedCallsHandledElsewhere.CallKey(conversationId, callerId, time.epochSeconds)
+        _callMetadataProfile.update(conversationId) { metadata -> metadata.linkedToSetup(key) }
     }
 
     override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
+        // Nova end screen: only the attempt linked to exactly the SETUP this signal belongs to is marked, checked in
+        // the same atomic update; a newer attempt of the same caller keeps its own state.
+        missedCallsHandledElsewhere.handledSetup(conversationId, time)?.let { key ->
+            _callMetadataProfile.update(conversationId) { metadata ->
+                if (metadata.callerId == key.callerId && metadata.novaSetupEpochSeconds == key.setupEpochSeconds) {
+                    metadata.copy(novaHandledElsewhere = true)
+                } else {
+                    metadata
+                }
+            }
+        }
         missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { stored ->
             val message = missedCallMessage(
                 id = stored.messageId,
@@ -614,6 +681,20 @@ internal class CallDataSource(
                 messageTime = Instant.fromEpochSeconds(stored.key.setupEpochSeconds),
             )
             scope.launch { removeMissedCallHandledElsewhere(message) }
+        }
+    }
+
+    /**
+     * Links a ringing incoming attempt of [key]'s caller to that offer if it is newer than the linked one, and takes
+     * over whether another own client already handled exactly that offer.
+     */
+    private fun CallMetadata.linkedToSetup(key: MissedCallsHandledElsewhere.CallKey): CallMetadata {
+        val ringingFromCaller = callStatus == CallStatus.INCOMING && callerId == key.callerId
+        val newer = novaSetupEpochSeconds.let { it == null || key.setupEpochSeconds > it }
+        return if (ringingFromCaller && newer) {
+            copy(novaSetupEpochSeconds = key.setupEpochSeconds, novaHandledElsewhere = missedCallsHandledElsewhere.isHandled(key))
+        } else {
+            this
         }
     }
 
@@ -651,6 +732,18 @@ internal class CallDataSource(
             throw e
         } catch (e: Exception) {
             callingLogger.w("[CallRepository] -> Could not withdraw the missed call notification: ${e.message}")
+        }
+    }
+
+    override fun markNovaCallEnd(conversationId: ConversationId, cause: NovaCallEndCause, local: Boolean, missed: Boolean) {
+        _callMetadataProfile.update(conversationId) { metadata ->
+            val first = metadata.novaEndCause == null
+            metadata.copy(
+                novaEndCause = if (first) cause else metadata.novaEndCause,
+                novaEndedTime = if (first) DateTimeUtil.currentInstant() else metadata.novaEndedTime,
+                novaLocalEnd = metadata.novaLocalEnd || local,
+                novaStoredAsMissed = metadata.novaStoredAsMissed || missed,
+            )
         }
     }
 

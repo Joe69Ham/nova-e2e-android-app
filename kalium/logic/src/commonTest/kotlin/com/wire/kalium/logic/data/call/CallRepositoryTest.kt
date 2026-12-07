@@ -885,6 +885,187 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenAnEndedAttempt_whenMarkingNovaEndCauses_thenTheFirstCauseWinsAndALocalEndSticks() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to createCallMetadata())))
+            .arrange()
+
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.LOCAL, local = true, missed = false)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.TIMEOUT, local = false, missed = true)
+
+        val metadata = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertEquals(NovaCallEndCause.LOCAL, metadata?.novaEndCause)
+        assertTrue(metadata?.novaLocalEnd == true)
+        assertTrue(metadata?.novaEndedTime != null)
+        // the missed decision is kept as recorded; the app excludes it because of the local end
+        assertTrue(metadata?.novaStoredAsMissed == true)
+    }
+
+    @Test
+    fun givenAnIncomingCallDeclinedOnAnotherOwnClient_whenTheSignalComesBeforeTheClose_thenTheAttemptIsHandledElsewhere() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.CANCELLED, local = false, missed = true)
+
+        assertTrue(callRepository.getCallMetadata(Arrangement.conversationId)?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenAShownMissedCall_whenTheOtherClientsSignalComesAfterTheClose_thenTheAttemptBecomesHandledElsewhere() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.CANCELLED, local = false, missed = true)
+        val observed = callRepository.observeCallMetadata(Arrangement.conversationId)
+        assertFalse(observed.first()?.novaHandledElsewhere == true)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+
+        assertTrue(observed.first()?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenANewerIncomingAttempt_whenAnOldCallIsReportedHandledElsewhere_thenTheNewAttemptIsNotMarked() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt + 30.seconds)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+
+        assertFalse(callRepository.getCallMetadata(Arrangement.conversationId)?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenTheOtherClientsSignalCameFirst_whenTheIncomingAttemptIsCreated_thenItIsLinkedAndHandledElsewhere() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenObserveConversationDetailsByIdReturns(flowOf(Either.Right(Arrangement.oneOnOneConversationDetails)))
+            .givenGetKnownUserSucceeds()
+            .givenGetTeamSucceeds()
+            .givenGetCallStatusByConversationIdReturns(null)
+            .givenPersistMessageSuccessful()
+            .givenInsertCallSucceeds()
+            .arrange()
+        val setupAt = Clock.System.now()
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 2.seconds)
+
+        callRepository.createCall(
+            conversationId = Arrangement.conversationId,
+            status = CallStatus.INCOMING,
+            callerId = callerId,
+            isMuted = true,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            type = ConversationTypeForCall.OneOnOne
+        )
+
+        val metadata = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertEquals(setupAt.epochSeconds, metadata?.novaSetupEpochSeconds)
+        assertTrue(metadata?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenAnAttemptLinkedToANewerOffer_whenTheOldOfferIsHandledElsewhere_thenTheAttemptIsNotMarked() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val oldOffer = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, oldOffer)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, oldOffer + 3.seconds)
+
+        // The signal at +2 s belongs to the old offer; the attempt is linked to the newer one.
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, oldOffer + 2.seconds)
+
+        val metadata = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertEquals((oldOffer + 3.seconds).epochSeconds, metadata?.novaSetupEpochSeconds)
+        assertFalse(metadata?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenANewAttemptReplacedTheOldOne_whenReadingByAttemptId_thenTheOldAttemptIsStillThere() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenObserveConversationDetailsByIdReturns(flowOf(Either.Right(Arrangement.oneOnOneConversationDetails)))
+            .givenGetKnownUserSucceeds()
+            .givenGetTeamSucceeds()
+            .givenGetCallStatusByConversationIdReturns(null)
+            .givenPersistMessageSuccessful()
+            .givenInsertCallSucceeds()
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(
+                    data = mapOf(
+                        Arrangement.conversationId to createCallMetadata().copy(
+                            callStatus = CallStatus.MISSED,
+                            conversationType = Conversation.Type.OneOnOne,
+                            novaAttemptId = "attempt-a",
+                            novaStoredAsMissed = true,
+                        )
+                    )
+                )
+            )
+            .arrange()
+
+        callRepository.createCall(
+            conversationId = Arrangement.conversationId,
+            status = CallStatus.INCOMING,
+            callerId = callerId,
+            isMuted = true,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            type = ConversationTypeForCall.OneOnOne
+        )
+
+        val current = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertNotEquals("attempt-a", current?.novaAttemptId)
+        val old = callRepository.getCallMetadataForAttempt(Arrangement.conversationId, "attempt-a")
+        assertEquals(CallStatus.MISSED, old?.callStatus)
+        assertTrue(old?.novaStoredAsMissed == true)
+        assertNull(callRepository.getCallMetadataForAttempt(Arrangement.conversationId, "unknown"))
+    }
+
+    @Test
+    fun givenAReconnect_whenEstablishedAgain_thenTheFirstEstablishedTimeIsKept() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to createCallMetadata())))
+            .arrange()
+
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED)
+        val first = callRepository.getCallMetadata(Arrangement.conversationId)?.novaFirstEstablishedTime
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ANSWERED)
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ESTABLISHED)
+
+        assertTrue(first != null)
+        assertEquals(first, callRepository.getCallMetadata(Arrangement.conversationId)?.novaFirstEstablishedTime)
+    }
+
+    @Test
+    fun givenRingingOwnCall_whenNovaDeclineEndsIt_thenTheEndCauseIsDeclinedByCallee() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne())))
+            .arrange()
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+
+        callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { }
+
+        val metadata = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertEquals(NovaCallEndCause.DECLINED_BY_CALLEE, metadata?.novaEndCause)
+        assertFalse(metadata?.novaLocalEnd == true)
+    }
+
+    @Test
     fun givenRingingOwnCall_whenNovaDeclineNamesItsOffer_thenEndOnceUnderTheLockAndAnswerCannotReopen() = runTest {
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne().copy(isCameraOn = true))))

@@ -29,6 +29,7 @@ import com.wire.kalium.logger.obfuscateId
 import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
@@ -70,11 +71,14 @@ internal class OnCloseCall(
             if (avsReason == CallClosedReason.ANSWERED_ELSEWHERE) {
                 callRepository.updateIsAnsweredElsewhere(conversationIdWithDomain)
             }
+            // One decision for the missed-call entry and the Nova "Missed call" screen.
+            val isMissed = avsReason != CallClosedReason.ANSWERED_ELSEWHERE &&
+                    shouldPersistMissedCall(conversationIdWithDomain, callMetadata, callStatus)
+            // Nova end screen: the AVS reason of this attempt and that decision, before any status write
+            // (the first cause wins).
+            callRepository.markNovaCallEnd(conversationIdWithDomain, novaEndCause(avsReason), local = false, missed = isMissed)
 
-            if (isConnectedToInternet &&
-                avsReason != CallClosedReason.ANSWERED_ELSEWHERE &&
-                shouldPersistMissedCall(conversationIdWithDomain, callMetadata, callStatus)
-            ) {
+            if (isConnectedToInternet && isMissed) {
                 callRepository.persistMissedCall(conversationIdWithDomain)
             }
 
@@ -134,6 +138,16 @@ internal class OnCloseCall(
                         "establishedTime: ${callMetadata?.establishedTime}, currentCallStatus: ${callMetadata?.callStatus})"
             )
         }
+
+    private fun novaEndCause(reason: CallClosedReason): NovaCallEndCause = when (reason) {
+        CallClosedReason.TIMEOUT, CallClosedReason.TIMEOUT_ECONN -> NovaCallEndCause.TIMEOUT
+        CallClosedReason.CANCELLED -> NovaCallEndCause.CANCELLED
+        CallClosedReason.NORMAL -> NovaCallEndCause.NORMAL
+        CallClosedReason.REJECTED -> NovaCallEndCause.REJECTED
+        CallClosedReason.ANSWERED_ELSEWHERE -> NovaCallEndCause.ANSWERED_ELSEWHERE
+        CallClosedReason.ERROR, CallClosedReason.LOST_MEDIA, CallClosedReason.IOERROR, CallClosedReason.DATA_CHANNEL,
+        CallClosedReason.STILL_ONGOING, CallClosedReason.UNKNOWN -> NovaCallEndCause.ERROR
+    }
 
     private fun getCallStatusFromCloseReason(reason: CallClosedReason, conversationType: Conversation.Type?): CallStatus = when (reason) {
         CallClosedReason.ANSWERED_ELSEWHERE -> when (conversationType) {

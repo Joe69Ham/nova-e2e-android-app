@@ -23,6 +23,7 @@ import com.wire.kalium.calling.types.Uint32_t
 import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.GroupID
@@ -37,6 +38,7 @@ import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
 import dev.mokkery.verify.VerifyMode
 import dev.mokkery.matcher.any
+import dev.mokkery.verify
 import dev.mokkery.verifySuspend
 import dev.mokkery.every
 import dev.mokkery.mock
@@ -466,6 +468,88 @@ class OnCloseCallTest {
     @Test
     fun givenMeeting_whenClosedWithoutJoining_thenDoNotPersistMissedCall() =
         verifyMeetingClose(CallClosedReason.NORMAL, CallStatus.CLOSED)
+
+    @Test
+    fun givenAvsCloseReasons_whenClosing_thenTheNovaEndCauseIsRecordedForTheEndScreen() =
+        testScope.runTest {
+            val expected = mapOf(
+                CallClosedReason.TIMEOUT to NovaCallEndCause.TIMEOUT,
+                CallClosedReason.TIMEOUT_ECONN to NovaCallEndCause.TIMEOUT,
+                CallClosedReason.CANCELLED to NovaCallEndCause.CANCELLED,
+                CallClosedReason.NORMAL to NovaCallEndCause.NORMAL,
+                CallClosedReason.REJECTED to NovaCallEndCause.REJECTED,
+                CallClosedReason.ANSWERED_ELSEWHERE to NovaCallEndCause.ANSWERED_ELSEWHERE,
+                CallClosedReason.ERROR to NovaCallEndCause.ERROR,
+                CallClosedReason.LOST_MEDIA to NovaCallEndCause.ERROR,
+                CallClosedReason.IOERROR to NovaCallEndCause.ERROR,
+            )
+            expected.forEach { (reason, cause) ->
+                val (arrangement, onCloseCall) = Arrangement(testScope).arrange()
+
+                onCloseCall.onClosedCall(reason.avsValue, conversationIdString, time, userIdString, clientId, null)
+                yield()
+
+                verify(VerifyMode.exactly(1)) {
+                    arrangement.callRepository.markNovaCallEnd(conversationId, cause, false, any())
+                }
+            }
+        }
+
+    @Test
+    fun givenAnUnansweredIncomingCall_whenAvsClosesItNormally_thenTheMissedEntryAndTheMissedScreenShareOneDecision() =
+        testScope.runTest {
+            // Wire stores a NORMAL close of a call that rang here unanswered as missed; the screen must agree.
+            val ringing = callMetadata.copy(callStatus = CallStatus.INCOMING, establishedTime = null)
+            val (arrangement, onCloseCall) = Arrangement(testScope).withGetCallMetadata(ringing).arrange()
+
+            onCloseCall.onClosedCall(CallClosedReason.NORMAL.avsValue, conversationIdString, time, userIdString, clientId, null)
+            yield()
+
+            verifySuspend(VerifyMode.exactly(1)) { arrangement.callRepository.persistMissedCall(conversationId) }
+            verify(VerifyMode.exactly(1)) {
+                arrangement.callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.NORMAL, false, true)
+            }
+        }
+
+    @Test
+    fun givenNoInternet_whenAMissedCallCloses_thenNothingIsStoredButTheDecisionIsStillMissed() =
+        testScope.runTest {
+            val ringing = callMetadata.copy(callStatus = CallStatus.INCOMING, establishedTime = null)
+            val (arrangement, onCloseCall) = Arrangement(testScope)
+                .withGetCallMetadata(ringing)
+                .withNetworkState(NetworkState.NotConnected)
+                .arrange()
+
+            onCloseCall.onClosedCall(CallClosedReason.CANCELLED.avsValue, conversationIdString, time, userIdString, clientId, null)
+            yield()
+
+            verifySuspend(VerifyMode.not) { arrangement.callRepository.persistMissedCall(conversationId) }
+            verify(VerifyMode.exactly(1)) {
+                arrangement.callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.CANCELLED, false, true)
+            }
+        }
+
+    @Test
+    fun givenADeclineHereOrAnAnswerElsewhere_whenAvsCloses_thenItIsNeitherStoredNorShownAsMissed() =
+        testScope.runTest {
+            val declined = callMetadata.copy(callStatus = CallStatus.REJECTED, establishedTime = null)
+            val (rejectArrangement, rejectClose) = Arrangement(testScope).withGetCallMetadata(declined).arrange()
+            rejectClose.onClosedCall(CallClosedReason.CANCELLED.avsValue, conversationIdString, time, userIdString, clientId, null)
+            yield()
+            verify(VerifyMode.exactly(1)) {
+                rejectArrangement.callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.CANCELLED, false, false)
+            }
+
+            val (elsewhere, elsewhereClose) = Arrangement(testScope).arrange()
+            elsewhereClose.onClosedCall(
+                CallClosedReason.ANSWERED_ELSEWHERE.avsValue, conversationIdString, time, userIdString, clientId, null
+            )
+            yield()
+            verifySuspend(VerifyMode.not) { elsewhere.callRepository.persistMissedCall(conversationId) }
+            verify(VerifyMode.exactly(1)) {
+                elsewhere.callRepository.markNovaCallEnd(conversationId, NovaCallEndCause.ANSWERED_ELSEWHERE, false, false)
+            }
+        }
 
     private fun verifyMeetingClose(reason: CallClosedReason, expectedStatus: CallStatus) = testScope.runTest {
         val (arrangement, onCloseCall) = Arrangement(testScope)

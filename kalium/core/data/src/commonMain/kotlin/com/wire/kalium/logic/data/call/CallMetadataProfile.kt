@@ -51,7 +51,23 @@ data class CallMetadata(
     val activeSpeakers: Map<UserId, List<String>> = mapOf(),
     val users: List<OtherUserMinimized> = listOf(),
     val screenShareMetadata: CallScreenSharingMetadata = CallScreenSharingMetadata(),
-    val handState: CallHandState? = null
+    val handState: CallHandState? = null,
+    /** Nova: identity of this call attempt (the call row id written when the attempt was created). */
+    val novaAttemptId: String? = null,
+    /** Nova: the first time this attempt reached ESTABLISHED; a later ESTABLISHED (reconnect) keeps it. */
+    val novaFirstEstablishedTime: Instant? = null,
+    /** Nova: why this attempt ended; the first recorded cause wins. */
+    val novaEndCause: NovaCallEndCause? = null,
+    /** Nova: this client ended or rejected the attempt itself (hang-up, decline, notification, Telecom). */
+    val novaLocalEnd: Boolean = false,
+    /** Nova: when the end cause was recorded. */
+    val novaEndedTime: Instant? = null,
+    /** Nova: Wire's missed-call decision for this attempt (OnCloseCall, the same one that stores the entry). */
+    val novaStoredAsMissed: Boolean = false,
+    /** Nova: another own client answered or declined exactly this incoming attempt (calling signal). */
+    val novaHandledElsewhere: Boolean = false,
+    /** Nova: the second of the caller's SETUP this incoming attempt belongs to (links the attempt to that offer). */
+    val novaSetupEpochSeconds: Long? = null,
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }
@@ -71,6 +87,33 @@ data class CallMetadata(
             isVideoPaused = participant.isVideoPaused
         )
     }
+}
+
+/** Nova: why a call attempt ended, as far as the end screen needs it. */
+enum class NovaCallEndCause {
+    /** AVS TIMEOUT or TIMEOUT_ECONN: nobody answered in time. */
+    TIMEOUT,
+
+    /** AVS CANCELLED: the caller cancelled before it was answered. */
+    CANCELLED,
+
+    /** AVS NORMAL: a normal hang-up. */
+    NORMAL,
+
+    /** The callee declined the own outgoing call with the Nova decline signal. */
+    DECLINED_BY_CALLEE,
+
+    /** AVS REJECTED, or this client rejected the call. */
+    REJECTED,
+
+    /** Another own client answered it. */
+    ANSWERED_ELSEWHERE,
+
+    /** This client ended it (hang-up, notification, Telecom, MLS reset). */
+    LOCAL,
+
+    /** AVS ERROR, LOST_MEDIA, IOERROR, DATA_CHANNEL, UNKNOWN or STILL_ONGOING. */
+    ERROR,
 }
 
 /**

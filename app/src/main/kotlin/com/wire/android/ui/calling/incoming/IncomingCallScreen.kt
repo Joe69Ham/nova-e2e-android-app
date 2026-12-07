@@ -52,6 +52,8 @@ import com.wire.android.ui.common.R as commonR
 import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
+import com.wire.android.ui.calling.common.NovaCallEndHost
+import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -147,7 +149,8 @@ fun IncomingCallScreen(
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            incomingCallViewModel.acceptCall()
+            // Accepts only the call the Accept was asked for; dropped if that call ended meanwhile.
+            incomingCallViewModel.confirmAccept()
         },
         onPermissionDenied = {
             persistMicResult(MicrophoneStoredResult.Denied)
@@ -160,6 +163,8 @@ fun IncomingCallScreen(
     )
 
     fun beginAccept() {
+        // Bind this Accept to the call ringing now, before any prompt or unlock.
+        if (!incomingCallViewModel.beginAccept()) return
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
@@ -213,7 +218,7 @@ fun IncomingCallScreen(
     }
 
     with(incomingCallViewModel) {
-        if (incomingCallState.shouldShowJoinCallAnywayDialog) {
+        if (incomingCallState.shouldShowJoinCallAnywayDialog && incomingCallState.endScreen == null) {
             JoinAnywayDialog(
                 onDismiss = ::dismissJoinCallAnywayDialog,
                 onConfirm = ::acceptCallAnyway,
@@ -223,7 +228,8 @@ fun IncomingCallScreen(
     LaunchedEffect(incomingCallViewModel.incomingCallState.flowState) {
         when (incomingCallViewModel.incomingCallState.flowState) {
             is IncomingCallState.FlowState.CallClosed -> {
-                activity.finishAndRemoveTask()
+                // A missed call shows the Nova end screen, which closes the activity on a tap.
+                if (incomingCallViewModel.incomingCallState.endScreen == null) activity.finishAndRemoveTask()
             }
 
             is IncomingCallState.FlowState.CallAccepted -> {
@@ -263,36 +269,51 @@ fun IncomingCallScreen(
         }
     }
 
-    with(sharedCallingViewModel) {
-        IncomingCallContent(
-            callState = callState,
-            toggleMute = { sharedCallingViewModel.toggleMute(true) },
-            toggleVideo = ::toggleVideo,
-            declineCall = incomingCallViewModel::declineCall,
-            acceptCall = ::beginAccept,
-            onVideoPreviewCreated = ::setVideoPreview,
-            onSelfClearVideoPreview = ::clearVideoPreview,
-            onCameraPermissionPermanentlyDenied = {
-                permissionPermanentlyDeniedDialogState.show(
-                    PermissionPermanentlyDeniedDialogState.Visible(
-                        title = commonR.string.app_permission_dialog_title,
-                        description = R.string.camera_permission_dialog_description
-                    )
-                )
-            },
-            onMinimiseScreen = {
-                activity.moveTaskToBack(true)
-            }
+    val endScreen = incomingCallViewModel.incomingCallState.endScreen
+    if (endScreen != null) {
+        NovaCallEndHost(
+            state = endScreen,
+            conversationId = conversationId,
+            callState = sharedCallingViewModel.callState,
+            isCurrent = { incomingCallViewModel.incomingCallState.endScreen == endScreen },
         )
-        ObserveRotation(::setUIRotation)
+    } else {
+        // The call window flags come back only after this call content has drawn (never from a leaving end screen).
+        NovaReportCallContentDrawn()
+        with(sharedCallingViewModel) {
+            IncomingCallContent(
+                callState = callState,
+                toggleMute = { sharedCallingViewModel.toggleMute(true) },
+                toggleVideo = ::toggleVideo,
+                declineCall = incomingCallViewModel::declineCall,
+                acceptCall = ::beginAccept,
+                onVideoPreviewCreated = ::setVideoPreview,
+                onSelfClearVideoPreview = ::clearVideoPreview,
+                onCameraPermissionPermanentlyDenied = {
+                    permissionPermanentlyDeniedDialogState.show(
+                        PermissionPermanentlyDeniedDialogState.Visible(
+                            title = commonR.string.app_permission_dialog_title,
+                            description = R.string.camera_permission_dialog_description
+                        )
+                    )
+                },
+                onMinimiseScreen = {
+                    activity.moveTaskToBack(true)
+                }
+            )
+            ObserveRotation(::setUIRotation)
+        }
     }
 
-    PermissionPermanentlyDeniedDialog(
-        dialogState = permissionPermanentlyDeniedDialogState,
-        hideDialog = permissionPermanentlyDeniedDialogState::dismiss
-    )
+    // Call dialogs belong to the ringing call; the end screen hides them.
+    if (endScreen == null) {
+        PermissionPermanentlyDeniedDialog(
+            dialogState = permissionPermanentlyDeniedDialogState,
+            hideDialog = permissionPermanentlyDeniedDialogState::dismiss
+        )
+    }
 
-    if (showMicExplanation) {
+    if (showMicExplanation && endScreen == null) {
         WireDialog(
             title = stringResource(R.string.microphone_permission_prompt_title),
             text = stringResource(R.string.microphone_permission_prompt_message),

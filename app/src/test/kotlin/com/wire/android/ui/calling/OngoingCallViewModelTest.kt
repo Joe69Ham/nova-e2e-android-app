@@ -29,6 +29,7 @@ import com.wire.android.datastore.GlobalDataStore
 import com.wire.android.framework.TestUser
 import com.wire.android.mapper.UICallParticipantMapper
 import com.wire.android.mapper.UserTypeMapper
+import com.wire.android.ui.calling.common.NovaCallEndKind
 import com.wire.android.ui.calling.model.ReactionSender
 import com.wire.android.ui.calling.model.UICallParticipant
 import com.wire.android.ui.calling.ongoing.OngoingCallState
@@ -48,6 +49,7 @@ import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallQualityData
 import com.wire.kalium.logic.data.call.CallResolutionQuality
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.call.CallingParticipantsOrderType
 import com.wire.kalium.logic.data.call.InCallReactionMessage
 import com.wire.kalium.logic.data.call.Participant
@@ -59,6 +61,8 @@ import com.wire.kalium.logic.data.id.QualifiedID
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.data.user.type.UserType
 import com.wire.kalium.logic.data.user.type.UserTypeInfo
+import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
+import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
 import com.wire.kalium.logic.feature.call.usecase.ObserveCallModerationActionsUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveCallQualityDataUseCase
 import com.wire.kalium.logic.feature.call.usecase.ObserveInCallReactionsUseCase
@@ -94,6 +98,8 @@ import kotlinx.coroutines.test.setMain
 import kotlin.time.Instant
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -682,6 +688,158 @@ class OngoingCallViewModelTest {
         assertEquals(emptySet<InCallToast>(), ongoingCallViewModel.toasts.values)
     }
 
+    @Test
+    fun givenConnectedOneToOneCall_WhenItCloses_ThenEndedScreenWithDurationShows() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (arrangement, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .arrange()
+        advanceUntilIdle()
+        // The call was established now (virtual time); it ends CALL_LENGTH_MS later.
+        arrangement.withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(testScheduler.currentTime)))
+
+        advanceTimeBy(CALL_LENGTH_MS)
+        callFlow.value = null
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
+        assertEquals(NovaCallEndKind.Ended, ongoingCallViewModel.state.endScreen?.kind)
+        assertEquals(CALL_LENGTH_MS, ongoingCallViewModel.state.endScreen?.durationMs)
+        assertEquals(currentUserId, ongoingCallViewModel.state.endScreen?.selfUserId)
+    }
+
+    @Test
+    fun givenConnectedGroupCall_WhenItCloses_ThenNoEndScreenShows() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(conversationType = Conversation.Type.Group.Regular))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(
+                ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0), type = Conversation.Type.Group.Regular)
+            )
+            .arrange()
+        advanceUntilIdle()
+
+        callFlow.value = null
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenOneToOneCallThatNeverConnected_WhenItCloses_ThenNoEndScreenShows() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(status = CallStatus.ANSWERED))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = null))
+            .arrange()
+        advanceUntilIdle()
+
+        callFlow.value = null
+        advanceUntilIdle()
+
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenNoCallWasEverSeen_WhenClosed_ThenNoEndScreenShows() = runTest {
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withNoLastActiveCall()
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenEndScreenShown_WhenANewCallRings_ThenTheEndScreenClosesForItsStartingScreen() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+        callFlow.value = null
+        advanceUntilIdle()
+        assertEquals(NovaCallEndKind.Ended, ongoingCallViewModel.state.endScreen?.kind)
+
+        callFlow.value = provideCall().copy(status = CallStatus.INCOMING)
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.CallClosed, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenAHangUpWaitingForTheEndScreen_WhenANewCallAppears_ThenTheCallGenerationMovesOn() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+        val first = ongoingCallViewModel.state.callGeneration
+
+        // status changes of the same call keep the generation
+        callFlow.value = provideCall().copy(status = CallStatus.STILL_ONGOING)
+        advanceUntilIdle()
+        assertEquals(first, ongoingCallViewModel.state.callGeneration)
+
+        callFlow.value = null
+        advanceUntilIdle()
+        callFlow.value = provideCall().copy(status = CallStatus.ANSWERED)
+        advanceUntilIdle()
+
+        assertEquals(first + 1, ongoingCallViewModel.state.callGeneration)
+        assertTrue(first >= 1)
+    }
+
+    @Test
+    fun givenEndScreenShown_WhenTheConversationsCallIsJoinedAgain_ThenTheCallShowsAgain() = runTest {
+        val callFlow = MutableStateFlow<Call?>(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCallFlow(callFlow)
+            .withEndInfo(ongoingEndInfo(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+        callFlow.value = null
+        advanceUntilIdle()
+
+        callFlow.value = provideCall().copy(status = CallStatus.ANSWERED)
+        advanceUntilIdle()
+
+        assertEquals(OngoingCallState.FlowState.Default, ongoingCallViewModel.state.flowState)
+        assertNull(ongoingCallViewModel.state.endScreen)
+    }
+
+    @Test
+    fun givenConnectedOneToOneCall_WhenAskingAboutTheOwnHangUp_ThenTheEndScreenFollows() = runTest {
+        val (_, ongoingCallViewModel) = Arrangement()
+            .withLastActiveCall(provideCall().copy(establishedTime = Instant.fromEpochMilliseconds(0)))
+            .arrange()
+        advanceUntilIdle()
+
+        assertTrue(ongoingCallViewModel.endScreenFollowsHangUp())
+    }
+
+    @Test
+    fun givenGroupOrUnconnectedCall_WhenAskingAboutTheOwnHangUp_ThenTheScreenClosesAsBefore() = runTest {
+        val (_, groupViewModel) = Arrangement()
+            .withLastActiveCall(
+                provideCall().copy(conversationType = Conversation.Type.Group.Regular, establishedTime = Instant.fromEpochMilliseconds(0))
+            )
+            .arrange()
+        val (_, connectingViewModel) = Arrangement()
+            .withLastActiveCall(provideCall().copy(status = CallStatus.ANSWERED))
+            .arrange()
+        advanceUntilIdle()
+
+        assertFalse(groupViewModel.endScreenFollowsHangUp())
+        assertFalse(connectingViewModel.endScreenFollowsHangUp())
+    }
+
     private inner class Arrangement {
 
         @MockK
@@ -719,6 +877,7 @@ class OngoingCallViewModelTest {
 
         val reactionsFlow = MutableSharedFlow<InCallReactionMessage>()
         val moderationActionsFlow = MutableSharedFlow<CallModerationAction>()
+        var novaCallEndInfo: NovaCallEndInfo? = null
 
         private val ongoingCallViewModel by lazy {
             OngoingCallViewModel(
@@ -737,6 +896,7 @@ class OngoingCallViewModelTest {
                 uiCallParticipantMapper = UICallParticipantMapper(UserTypeMapper()),
                 networkStateObserver = networkStateObserver,
                 dispatchers = TestDispatcherProvider(dispatcher),
+                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { _, _ -> novaCallEndInfo },
                 currentTimeProvider = CurrentTimeProvider {
                     Instant.fromEpochMilliseconds(dispatcher.scheduler.currentTime)
                 }
@@ -768,6 +928,10 @@ class OngoingCallViewModelTest {
             coEvery { observeLastActiveCall(any(), any()) } returns callFlow
         }
 
+        fun withEndInfo(info: NovaCallEndInfo?) = apply {
+            novaCallEndInfo = info
+        }
+
         fun withShouldShowDoubleTapToastReturning(shouldShow: Boolean) = apply {
             coEvery { globalDataStore.getShouldShowDoubleTapToast(any()) } returns shouldShow
         }
@@ -787,6 +951,23 @@ class OngoingCallViewModelTest {
 
     companion object {
         val conversationId = ConversationId("some-dummy-value", "some.dummy.domain")
+        private const val CALL_LENGTH_MS = 83_000L
+
+        private fun ongoingEndInfo(
+            establishedTime: Instant?,
+            type: Conversation.Type = Conversation.Type.OneOnOne,
+        ) = NovaCallEndInfo(
+            attemptId = "attempt-1",
+            conversationType = type,
+            callStatus = CallStatus.CLOSED,
+            callerId = UserId("caller", "domain"),
+            establishedTime = establishedTime,
+            endCause = NovaCallEndCause.NORMAL,
+            localEnd = false,
+            endedTime = null,
+            answeredElsewhere = false,
+            storedAsMissed = false,
+        )
         val currentUserId = UserId("userId", "some.dummy.domain")
         private val currentClientId = ClientId("current_client_id")
         private val uiParticipant1 = provideUICallParticipant(index = 1, isSelfUser = false, isCameraOn = true, isSharingScreen = false)

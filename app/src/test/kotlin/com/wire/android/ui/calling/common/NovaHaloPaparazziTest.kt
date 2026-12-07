@@ -55,7 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * Layout shots for the six call states at the four Design D sizes.
+ * Layout shots for the call states and the four end screens at the four Design D sizes.
  * Density is 160 so a pixel is one dp. Inspection mode skips RenderEffect and the camera view.
  * The shots use the same content composables as the previews. The classification banner
  * still reads [LocalViewModelStoreOwner] before it takes the inspection stub, so the
@@ -146,6 +146,33 @@ class NovaHaloPaparazziTest {
     @Test
     fun ongoingOneToOneVideoCamerasOff() = shoot("ongoing-video-cameras-off") {
         PreviewOngoingOneToOneVideoCamerasOff()
+    }
+
+    // Nova end screen: the same stage with the circle dimmed and Call back, Message, Close in the card.
+    @Test
+    fun endEnded() = shoot("end-ended") { endScreen(NovaCallEndKind.Ended, detail = "01:23") }
+
+    @Test
+    fun endDeclined() = shoot("end-declined") { endScreen(NovaCallEndKind.Declined, detail = null) }
+
+    @Test
+    fun endNoAnswer() = shoot("end-no-answer") { endScreen(NovaCallEndKind.NoAnswer, detail = null) }
+
+    @Test
+    fun endMissed() = shoot("end-missed") { endScreen(NovaCallEndKind.Missed, detail = "14:05") }
+
+    @Composable
+    private fun endScreen(kind: NovaCallEndKind, detail: String?) {
+        NovaCallEndContent(
+            name = "Ada Lovelace",
+            avatarAsset = null,
+            accentId = 1,
+            kind = kind,
+            detail = detail,
+            onCallBack = {},
+            onMessage = {},
+            onClose = {},
+        )
     }
 
     private fun shoot(name: String, content: @Composable () -> Unit) {

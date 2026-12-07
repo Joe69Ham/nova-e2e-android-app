@@ -20,16 +20,15 @@ package com.wire.android.ui.calling.ongoing
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.wire.android.di.metro.wireApplicationGraph
-import com.wire.android.navigation.style.TransitionAnimationType
 import com.wire.android.services.ServicesManager
 import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.calling.CallActivity
@@ -71,17 +70,12 @@ class OngoingCallActivity : CallActivity() {
                 servicesManager.startCallServiceToAnswer(request.userId, request.conversationId)
             }
         }
-        AnimatedContent(
-            targetState = request.conversationId,
-            transitionSpec = {
-                TransitionAnimationType.POP_UP.enterTransition.togetherWith(
-                    TransitionAnimationType.POP_UP.exitTransition
-                )
-            },
-            modifier = Modifier.semantics { testTagsAsResourceId = true },
-            label = TAG
-        ) { conversationId ->
-            OngoingCallScreen(conversationId)
+        // No animated switch (Codex R4): an old conversation's screen leaves at once and never shows its end screen
+        // while the next call's window flags apply.
+        Box(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+            key(request.conversationId) {
+                OngoingCallScreen(request.conversationId)
+            }
         }
     }
 
