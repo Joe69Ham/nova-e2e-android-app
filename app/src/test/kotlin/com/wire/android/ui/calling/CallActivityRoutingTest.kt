@@ -115,6 +115,49 @@ class CallActivityRoutingTest {
         assertNull(requireNotNull(incoming).keepingRequestIdOf(onScreen).requestId)
     }
 
+    @Test
+    fun givenAnOutgoingStartThenAnIncomingCallOfTheSameConversation_whenSwitching_thenNothingStartsOrAnswers() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val outgoing = requireNotNull(
+            getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-1")
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        )
+        val incoming = requireNotNull(
+            getIncomingCallIntent(context, CONVERSATION_ID, USER_ID)
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+                ?.keepingRequestIdOf(outgoing)
+        )
+
+        val before = composedStartingSlots(outgoing)
+        val after = composedStartingSlots(incoming)
+
+        // Exactly one slot per request, made only from that request; the old outgoing slot is not composed any more.
+        assertEquals(1, before.size)
+        assertEquals(1, after.size)
+        assertEquals(true, before.single().startsOutgoingCall)
+        assertEquals(false, after.single().startsOutgoingCall)
+        assertEquals(false, after.single().answersAutomatically)
+        assertNull(after.single().requestId)
+        assertNotEquals(before.single(), after.single())
+    }
+
+    @Test
+    fun givenAnIncomingRequestThatAsksToAnswer_thenOnlyItsOwnSlotAnswers() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val answering = requireNotNull(
+            getIncomingCallIntent(context, CONVERSATION_ID, USER_ID, shouldAnswerCall = true)
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        )
+        val outgoing = requireNotNull(
+            getOutgoingCallIntent(context, CONVERSATION_ID, USER_ID, requestId = "start-2")
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        )
+
+        assertEquals(true, composedStartingSlots(answering).single().answersAutomatically)
+        assertEquals(false, composedStartingSlots(outgoing).single().answersAutomatically)
+        assertEquals(emptyList<StartingCallSlot>(), composedStartingSlots(answering.copy(screen = CallActivityScreen.Ongoing)))
+    }
+
     private fun baseIntent() = Intent()
         .putExtra(CallActivity.EXTRA_USER_ID, USER_ID)
         .putExtra(CallActivity.EXTRA_CONVERSATION_ID, CONVERSATION_ID)

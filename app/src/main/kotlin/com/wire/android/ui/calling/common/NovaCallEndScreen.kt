@@ -21,6 +21,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -221,10 +223,13 @@ fun NovaCallEndHost(
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 lockAction = novaCallEndLockStays(lockAction, deviceLocked())
                 if (lockAction == NovaCallEndLockAction.CloseAtOnce) return@repeatOnLifecycle
+                // Count from the first frame drawn after this resume, with monotonic time.
+                withFrameNanos { }
                 novaCallEndAutoClose(
                     kind = state.kind,
                     remainingMs = { remainingMs },
                     setRemainingMs = { remainingMs = it },
+                    nowMs = { SystemClock.elapsedRealtime() },
                     isPaused = { actionStarted },
                 ) {
                     if (!actionStarted) currentClose()
@@ -232,7 +237,13 @@ fun NovaCallEndHost(
             }
         }
     }
-    if (state.withdrawn && active) {
+    if (!active) {
+        // Leaving content draws nothing personal: no name, photo, status or actions, and it is not registered,
+        // so the activity treats it as gone.
+        NovaHaloBackdrop()
+        return
+    }
+    if (state.withdrawn) {
         // Another own client answered or declined this call after it was shown as missed: close, show nothing.
         LaunchedEffect(state) { if (mayAct()) activity.finishAndRemoveTask() }
     }

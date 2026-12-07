@@ -79,3 +79,30 @@ internal fun Intent.toCallActivityRequest(
         }.getOrNull()
     }
 }
+
+/**
+ * One composed screen of StartingCallActivity, made from exactly one immutable request. The activity keys the
+ * composition by it, so a new request (other direction, conversation, request id or auto-answer) replaces the
+ * old slot at once: a leaving slot can never read the new request, create a view model, start or answer a call.
+ */
+internal data class StartingCallSlot(
+    val type: StartingCallScreenType,
+    val userId: UserId,
+    val conversationId: ConversationId,
+    val requestId: String?,
+    val shouldAnswerCall: Boolean,
+) {
+    /** Only an outgoing slot creates the outgoing view model, which starts (or joins) the call. */
+    val startsOutgoingCall: Boolean get() = type == StartingCallScreenType.Outgoing
+
+    /** Only an incoming slot whose own request asked for it answers by itself. */
+    val answersAutomatically: Boolean get() = type == StartingCallScreenType.Incoming && shouldAnswerCall
+}
+
+/** The slots StartingCallActivity composes for [request]: never more than one, and only from that request. */
+internal fun composedStartingSlots(request: CallActivityRequest): List<StartingCallSlot> =
+    listOfNotNull(
+        (request.screen as? CallActivityScreen.Starting)?.type?.let { type ->
+            StartingCallSlot(type, request.userId, request.conversationId, request.requestId, request.shouldAnswerCall)
+        }
+    )

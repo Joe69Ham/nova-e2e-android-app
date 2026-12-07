@@ -116,30 +116,38 @@ fun novaCallEndAutoCloses(kind: NovaCallEndKind): Boolean = kind != NovaCallEndK
 
 /**
  * Counts the visible time down and closes at zero; returns at once for a missed call, which stays until a tap.
- * The caller runs this only while the screen is resumed; [remainingMs]/[setRemainingMs] keep the rest across
- * pauses and activity recreation, so the 2.5 s are visible time and never start again. While [isPaused] is true
- * (e.g. the Call back microphone prompt is open) no time is counted.
+ * The caller starts it from the first visible frame and runs it only while the screen is resumed;
+ * [remainingMs]/[setRemainingMs] keep the rest across pauses and activity recreation, so the 2.5 s are visible time
+ * and never start again. Time is measured with the monotonic [nowMs]; when the run is cancelled (pause) the time
+ * really elapsed since the last step is booked too. While [isPaused] is true (the Call back microphone prompt is
+ * open) no time is counted.
  */
 suspend fun novaCallEndAutoClose(
     kind: NovaCallEndKind,
     remainingMs: () -> Long,
     setRemainingMs: (Long) -> Unit,
+    nowMs: () -> Long,
     isPaused: () -> Boolean = { false },
     onClose: () -> Unit,
 ) {
     if (!novaCallEndAutoCloses(kind)) return
-    while (remainingMs() > 0L) {
-        val step = minOf(NOVA_CALL_END_TICK_MS, remainingMs())
-        delay(step)
-        if (!isPaused()) setRemainingMs((remainingMs() - step).coerceAtLeast(0L))
+    var last = nowMs()
+    fun book() {
+        val now = nowMs()
+        val elapsed = (now - last).coerceAtLeast(0L)
+        last = now
+        if (!isPaused()) setRemainingMs((remainingMs() - elapsed).coerceAtLeast(0L))
+    }
+    try {
+        while (remainingMs() > 0L) {
+            delay(minOf(NOVA_CALL_END_TICK_MS, remainingMs()))
+            book()
+        }
+    } finally {
+        // Cancelled by a pause: the partial step still counts. After a normal end this books nothing (0 ms).
+        book()
     }
     onClose()
-}
-
-/** The same countdown from a fresh 2.5 s. */
-suspend fun novaCallEndAutoClose(kind: NovaCallEndKind, onClose: () -> Unit) {
-    var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
-    novaCallEndAutoClose(kind, { remaining }, { remaining = it }, onClose = onClose)
 }
 
 /** What the end screen does on a locked device. */

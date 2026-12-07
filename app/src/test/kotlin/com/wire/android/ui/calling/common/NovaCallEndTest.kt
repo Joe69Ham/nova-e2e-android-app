@@ -25,6 +25,7 @@ import com.wire.kalium.logic.feature.call.usecase.NovaCallEndInfo
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -344,7 +345,8 @@ class NovaCallEndTest {
     fun `ended, declined and no answer close after exactly 2_5 s`() = runTest {
         listOf(NovaCallEndKind.Ended, NovaCallEndKind.Declined, NovaCallEndKind.NoAnswer).forEach { kind ->
             var closed = 0
-            launch { novaCallEndAutoClose(kind) { closed++ } }
+            var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
+            launch { novaCallEndAutoClose(kind, { remaining }, { remaining = it }, nowMs = { currentTime }) { closed++ } }
 
             advanceTimeBy(NOVA_CALL_END_AUTO_CLOSE_MS - 1)
             runCurrent()
@@ -361,7 +363,9 @@ class NovaCallEndTest {
         var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
         var closed = 0
         // Visible for 1 s, then paused (job cancelled, as repeatOnLifecycle does).
-        val first = launch { novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }) { closed++ } }
+        val first = launch {
+            novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }, nowMs = { currentTime }) { closed++ }
+        }
         advanceTimeBy(1_000)
         runCurrent()
         first.cancel()
@@ -373,7 +377,7 @@ class NovaCallEndTest {
         assertEquals(0, closed)
 
         // Resumed (or recreated with the saved rest): closes after the remaining 1.5 s only.
-        launch { novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }) { closed++ } }
+        launch { novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }, nowMs = { currentTime }) { closed++ } }
         advanceTimeBy(1_499)
         runCurrent()
         assertEquals(0, closed)
@@ -383,12 +387,29 @@ class NovaCallEndTest {
     }
 
     @Test
+    fun `a pause in the middle of a step books the time really elapsed`() = runTest {
+        var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
+        val job = launch {
+            novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }, nowMs = { currentTime }) { }
+        }
+        advanceTimeBy(1_050)
+        runCurrent()
+        job.cancel()
+        runCurrent()
+
+        // 10 full steps (1000 ms) plus the 50 ms of the interrupted one.
+        assertEquals(1_450L, remaining)
+    }
+
+    @Test
     fun `the countdown pauses while the Call back permission prompt is open`() = runTest {
         var remaining = NOVA_CALL_END_AUTO_CLOSE_MS
         var paused = false
         var closed = 0
         launch {
-            novaCallEndAutoClose(NovaCallEndKind.Ended, { remaining }, { remaining = it }, isPaused = { paused }) { closed++ }
+            novaCallEndAutoClose(
+                NovaCallEndKind.Ended, { remaining }, { remaining = it }, nowMs = { currentTime }, isPaused = { paused },
+            ) { closed++ }
         }
         advanceTimeBy(1_000)
         runCurrent()
@@ -407,7 +428,7 @@ class NovaCallEndTest {
     @Test
     fun `missed never closes by itself`() = runTest {
         var closed = 0
-        launch { novaCallEndAutoClose(NovaCallEndKind.Missed) { closed++ } }
+        launch { novaCallEndAutoClose(NovaCallEndKind.Missed, { NOVA_CALL_END_AUTO_CLOSE_MS }, {}, nowMs = { currentTime }) { closed++ } }
 
         advanceTimeBy(60 * NOVA_CALL_END_AUTO_CLOSE_MS)
         runCurrent()

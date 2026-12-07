@@ -19,24 +19,18 @@ package com.wire.android.ui.calling
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.ExperimentalAnimationApi
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import com.wire.android.navigation.style.TransitionAnimationType
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_CONVERSATION_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_REQUEST_ID
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SCREEN_TYPE
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_SHOULD_ANSWER_CALL
 import com.wire.android.ui.calling.CallActivity.Companion.EXTRA_USER_ID
-import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.incoming.IncomingCallScreen
 import com.wire.android.ui.calling.ongoing.getOngoingCallIntent
 import com.wire.android.ui.calling.outgoing.OutgoingCallScreen
@@ -51,60 +45,42 @@ import java.util.UUID
  * @see IncomingCallScreen
  * @see OutgoingCallScreen
  */
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalAnimationApi::class)
+@OptIn(ExperimentalComposeUiApi::class)
 class StartingCallActivity : CallActivity() {
     override val destination: CallActivityDestination = CallActivityDestination.STARTING
 
     @Composable
     override fun Content(request: CallActivityRequest) {
-        val screen = (request.screen as? CallActivityScreen.Starting)?.type ?: return
-        AnimatedContent(
-            targetState = screen,
-            transitionSpec = {
-                TransitionAnimationType.POP_UP.enterTransition.togetherWith(
-                    TransitionAnimationType.POP_UP.exitTransition
-                )
-            },
-            modifier = Modifier.semantics { testTagsAsResourceId = true },
-            label = screen.name
-        ) { screenType ->
-            // Only the entering content may close the activity from its end screen; the leaving one is inert.
-            CompositionLocalProvider(LocalNovaCallEndActive provides (transition.targetState == EnterExitState.Visible)) {
-                when (screenType) {
-                    StartingCallScreenType.Outgoing -> {
-                        // A new start request (new id) gets its own view model and composition; the old attempt's
-                        // screen, timer and actions leave with the old key.
-                        key(request.requestId) {
-                            OutgoingCallScreen(conversationId = request.conversationId, requestId = request.requestId) {
-                                getOngoingCallIntent(
-                                    this@StartingCallActivity,
-                                    request.conversationId.toString(),
-                                    request.userId.toString(),
-                                ).run {
-                                    this@StartingCallActivity.startActivity(this)
-                                }
-                                this@StartingCallActivity.finishAndRemoveTask()
-                            }
-                        }
-                    }
-
-                    StartingCallScreenType.Incoming -> {
-                        IncomingCallScreen(
-                            conversationId = request.conversationId,
-                            shouldTryToAnswerCallAutomatically = request.shouldAnswerCall,
-                        ) {
-                            this@StartingCallActivity.startActivity(
-                                getOngoingCallIntent(
-                                    this@StartingCallActivity,
-                                    request.conversationId.toString(),
-                                    request.userId.toString(),
-                                )
-                            )
-                            this@StartingCallActivity.finishAndRemoveTask()
-                        }
-                    }
+        // No animated switch (Codex R4): content that is leaving must never create a view model, start or answer a
+        // call, or show personal data. Each slot is keyed by and uses only the immutable request it was made for,
+        // so a new request replaces the old slot at once, and exactly one slot is ever composed.
+        Box(modifier = Modifier.semantics { testTagsAsResourceId = true }) {
+            composedStartingSlots(request).forEach { slot ->
+                key(slot) {
+                    StartingCallSlotContent(slot)
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun StartingCallSlotContent(slot: StartingCallSlot) {
+        val openOngoingCall: () -> Unit = {
+            startActivity(getOngoingCallIntent(this, slot.conversationId.toString(), slot.userId.toString()))
+            finishAndRemoveTask()
+        }
+        when (slot.type) {
+            // Only an outgoing slot creates the outgoing view model (which starts the call); its own request id
+            // keeps a new start apart from an older attempt.
+            StartingCallScreenType.Outgoing ->
+                OutgoingCallScreen(conversationId = slot.conversationId, requestId = slot.requestId, onCallAccepted = openOngoingCall)
+
+            StartingCallScreenType.Incoming ->
+                IncomingCallScreen(
+                    conversationId = slot.conversationId,
+                    shouldTryToAnswerCallAutomatically = slot.shouldAnswerCall,
+                    onCallAccepted = openOngoingCall,
+                )
         }
     }
 
