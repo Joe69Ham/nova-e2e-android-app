@@ -93,7 +93,7 @@ internal class CallingMessageHandlerImpl internal constructor(
     private fun noteForNovaDecline(message: Message.Signaling, content: MessageContent.Calling, conversationId: ConversationId) {
         if (message.isSelfMessage || message.senderUserId == selfUserId) return
         val sessid = NovaCallDecline.offerSessid(content.value) ?: return
-        callingLogger.i("$tagWithUserId: Nova: incoming offer noted, type=${NovaCallDecline.messageType(content.value)}")
+        callingLogger.i("$TAG: Nova: incoming offer noted, type=${NovaCallDecline.messageType(content.value)}")
         callRepository.novaCallDecline.onIncomingOffer(
             conversationId,
             NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid, message.date)
@@ -115,18 +115,18 @@ internal class CallingMessageHandlerImpl internal constructor(
         val signal = NovaCallDecline.decodeSignal(content.value)
         val sessid = signal?.sessid?.takeIf { it.isNotBlank() }
         if (signal == null || sessid == null || !signal.isVersion1) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: unsupported or incomplete")
+            callingLogger.i("$TAG: Nova decline ignored: unsupported or incomplete")
             return
         }
         if (message.isSelfMessage || message.senderUserId == selfUserId) return
         val call = callRepository.getCallMetadata(conversationId)
         if (call == null || call.conversationType != Conversation.Type.OneOnOne || call.callerId != selfUserId) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: no own 1:1 call")
+            callingLogger.i("$TAG: Nova decline ignored: no own 1:1 call")
             return
         }
         val members = conversationRepository.getConversationMembers(conversationId).getOrNull()?.toSet()
         if (members != setOf(selfUserId, message.senderUserId)) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: sender is not the other member")
+            callingLogger.i("$TAG: Nova decline ignored: sender is not the other member")
             return
         }
         // Offer, ringing state, reason and the native end are checked and applied in one step under the call's
@@ -135,10 +135,10 @@ internal class CallingMessageHandlerImpl internal constructor(
             callManager.value.endCall(conversationId)
         }
         if (!ended) {
-            callingLogger.i("$tagWithUserId: Nova decline ignored: not the current ringing attempt")
+            callingLogger.i("$TAG: Nova decline ignored: not the current ringing attempt")
             return
         }
-        callingLogger.i("$tagWithUserId: Nova decline accepted, ringing call ended")
+        callingLogger.i("$TAG: Nova decline accepted, ringing call ended")
     }
 
     /**
