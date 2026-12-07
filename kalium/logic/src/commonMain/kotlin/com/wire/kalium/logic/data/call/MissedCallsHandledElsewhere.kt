@@ -102,19 +102,24 @@ internal class MissedCallsHandledElsewhere(
     }
 
     /**
-     * The call that an answer or reject from another own client at [time] belongs to (same rule as
-     * [onHandledOnAnotherSelfClient]), but only if it is also the newest SETUP known in [conversationId]: then it is
-     * the attempt this client currently rings or rang for. Null otherwise. Read only.
+     * The call that an answer or reject from another own client at [time] belongs to: the same rule as
+     * [onHandledOnAnotherSelfClient] (newest SETUP not later than [time] and within the answer window). Read only.
      */
-    fun latestHandledSetup(conversationId: ConversationId, time: Instant): CallKey? {
-        val current = state.value
-        val inConversation = current.setups.filter { it.key.conversationId == conversationId }
-        val matched = inConversation
-            .filter { it.time <= time && time - it.time <= answerWindow }
+    fun handledSetup(conversationId: ConversationId, time: Instant): CallKey? =
+        state.value.setups
+            .filter { it.key.conversationId == conversationId && it.time <= time && time - it.time <= answerWindow }
             .maxByOrNull { it.time }
-            ?: return null
-        return matched.key.takeIf { inConversation.maxByOrNull { it.time } == matched }
-    }
+            ?.key
+
+    /** The newest SETUP from [callerId] in [conversationId] not older than the answer window before [now]. */
+    fun newestSetupFrom(conversationId: ConversationId, callerId: UserId, now: Instant): CallKey? =
+        state.value.setups
+            .filter { it.key.conversationId == conversationId && it.key.callerId == callerId && now - it.time <= answerWindow }
+            .maxByOrNull { it.time }
+            ?.key
+
+    /** True when an answer or reject from another own client was attributed to exactly [key]. */
+    fun isHandled(key: CallKey): Boolean = state.value.statuses[key] == Status.Handled
 
     /** False when that call was handled on another own client, so it must not be stored as missed. */
     fun tryClaimForPersisting(key: CallKey): Boolean = mutate { current ->

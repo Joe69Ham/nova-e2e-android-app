@@ -397,7 +397,16 @@ internal class CallDataSource(
             protocol = conversation.protocol,
             activeSpeakers = mapOf(),
             novaAttemptId = callEntity.id,
-        )
+        ).let { created ->
+            // Nova end screen: an incoming attempt is linked to the caller's offer if it was noted already
+            // (otherwise noteIncomingCallSetup links it when the offer is noted).
+            val setup = if (status == CallStatus.INCOMING) {
+                missedCallsHandledElsewhere.newestSetupFrom(conversationId, callerId, DateTimeUtil.currentInstant())
+            } else {
+                null
+            }
+            setup?.let { created.linkedToSetup(it) } ?: created
+        }
 
         val isCallInCurrentSession = _callMetadataProfile.value.containsKey(conversationId)
         val lastCallStatus = callDAO.getCallStatusByConversationId(conversationId = callEntity.conversationId)
@@ -611,14 +620,18 @@ internal class CallDataSource(
 
     override fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant) {
         missedCallsHandledElsewhere.onIncomingSetup(conversationId, callerId, time)
+        // Nova end screen: link the ringing attempt of that caller to this (newer) offer, in either order of
+        // "attempt created" and "SETUP noted"; a handled-elsewhere note that came first applies now.
+        val key = MissedCallsHandledElsewhere.CallKey(conversationId, callerId, time.epochSeconds)
+        _callMetadataProfile.update(conversationId) { metadata -> metadata.linkedToSetup(key) }
     }
 
     override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
-        // Nova end screen: the current incoming attempt was handled on another own client, so it is not missed here
-        // (works in both orders: before the close it suppresses the screen, after it a shown screen closes).
-        missedCallsHandledElsewhere.latestHandledSetup(conversationId, time)?.let { key ->
+        // Nova end screen: only the attempt linked to exactly the SETUP this signal belongs to is marked, checked in
+        // the same atomic update; a newer attempt of the same caller keeps its own state.
+        missedCallsHandledElsewhere.handledSetup(conversationId, time)?.let { key ->
             _callMetadataProfile.update(conversationId) { metadata ->
-                if (metadata.callerId == key.callerId && metadata.callStatus != CallStatus.STARTED) {
+                if (metadata.callerId == key.callerId && metadata.novaSetupEpochSeconds == key.setupEpochSeconds) {
                     metadata.copy(novaHandledElsewhere = true)
                 } else {
                     metadata
@@ -633,6 +646,20 @@ internal class CallDataSource(
                 messageTime = Instant.fromEpochSeconds(stored.key.setupEpochSeconds),
             )
             scope.launch { removeMissedCallHandledElsewhere(message) }
+        }
+    }
+
+    /**
+     * Links a ringing incoming attempt of [key]'s caller to that offer if it is newer than the linked one, and takes
+     * over whether another own client already handled exactly that offer.
+     */
+    private fun CallMetadata.linkedToSetup(key: MissedCallsHandledElsewhere.CallKey): CallMetadata {
+        val ringingFromCaller = callStatus == CallStatus.INCOMING && callerId == key.callerId
+        val newer = novaSetupEpochSeconds.let { it == null || key.setupEpochSeconds > it }
+        return if (ringingFromCaller && newer) {
+            copy(novaSetupEpochSeconds = key.setupEpochSeconds, novaHandledElsewhere = missedCallsHandledElsewhere.isHandled(key))
+        } else {
+            this
         }
     }
 

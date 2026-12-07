@@ -66,6 +66,8 @@ data class CallMetadata(
     val novaStoredAsMissed: Boolean = false,
     /** Nova: another own client answered or declined exactly this incoming attempt (calling signal). */
     val novaHandledElsewhere: Boolean = false,
+    /** Nova: the second of the caller's SETUP this incoming attempt belongs to (links the attempt to that offer). */
+    val novaSetupEpochSeconds: Long? = null,
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }
