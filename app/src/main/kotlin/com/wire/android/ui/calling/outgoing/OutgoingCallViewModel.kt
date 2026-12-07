@@ -29,6 +29,7 @@ import com.wire.android.di.CurrentAccount
 import com.wire.android.media.CallRinger
 import com.wire.android.ui.calling.common.novaCallEndForOutgoing
 import com.wire.android.util.CurrentTimeProvider
+import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.user.UserId
 import com.wire.kalium.logic.feature.call.usecase.EndCallUseCase
@@ -70,6 +71,8 @@ class OutgoingCallViewModel @AssistedInject constructor(
 
     private val callStartTime: Long = Calendar.getInstance().timeInMillis
     private var wasCallHangUp: Boolean = false
+    /** The attempt this screen started or shows, kept until its end has been evaluated. */
+    private var observedAttemptId: String? = null
 
     var state by mutableStateOf(OutgoingCallState())
         private set
@@ -104,7 +107,7 @@ class OutgoingCallViewModel @AssistedInject constructor(
                 stopRingerAndMarkCallAsHungUp()
                 // Closed without the own hang-up on this screen: declined by the callee or not answered.
                 val endScreen = novaCallEndForOutgoing(
-                    info = getNovaCallEndInfo(conversationId),
+                    info = getNovaCallEndInfo(conversationId, observedAttemptId),
                     selfHungUp = false,
                     selfUserId = currentAccount,
                     now = currentTimeProvider(),
@@ -124,8 +127,21 @@ class OutgoingCallViewModel @AssistedInject constructor(
         state = state.copy(flowState = OutgoingCallState.FlowState.CallEstablished)
     }
 
+    /** Remembers the own outgoing attempt now in this conversation (STARTED), if there is one. */
+    private fun noteOutgoingAttempt() {
+        getNovaCallEndInfo(conversationId, null)
+            ?.takeIf { it.callStatus == CallStatus.STARTED }
+            ?.attemptId
+            ?.let { observedAttemptId = it }
+    }
+
     @VisibleForTesting
     suspend fun initiateCall() {
+        initiateCallOnly()
+        noteOutgoingAttempt()
+    }
+
+    private suspend fun initiateCallOnly() {
         observeOutgoingCall().first().run {
             if (isEmpty()) {
                 val result = startCall(

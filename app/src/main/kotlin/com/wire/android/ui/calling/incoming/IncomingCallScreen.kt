@@ -53,6 +53,7 @@ import com.wire.android.appLogger
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.NovaCallEndHost
+import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -148,7 +149,8 @@ fun IncomingCallScreen(
     val audioPermissionCheck = AudioPermissionCheckFlow(
         onAcceptCall = {
             persistMicResult(MicrophoneStoredResult.Granted, permanentlyDenied = false)
-            incomingCallViewModel.acceptCall()
+            // Accepts only the call the Accept was asked for; dropped if that call ended meanwhile.
+            incomingCallViewModel.confirmAccept()
         },
         onPermissionDenied = {
             persistMicResult(MicrophoneStoredResult.Denied)
@@ -161,6 +163,8 @@ fun IncomingCallScreen(
     )
 
     fun beginAccept() {
+        // Bind this Accept to the call ringing now, before any prompt or unlock.
+        if (!incomingCallViewModel.beginAccept()) return
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
@@ -274,6 +278,8 @@ fun IncomingCallScreen(
             isCurrent = { incomingCallViewModel.incomingCallState.endScreen == endScreen },
         )
     } else {
+        // The call window flags come back only after this call content has drawn (never from a leaving end screen).
+        NovaReportCallContentDrawn()
         with(sharedCallingViewModel) {
             IncomingCallContent(
                 callState = callState,

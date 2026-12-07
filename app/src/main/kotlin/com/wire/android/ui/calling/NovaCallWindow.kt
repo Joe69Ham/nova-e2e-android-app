@@ -92,10 +92,12 @@ class NovaEndScreenRegistry {
 }
 
 /**
- * The one place that writes the call window flags of a call activity for the Nova end screen: the current end
- * screen registers ([onEndScreenShown]) and the flags are cleared; when the registered one leaves
- * ([onEndScreenGone]) and the activity is not finishing, they are derived again from the current request
- * ([isIncomingCall]). Screens never write flags themselves.
+ * The one place that writes the call window flags of a call activity for the Nova end screen.
+ * - The current end screen registers ([onEndScreenShown]): the flags are cleared at once.
+ * - An end screen leaving ([onEndScreenGone]) never writes anything: its last frame may still be on the display.
+ * - Only when call content has drawn at least one frame ([onCallContentDrawn]) and no end screen is current are the
+ *   call flags derived again from the current request ([isIncomingCall]); not while the activity is finishing.
+ * Until then the window keeps no lock-screen flags; a new incoming call still rings through its notification.
  */
 class NovaCallWindowController(
     private val ops: NovaCallWindowOps,
@@ -105,15 +107,26 @@ class NovaCallWindowController(
 ) {
     private val endScreens = NovaEndScreenRegistry()
 
+    /** The flags were cleared for an end screen and not yet given back to call content. */
+    private var released = false
+
     val endScreenShown: Boolean get() = endScreens.isShown
 
     fun onEndScreenShown(owner: Any) {
         endScreens.show(owner)
+        released = true
         apply()
     }
 
     fun onEndScreenGone(owner: Any) {
-        if (endScreens.hide(owner) && !isFinishing()) apply()
+        endScreens.hide(owner)
+    }
+
+    fun onCallContentDrawn() {
+        if (released && !endScreens.isShown && !isFinishing()) {
+            released = false
+            apply()
+        }
     }
 
     private fun apply() {

@@ -88,7 +88,7 @@ class NovaCallWindowTest {
 
     @ParameterizedTest
     @ValueSource(ints = [Build.VERSION_CODES.O, Build.VERSION_CODES.O_MR1])
-    fun `outgoing end screen, then incoming, then the incoming ends during the animation - flags stay cleared`(sdkInt: Int) {
+    fun `outgoing end screen, then incoming, then the incoming ends during the switch - flags stay cleared`(sdkInt: Int) {
         val window = FakeWindow()
         var incoming = false
         val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { incoming }, isFinishing = { false })
@@ -98,19 +98,37 @@ class NovaCallWindowTest {
         controller.onEndScreenShown(outgoingEnd)
         assertFalse(window.exposesLockScreen(sdkInt))
 
-        // A new incoming call replaces the request; the outgoing end screen becomes inactive (leaving).
+        // A new incoming call replaces the request; the outgoing end screen leaves the composition.
         incoming = true
         controller.onEndScreenGone(outgoingEnd)
-        assertTrue(window.exposesLockScreen(sdkInt), "the ringing call shows over the lock screen as before")
+        assertFalse(window.exposesLockScreen(sdkInt), "the old end screen's frame may still be on the display")
 
-        // The incoming call ends while the old content is still animating out.
+        // The incoming call ends before its content has drawn: its end screen registers.
         controller.onEndScreenShown(incomingEnd)
+        controller.onCallContentDrawn()
         assertFalse(window.exposesLockScreen(sdkInt))
 
-        // The old host finally leaves the composition: it must not bring the flags back.
         controller.onEndScreenGone(outgoingEnd)
         assertFalse(window.exposesLockScreen(sdkInt))
         assertTrue(controller.endScreenShown)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [Build.VERSION_CODES.O, Build.VERSION_CODES.O_MR1])
+    fun `the lock screen flags come back only after the new call content has drawn`(sdkInt: Int) {
+        val window = FakeWindow()
+        val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { false })
+        val missed = Any()
+
+        controller.onEndScreenShown(missed)
+        // A new call replaces the end screen; the end screen leaves the composition.
+        controller.onEndScreenGone(missed)
+        assertFalse(window.exposesLockScreen(sdkInt))
+
+        // The ringing content of the new call has drawn its frames.
+        controller.onCallContentDrawn()
+        assertTrue(window.exposesLockScreen(sdkInt))
+        assertFalse(controller.endScreenShown)
     }
 
     @ParameterizedTest
@@ -124,12 +142,13 @@ class NovaCallWindowTest {
         controller.onEndScreenShown(old)
         controller.onEndScreenShown(new)
         controller.onEndScreenGone(old)
+        controller.onCallContentDrawn()
 
         assertFalse(window.exposesLockScreen(sdkInt))
     }
 
     @Test
-    fun `a finishing activity does not restore the call flags when its end screen leaves`() {
+    fun `a finishing activity does not restore the call flags`() {
         val window = FakeWindow()
         val sdkInt = Build.VERSION_CODES.O_MR1
         val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { true })
@@ -137,21 +156,21 @@ class NovaCallWindowTest {
 
         controller.onEndScreenShown(end)
         controller.onEndScreenGone(end)
+        controller.onCallContentDrawn()
 
         assertFalse(window.exposesLockScreen(sdkInt))
     }
 
     @Test
-    fun `a new call replacing the end screen in the same content gets its call flags back`() {
+    fun `call content drawn without any end screen before changes nothing`() {
         val window = FakeWindow()
         val sdkInt = Build.VERSION_CODES.O_MR1
         val controller = NovaCallWindowController(window, sdkInt, isIncomingCall = { true }, isFinishing = { false })
-        val missed = Any()
 
-        controller.onEndScreenShown(missed)
-        controller.onEndScreenGone(missed)
+        controller.onCallContentDrawn()
 
-        assertTrue(window.exposesLockScreen(sdkInt))
-        assertFalse(controller.endScreenShown)
+        // The activity's own onCreate setup stays untouched (nothing written).
+        assertTrue(window.flags.isEmpty())
+        assertFalse(window.showWhenLockedValue)
     }
 }

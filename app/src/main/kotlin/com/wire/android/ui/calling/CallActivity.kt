@@ -316,8 +316,11 @@ abstract class CallActivity : BaseActivity() {
     /** The active Nova end screen [owner] is now the current content: the activity clears the call window flags. */
     fun onNovaEndScreenShown(owner: Any) = novaCallWindow.onEndScreenShown(owner)
 
-    /** The end screen [owner] left; only if it was the current one are the flags derived again from the request. */
+    /** The end screen [owner] left. Nothing is written here: its last frame may still be on the display. */
     fun onNovaEndScreenGone(owner: Any) = novaCallWindow.onEndScreenGone(owner)
+
+    /** Call content has drawn a frame: only now may the call window flags come back after an end screen. */
+    fun onNovaCallContentDrawn() = novaCallWindow.onCallContentDrawn()
 
     private fun setScreenshotPreventionFlag(enabled: Boolean) {
         if (enabled) {

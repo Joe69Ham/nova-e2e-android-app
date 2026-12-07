@@ -94,6 +94,8 @@ class IncomingCallViewModelTest {
         lateinit var servicesManager: ServicesManager
 
         var novaCallEndInfo: NovaCallEndInfo? = null
+        /** End info of attempts read by id (what the repository keeps after a newer attempt replaced them). */
+        val attemptInfos = mutableMapOf<String, NovaCallEndInfo>()
         val observedEndInfo = MutableStateFlow<NovaCallEndInfo?>(null)
 
         init {
@@ -130,7 +132,9 @@ class IncomingCallViewModelTest {
             muteCall = muteCall,
             callNotificationManager = callNotificationManager,
             servicesManager = servicesManager,
-            getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+            getNovaCallEndInfo = GetNovaCallEndInfoUseCase { _, attemptId ->
+                if (attemptId == null) novaCallEndInfo else attemptInfos[attemptId] ?: novaCallEndInfo?.takeIf { it.attemptId == attemptId }
+            },
             observeNovaCallEndInfo = ObserveNovaCallEndInfoUseCase { observedEndInfo },
             currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },
         )
@@ -196,6 +200,10 @@ class IncomingCallViewModelTest {
                 .withEndCall { establishedCallsChannel.send(listOf()) }
                 .arrange()
 
+            // The dialog is shown for the ringing call first; confirming it accepts exactly that call.
+            viewModel.acceptCall()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.incomingCallState.shouldShowJoinCallAnywayDialog)
             viewModel.acceptCallAnyway()
             advanceUntilIdle()
 
@@ -473,6 +481,68 @@ class IncomingCallViewModelTest {
             advanceUntilIdle()
 
             assertEquals(false, viewModel.incomingCallState.endScreen?.withdrawn)
+        }
+
+    @Test
+    fun `given call A ended during the permission prompt and call B rings, when the permission is granted, then B is not accepted`() =
+        runTest {
+            // A will be missed, so its end screen keeps the activity open (the case Wire never had).
+            val arrangement = Arrangement().withEndInfo(endInfo(status = CallStatus.MISSED))
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            advanceUntilIdle()
+
+            // Tap on Accept for A; the microphone prompt opens.
+            assertTrue(viewModel.beginAccept())
+            // A ends while the prompt is open (missed), then B rings in the same conversation.
+            calls.value = emptyList()
+            advanceUntilIdle()
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            calls.value = listOf(provideCall())
+            advanceUntilIdle()
+
+            // The prompt returns "granted" for the tap on A.
+            viewModel.confirmAccept()
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { arrangement.acceptCall(any()) }
+            verify(exactly = 0) { arrangement.servicesManager.startCallServiceForAnswering(any(), any()) }
+            assertTrue { viewModel.incomingCallState.flowState is IncomingCallState.FlowState.Default }
+        }
+
+    @Test
+    fun `given a tap on Accept, when the permission is granted for the same ringing call, then it is accepted`() = runTest {
+        val (arrangement, viewModel) = Arrangement().arrange()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.beginAccept())
+        viewModel.confirmAccept()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { arrangement.acceptCall(dummyConversationId) }
+    }
+
+    @Test
+    fun `given the ringing attempt was replaced before the close, when it leaves the list, then its own end info is evaluated`() =
+        runTest {
+            val arrangement = Arrangement()
+            val ringingA = endInfo(status = CallStatus.INCOMING, cause = null, storedAsMissed = false).copy(attemptId = "attempt-a")
+            arrangement.novaCallEndInfo = ringingA
+            val calls = MutableStateFlow(listOf(provideCall()))
+            coEvery { arrangement.incomingCalls() } returns calls
+            val (_, viewModel) = arrangement.arrange()
+            advanceUntilIdle()
+
+            // A was missed, and the newest snapshot is already a newer attempt B that is not missed.
+            arrangement.attemptInfos["attempt-a"] = endInfo(status = CallStatus.MISSED).copy(attemptId = "attempt-a")
+            arrangement.novaCallEndInfo = endInfo(status = CallStatus.STARTED, cause = null, storedAsMissed = false)
+                .copy(attemptId = "attempt-b")
+            calls.value = emptyList()
+            advanceUntilIdle()
+
+            assertEquals(NovaCallEndKind.Missed, viewModel.incomingCallState.endScreen?.kind)
+            assertEquals("attempt-a", viewModel.incomingCallState.endScreen?.attemptId)
         }
 
     @Test

@@ -99,6 +99,7 @@ import com.wire.android.ui.calling.common.LocalNovaHaloStageFrame
 import com.wire.android.ui.calling.common.NOVA_CALL_END_HANG_UP_FALLBACK_MS
 import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.common.NovaCallEndHost
+import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
 import com.wire.android.ui.calling.common.novaCallEndHangUpFallbackApplies
 import com.wire.android.ui.calling.common.NovaHaloActiveIdentity
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -290,6 +291,8 @@ fun OngoingCallScreen(
             isCurrent = { ongoingCallViewModel.state.endScreen == endScreen },
         )
     } else {
+        // The call window flags come back only after this call content has drawn (never from a leaving end screen).
+        NovaReportCallContentDrawn()
         BackHandler {
             when {
                 scaffoldState.bottomSheetState.currentValue == SheetValue.Expanded -> scope.launch {

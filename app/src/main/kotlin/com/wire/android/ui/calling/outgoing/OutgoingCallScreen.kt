@@ -39,6 +39,7 @@ import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.novaHaloPassContactPhoto
 import com.wire.android.ui.calling.common.NovaHalo
 import com.wire.android.ui.calling.common.NovaCallEndHost
+import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
 import com.wire.android.ui.calling.common.NovaHaloMinimiseButton
 import com.wire.android.ui.calling.common.NovaHaloPhase
@@ -108,6 +109,8 @@ fun OutgoingCallScreen(
             isCurrent = { outgoingCallViewModel.state.endScreen == endScreen },
         )
     } else {
+        // The call window flags come back only after this call content has drawn (never from a leaving end screen).
+        NovaReportCallContentDrawn()
         with(sharedCallingViewModel) {
             OutgoingCallContent(
                 callState = callState,

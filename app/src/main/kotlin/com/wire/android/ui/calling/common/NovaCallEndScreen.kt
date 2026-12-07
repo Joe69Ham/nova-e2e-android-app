@@ -317,3 +317,17 @@ fun PreviewNovaCallMissed() = WireTheme {
         onClose = {},
     )
 }
+
+/**
+ * Put into call content (ringing, outgoing, ongoing). After that content has drawn two frames it tells the call
+ * activity, which only then gives the call window flags back after an end screen (see NovaCallWindowController).
+ */
+@Composable
+fun NovaReportCallContentDrawn() {
+    val activity = LocalActivity.current
+    LaunchedEffect(activity) {
+        withFrameNanos { }
+        withFrameNanos { }
+        (activity as? CallActivity)?.onNovaCallContentDrawn()
+    }
+}

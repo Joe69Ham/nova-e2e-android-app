@@ -246,7 +246,7 @@ class OutgoingCallViewModelTest {
                 startCall = startCall,
                 endCall = endCall,
                 isLastCallClosed = isLastCallClosed,
-                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { _, _ -> novaCallEndInfo },
                 callRinger = callRinger,
                 currentAccount = UserId("self", "domain"),
                 currentTimeProvider = CurrentTimeProvider { Instant.fromEpochMilliseconds(NOW_MS) },

@@ -896,7 +896,7 @@ class OngoingCallViewModelTest {
                 uiCallParticipantMapper = UICallParticipantMapper(UserTypeMapper()),
                 networkStateObserver = networkStateObserver,
                 dispatchers = TestDispatcherProvider(dispatcher),
-                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { novaCallEndInfo },
+                getNovaCallEndInfo = GetNovaCallEndInfoUseCase { _, _ -> novaCallEndInfo },
                 currentTimeProvider = CurrentTimeProvider {
                     Instant.fromEpochMilliseconds(dispatcher.scheduler.currentTime)
                 }

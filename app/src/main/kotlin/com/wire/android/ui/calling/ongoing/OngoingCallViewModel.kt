@@ -154,6 +154,9 @@ class OngoingCallViewModel @AssistedInject constructor(
     /** The last status seen (null = no active call); declared before init, which starts the observers. */
     private var lastStatus: CallStatus? = null
 
+    /** The attempt id of the call shown here; declared before init, which starts the observers. */
+    private var observedAttemptId: String? = null
+
     init {
         viewModelScope.launch {
             val callSharedFlow = orderTypeStateFlow
@@ -192,7 +195,13 @@ class OngoingCallViewModel @AssistedInject constructor(
     private fun observeCurrentCallFlowState(sharedFlow: SharedFlow<Call?>) {
         viewModelScope.launch {
             sharedFlow
-                .onEach { call -> if (call != null) lastSeenCall = call }
+                .onEach { call ->
+                    if (call != null) {
+                        lastSeenCall = call
+                        // The attempt shown here, kept until its end has been evaluated.
+                        getNovaCallEndInfo(conversationId, null)?.attemptId?.let { observedAttemptId = it }
+                    }
+                }
                 // null = no active call; a status change matters only to replace a shown end screen.
                 .map { it?.status }
                 .distinctUntilChanged()
@@ -219,7 +228,7 @@ class OngoingCallViewModel @AssistedInject constructor(
         status == null -> current.copy(
             flowState = OngoingCallState.FlowState.CallClosed,
             endScreen = novaCallEndForOngoing(
-                info = getNovaCallEndInfo(conversationId),
+                info = getNovaCallEndInfo(conversationId, observedAttemptId),
                 sawCall = lastSeenCall != null,
                 selfUserId = currentUserId,
                 now = currentTimeProvider(),
