@@ -29,6 +29,9 @@ import dev.mokkery.MockMode
 import dev.mokkery.answering.returns
 import dev.mokkery.every
 import dev.mokkery.mock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -115,6 +118,28 @@ class GetNovaCallEndInfoUseCaseTest {
 
         assertTrue(byFlag!!.answeredElsewhere)
         assertTrue(byCause!!.answeredElsewhere)
+    }
+
+    @Test
+    fun givenHandledOnAnotherOwnClient_whenReading_thenItCountsAsAnsweredElsewhere() {
+        val info = GetNovaCallEndInfoUseCaseImpl(
+            repository(metadata(status = CallStatus.MISSED).copy(novaStoredAsMissed = true, novaHandledElsewhere = true))
+        )(conversationId)
+
+        assertTrue(info!!.answeredElsewhere)
+    }
+
+    @Test
+    fun givenTheMetadataChanges_whenObserving_thenEachSnapshotIsEmitted() = runTest {
+        val flow = MutableStateFlow<CallMetadata?>(metadata(status = CallStatus.MISSED).copy(novaStoredAsMissed = true))
+        val repository = mock<CallRepository>(mode = MockMode.autoUnit).also {
+            every { it.observeCallMetadata(conversationId) } returns flow
+        }
+        val observe = ObserveNovaCallEndInfoUseCaseImpl(repository)(conversationId)
+
+        assertFalse(observe.first()!!.answeredElsewhere)
+        flow.value = flow.value!!.copy(novaHandledElsewhere = true)
+        assertTrue(observe.first()!!.answeredElsewhere)
     }
 
     private fun repository(metadata: CallMetadata?): CallRepository =

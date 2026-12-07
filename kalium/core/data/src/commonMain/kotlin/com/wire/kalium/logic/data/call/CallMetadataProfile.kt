@@ -64,6 +64,8 @@ data class CallMetadata(
     val novaEndedTime: Instant? = null,
     /** Nova: Wire's missed-call decision for this attempt (OnCloseCall, the same one that stores the entry). */
     val novaStoredAsMissed: Boolean = false,
+    /** Nova: another own client answered or declined exactly this incoming attempt (calling signal). */
+    val novaHandledElsewhere: Boolean = false,
 ) {
     fun getFullParticipants(): List<Participant> = participants.map { participant ->
         val user = users.firstOrNull { it.id == participant.userId }

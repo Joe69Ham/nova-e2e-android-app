@@ -241,6 +241,33 @@ class MissedCallsHandledElsewhereTest {
         assertTrue(late.tryClaimForPersisting(KEY))
     }
 
+    @Test
+    fun givenTheNewestSetupWasHandledElsewhere_thenItIsTheLatestHandledSetup() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+
+        assertEquals(KEY, tracker.latestHandledSetup(CONVERSATION, SETUP_AT + 8.seconds))
+    }
+
+    @Test
+    fun givenANewerSetupAfterTheHandledOne_thenTheCurrentAttemptIsNotMarked() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+        tracker.onIncomingSetup(CONVERSATION, OTHER_CALLER, SETUP_AT + 20.seconds)
+
+        // The reject at +8 s belongs to the first call; the newest attempt is the second one.
+        assertNull(tracker.latestHandledSetup(CONVERSATION, SETUP_AT + 8.seconds))
+    }
+
+    @Test
+    fun givenNoSetupInTheWindow_thenNothingIsTheLatestHandledSetup() {
+        val tracker = MissedCallsHandledElsewhere()
+        tracker.onIncomingSetup(CONVERSATION, CALLER, SETUP_AT)
+
+        assertNull(tracker.latestHandledSetup(CONVERSATION, SETUP_AT + MissedCallsHandledElsewhere.ANSWER_WINDOW + 1.seconds))
+        assertNull(tracker.latestHandledSetup(ConversationId("other", "wire.com"), SETUP_AT + 8.seconds))
+    }
+
     private companion object {
         val CONVERSATION = ConversationId("one-to-one", "wire.com")
         val CALLER = UserId("caller", "wire.com")

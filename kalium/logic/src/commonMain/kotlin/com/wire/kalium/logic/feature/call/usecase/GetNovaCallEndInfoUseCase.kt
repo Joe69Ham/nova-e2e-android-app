@@ -18,12 +18,16 @@
 
 package com.wire.kalium.logic.feature.call.usecase
 
+import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.call.NovaCallEndCause
 import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.time.Instant
 
 /**
@@ -45,7 +49,7 @@ public data class NovaCallEndInfo(
     public val localEnd: Boolean,
     /** When the end cause was recorded; null while running. */
     public val endedTime: Instant?,
-    /** AVS closed the call because another own client answered it. */
+    /** Another own client answered (AVS) or answered/declined (calling signal) this call. */
     public val answeredElsewhere: Boolean,
     /** Wire decided this close is a missed call (the same decision that stores the missed-call entry). */
     public val storedAsMissed: Boolean,
@@ -59,24 +63,36 @@ public fun interface GetNovaCallEndInfoUseCase {
     public operator fun invoke(conversationId: ConversationId): NovaCallEndInfo?
 }
 
+/** Observes the same snapshot as [GetNovaCallEndInfoUseCase] as it changes, e.g. a later "handled elsewhere". */
+public fun interface ObserveNovaCallEndInfoUseCase {
+    public operator fun invoke(conversationId: ConversationId): Flow<NovaCallEndInfo?>
+}
+
 internal class GetNovaCallEndInfoUseCaseImpl(
     private val callRepository: CallRepository,
 ) : GetNovaCallEndInfoUseCase {
+    // One read: every field belongs to this single immutable metadata value.
     override fun invoke(conversationId: ConversationId): NovaCallEndInfo? =
-        // One read: every field below belongs to this single immutable metadata value.
-        callRepository.getCallMetadata(conversationId)?.let { metadata ->
-            NovaCallEndInfo(
-                attemptId = metadata.novaAttemptId,
-                conversationType = metadata.conversationType,
-                callStatus = metadata.callStatus,
-                callerId = metadata.callerId,
-                establishedTime = metadata.novaFirstEstablishedTime ?: metadata.establishedTime,
-                endCause = metadata.novaEndCause,
-                localEnd = metadata.novaLocalEnd,
-                endedTime = metadata.novaEndedTime,
-                answeredElsewhere = metadata.callAnsweredElsewhere ||
-                    metadata.novaEndCause == NovaCallEndCause.ANSWERED_ELSEWHERE,
-                storedAsMissed = metadata.novaStoredAsMissed,
-            )
-        }
+        callRepository.getCallMetadata(conversationId)?.toNovaCallEndInfo()
 }
+
+internal class ObserveNovaCallEndInfoUseCaseImpl(
+    private val callRepository: CallRepository,
+) : ObserveNovaCallEndInfoUseCase {
+    override fun invoke(conversationId: ConversationId): Flow<NovaCallEndInfo?> =
+        callRepository.observeCallMetadata(conversationId).map { it?.toNovaCallEndInfo() }.distinctUntilChanged()
+}
+
+private fun CallMetadata.toNovaCallEndInfo(): NovaCallEndInfo = NovaCallEndInfo(
+    attemptId = novaAttemptId,
+    conversationType = conversationType,
+    callStatus = callStatus,
+    callerId = callerId,
+    establishedTime = novaFirstEstablishedTime ?: establishedTime,
+    endCause = novaEndCause,
+    localEnd = novaLocalEnd,
+    endedTime = novaEndedTime,
+    // Answered here by AVS's report, or answered/declined on another own client (calling signal): never missed.
+    answeredElsewhere = callAnsweredElsewhere || novaEndCause == NovaCallEndCause.ANSWERED_ELSEWHERE || novaHandledElsewhere,
+    storedAsMissed = novaStoredAsMissed,
+)

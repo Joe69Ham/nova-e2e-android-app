@@ -115,6 +115,9 @@ internal interface CallRepository {
     suspend fun connectToSFT(url: String, data: String): Either<CoreFailure, ByteArray>
     fun getCallMetadata(conversationId: ConversationId): CallMetadata?
 
+    /** The call metadata of [conversationId] as it changes (null while there is none). */
+    fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?>
+
     /** Returns whether this atomic snapshot confirms the requested hand state for the participation. */
     fun updateHand(
         conversationId: ConversationId,
@@ -281,6 +284,9 @@ internal class CallDataSource(
     }
 
     override fun getCallMetadata(conversationId: ConversationId): CallMetadata? = _callMetadataProfile[conversationId]
+
+    override fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?> =
+        _callMetadataProfile.map { it[conversationId] }.distinctUntilChanged()
 
     override fun updateHand(
         conversationId: ConversationId,
@@ -608,6 +614,17 @@ internal class CallDataSource(
     }
 
     override fun noteCallHandledOnAnotherSelfClient(conversationId: ConversationId, time: Instant) {
+        // Nova end screen: the current incoming attempt was handled on another own client, so it is not missed here
+        // (works in both orders: before the close it suppresses the screen, after it a shown screen closes).
+        missedCallsHandledElsewhere.latestHandledSetup(conversationId, time)?.let { key ->
+            _callMetadataProfile.update(conversationId) { metadata ->
+                if (metadata.callerId == key.callerId && metadata.callStatus != CallStatus.STARTED) {
+                    metadata.copy(novaHandledElsewhere = true)
+                } else {
+                    metadata
+                }
+            }
+        }
         missedCallsHandledElsewhere.onHandledOnAnotherSelfClient(conversationId, time)?.let { stored ->
             val message = missedCallMessage(
                 id = stored.messageId,

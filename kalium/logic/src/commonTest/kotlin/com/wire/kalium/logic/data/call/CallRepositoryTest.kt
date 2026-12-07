@@ -902,6 +902,53 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenAnIncomingCallDeclinedOnAnotherOwnClient_whenTheSignalComesBeforeTheClose_thenTheAttemptIsHandledElsewhere() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.CANCELLED, local = false, missed = true)
+
+        assertTrue(callRepository.getCallMetadata(Arrangement.conversationId)?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenAShownMissedCall_whenTheOtherClientsSignalComesAfterTheClose_thenTheAttemptBecomesHandledElsewhere() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+        callRepository.markNovaCallEnd(Arrangement.conversationId, NovaCallEndCause.CANCELLED, local = false, missed = true)
+        val observed = callRepository.observeCallMetadata(Arrangement.conversationId)
+        assertFalse(observed.first()?.novaHandledElsewhere == true)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+
+        assertTrue(observed.first()?.novaHandledElsewhere == true)
+    }
+
+    @Test
+    fun givenANewerIncomingAttempt_whenAnOldCallIsReportedHandledElsewhere_thenTheNewAttemptIsNotMarked() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val setupAt = Instant.fromEpochMilliseconds(1_700_000_000_000)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt)
+        callRepository.noteIncomingCallSetup(Arrangement.conversationId, callerId, setupAt + 30.seconds)
+
+        callRepository.noteCallHandledOnAnotherSelfClient(Arrangement.conversationId, setupAt + 5.seconds)
+
+        assertFalse(callRepository.getCallMetadata(Arrangement.conversationId)?.novaHandledElsewhere == true)
+    }
+
+    @Test
     fun givenAReconnect_whenEstablishedAgain_thenTheFirstEstablishedTimeIsKept() = runTest {
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to createCallMetadata())))

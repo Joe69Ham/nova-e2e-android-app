@@ -101,6 +101,21 @@ internal class MissedCallsHandledElsewhere(
         next to (previous as? Status.Persisted)?.let { StoredMissedCall(setup.key, it.messageId) }
     }
 
+    /**
+     * The call that an answer or reject from another own client at [time] belongs to (same rule as
+     * [onHandledOnAnotherSelfClient]), but only if it is also the newest SETUP known in [conversationId]: then it is
+     * the attempt this client currently rings or rang for. Null otherwise. Read only.
+     */
+    fun latestHandledSetup(conversationId: ConversationId, time: Instant): CallKey? {
+        val current = state.value
+        val inConversation = current.setups.filter { it.key.conversationId == conversationId }
+        val matched = inConversation
+            .filter { it.time <= time && time - it.time <= answerWindow }
+            .maxByOrNull { it.time }
+            ?: return null
+        return matched.key.takeIf { inConversation.maxByOrNull { it.time } == matched }
+    }
+
     /** False when that call was handled on another own client, so it must not be stored as missed. */
     fun tryClaimForPersisting(key: CallKey): Boolean = mutate { current ->
         when (current.statuses[key]) {

@@ -47,6 +47,8 @@ import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCaseImpl
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCaseImpl
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCaseImpl
 import com.wire.kalium.logic.feature.call.usecase.IsCallRunningUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsEligibleToStartCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsEligibleToStartCallUseCaseImpl
@@ -261,6 +263,8 @@ public class CallsScope internal constructor(
     public val isLastCallClosed: IsLastCallClosedUseCase get() = IsLastCallClosedUseCaseImpl(callRepository)
 
     public val getNovaCallEndInfo: GetNovaCallEndInfoUseCase get() = GetNovaCallEndInfoUseCaseImpl(callRepository)
+
+    public val observeNovaCallEndInfo: ObserveNovaCallEndInfoUseCase get() = ObserveNovaCallEndInfoUseCaseImpl(callRepository)
 
     public val requestVideoStreams: RequestVideoStreamsUseCase get() = RequestVideoStreamsUseCase(callManager, KaliumDispatcherImpl)
 

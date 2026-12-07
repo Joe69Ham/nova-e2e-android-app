@@ -28,6 +28,7 @@ import com.wire.kalium.logic.feature.call.usecase.FlipToBackCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.FlipToFrontCameraUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetIncomingCallsUseCase
 import com.wire.kalium.logic.feature.call.usecase.GetNovaCallEndInfoUseCase
+import com.wire.kalium.logic.feature.call.usecase.ObserveNovaCallEndInfoUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsCallRunningUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsEligibleToStartCallUseCase
 import com.wire.kalium.logic.feature.call.usecase.IsLastCallClosedUseCase
@@ -84,6 +85,10 @@ class CallsModule {
     @Provides
     fun provideGetNovaCallEndInfoUseCase(callsScope: CallsScope): GetNovaCallEndInfoUseCase =
         callsScope.getNovaCallEndInfo
+
+    @Provides
+    fun provideObserveNovaCallEndInfoUseCase(callsScope: CallsScope): ObserveNovaCallEndInfoUseCase =
+        callsScope.observeNovaCallEndInfo
 
     @Provides
     fun provideObserveOngoingCallsUseCase(callsScope: CallsScope): ObserveOngoingCallsUseCase =
