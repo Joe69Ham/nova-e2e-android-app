@@ -118,19 +118,19 @@ internal fun CallingMessageSender(
         selfClientId: ClientId,
         messageTarget: MessageTarget,
     ) {
-        logger.i("Nova signal: queued")
+        callingLogger.i("[CallingMessageSender] Nova signal: queued")
         callingScope.launch {
-            logger.i("Nova signal: sending")
+            callingLogger.i("[CallingMessageSender] Nova signal: sending")
             @Suppress("TooGenericExceptionCaught")
             try {
                 sendCallingMessage(conversationId, selfUserId, selfClientId, messageString, messageTarget, conversationId)
-                    .onFailure { logger.w("Nova signal not sent: ${it::class.simpleName}") }
-                    .onSuccess { logger.i("Nova signal sent") }
+                    .onFailure { callingLogger.w("[CallingMessageSender] Nova signal not sent: ${it::class.simpleName}") }
+                    .onSuccess { callingLogger.i("[CallingMessageSender] Nova signal sent") }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                logger.w("Nova signal cancelled")
+                callingLogger.w("[CallingMessageSender] Nova signal cancelled")
                 throw e
             } catch (e: Throwable) {
-                logger.e("Nova signal failed: ${e::class.simpleName}")
+                callingLogger.e("[CallingMessageSender] Nova signal failed: ${e::class.simpleName}")
             }
         }
     }
