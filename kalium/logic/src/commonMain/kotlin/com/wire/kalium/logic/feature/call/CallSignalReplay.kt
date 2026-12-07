@@ -1,6 +1,7 @@
 /* Wire, Copyright (C) 2026 Wire Swiss GmbH, SPDX-License-Identifier: GPL-3.0-or-later */
 package com.wire.kalium.logic.feature.call
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.logic.sync.receiving.CallSignalRecord
 import com.wire.kalium.logic.sync.receiving.CallSignalStore
 import kotlinx.coroutines.NonCancellable
@@ -55,7 +56,9 @@ internal class CallSignalReplay(
         } else {
             pending.firstOrNull { it.conversation in priorities } ?: pending.firstOrNull()
         } ?: return false
-        if (signal.id !in accepted) {
+        // Journaled by an older build: a Nova decline never goes to AVS; it is only acknowledged below.
+        val isNovaDecline = signal.signalType() == NovaCallDecline.TYPE
+        if (signal.id !in accepted && !isNovaDecline) {
             val watermark = watermarks[signal.conversation]
             if (watermark != null && signal.timeMillis < watermark) {
                 stale(signal)

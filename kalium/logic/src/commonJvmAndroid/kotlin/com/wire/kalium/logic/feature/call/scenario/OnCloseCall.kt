@@ -30,6 +30,7 @@ import com.wire.kalium.logic.data.call.CallMetadata
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
 import com.wire.kalium.logic.data.conversation.Conversation
+import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.feature.call.usecase.CreateAndPersistRecentlyEndedCallMetadataUseCase
 import com.wire.kalium.network.NetworkState
@@ -72,7 +73,7 @@ internal class OnCloseCall(
 
             if (isConnectedToInternet &&
                 avsReason != CallClosedReason.ANSWERED_ELSEWHERE &&
-                shouldPersistMissedCall(callMetadata, callStatus)
+                shouldPersistMissedCall(conversationIdWithDomain, callMetadata, callStatus)
             ) {
                 callRepository.persistMissedCall(conversationIdWithDomain)
             }
@@ -111,9 +112,11 @@ internal class OnCloseCall(
         }
     }
 
-    private fun shouldPersistMissedCall(callMetadata: CallMetadata?, callStatus: CallStatus): Boolean =
+    private fun shouldPersistMissedCall(conversationId: ConversationId, callMetadata: CallMetadata?, callStatus: CallStatus): Boolean =
         when {
             callMetadata?.conversationType == Conversation.Type.Group.Meeting -> false
+            // The callee declined with a Nova signal: the caller's own attempt ended, nothing was missed.
+            conversationId in callRepository.novaCallDecline.declinedByCallee.value -> false
             // Declined here, but the caller keeps ringing (Wire does not tell the caller) and later cancels:
             // that cancel must not turn the own decline into a missed call.
             callStatus == CallStatus.MISSED -> callMetadata?.callStatus != CallStatus.REJECTED

@@ -37,6 +37,8 @@ internal class OnAnsweredCall(
     override fun onAnsweredCall(conversationId: String, arg: Pointer?) {
         callingLogger.i("[OnAnsweredCall] -> ConversationId: ${conversationId.obfuscateId()}")
         val conversationIdWithDomain = qualifiedIdMapper.fromStringToQualifiedID(conversationId)
+        // Synchronously, so a Nova decline handled before the coroutine below cannot end an answered call.
+        callRepository.novaCallDecline.onNativeAnswered(conversationIdWithDomain)
 
         scope.launch {
             callRepository.updateCallStatusById(

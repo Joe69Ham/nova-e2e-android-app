@@ -43,6 +43,7 @@ import com.wire.kalium.logic.data.call.CallClientList
 import com.wire.kalium.logic.data.call.CallHelperImpl
 import com.wire.kalium.logic.data.call.CallRepository
 import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.logic.data.call.CallType
 import com.wire.kalium.logic.data.call.EpochInfo
 import com.wire.kalium.logic.data.call.Participant
@@ -53,6 +54,7 @@ import com.wire.kalium.logic.data.call.mapper.CallMapper
 import com.wire.kalium.logic.data.call.mapper.ParticipantMapperImpl
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.conversation.Conversation
+import com.wire.kalium.logic.data.conversation.Recipient
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
 import com.wire.kalium.logic.data.id.FederatedIdMapper
@@ -85,6 +87,7 @@ import com.wire.kalium.logic.util.ServerTimeHandler
 import com.wire.kalium.logic.util.ServerTimeHandlerImpl
 import com.wire.kalium.logic.util.toInt
 import com.wire.kalium.messaging.sending.MessageSender
+import com.wire.kalium.messaging.sending.MessageTarget
 import com.wire.kalium.network.NetworkStateObserver
 import com.wire.kalium.network.tools.KtxSerializer
 import com.wire.kalium.util.KaliumDispatcher
@@ -224,7 +227,8 @@ internal class CallManagerImpl internal constructor(
                     selfClientId = selfClientId,
                     callMapper = callMapper,
                     callingMessageSender = callingMessageSender,
-                    jsonDecoder = jsonDecoder
+                    jsonDecoder = jsonDecoder,
+                    novaCallDecline = callRepository.novaCallDecline
                 ).keepingStrongReference(),
                 sftRequestHandler = OnSFTRequest(deferredHandle, calling, callRepository, scope, networkStateObserver)
                     .keepingStrongReference(),
@@ -475,6 +479,29 @@ internal class CallManagerImpl internal constructor(
             inst = deferredHandle.await(),
             conversationId = federatedIdMapper.parseToFederatedId(conversationId)
         )
+    }
+
+    /**
+     * Tells a Nova caller right away that this user declined, so its ringing stops (NOVA-REJECT-SCHEMA v1).
+     * [offer] was taken together with this client's INCOMING -> REJECTED step (CallRepository.claimRingingCallForReject),
+     * so it is the offer of exactly the declined attempt. The signal goes only to the caller's offering client
+     * (Proteus) or into the 1:1 (MLS).
+     */
+    override suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) {
+        callingLogger.i("$tagWithUserId: Nova decline: preparing signal")
+        // In the call manager's own scope: the declining screen closes at once and cancels the caller's
+        // coroutine, which used to drop the signal while it waited for the client id (reverse test rueck6).
+        scope.launch {
+            val selfClientId = clientId.await()
+            callingLogger.i("$tagWithUserId: Nova decline: client known")
+            callingMessageSender.sendNovaSignal(
+                conversationId = conversationId,
+                messageString = NovaCallDecline.encode(offer.sessid),
+                selfUserId = selfUserId,
+                selfClientId = selfClientId,
+                messageTarget = MessageTarget.Client(listOf(Recipient(offer.callerId, listOf(offer.callerClientId)))),
+            )
+        }
     }
 
     override suspend fun muteCall(shouldMute: Boolean) = withCalling {

@@ -17,6 +17,9 @@
  */
 package com.wire.kalium.logic.feature.call.scenario
 
+import com.wire.kalium.logic.data.call.NovaCallDecline
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import com.sun.jna.Memory
 import com.wire.kalium.calling.Calling
 import com.wire.kalium.calling.types.Size_t
@@ -121,10 +124,41 @@ class OnSendOTRTest {
         }
     }
 
+    @Test
+    fun givenOwnOfferToTheConversation_whenSending_thenItsSessidIsRememberedForANovaDecline() = runTest(TestKaliumDispatcher.main) {
+        val (arrangement, onSendOTR) = Arrangement().givenSendMessageSuccessful().arrange()
+
+        onSendOTR.send("""{"version":"3.0","type":"SETUP","resp":false,"sessid":"own-offer"}""", myClientsOnly = false)
+        onSendOTR.send("""{"version":"3.0","type":"SETUP","resp":false,"sessid":"to-own-clients"}""", myClientsOnly = true)
+        yield()
+
+        assertFalse(arrangement.novaCallDecline.consumeOwnOffer(Arrangement.conversationId, "to-own-clients"))
+        assertTrue(arrangement.novaCallDecline.consumeOwnOffer(Arrangement.conversationId, "own-offer"))
+    }
+
+    private fun OnSendOTR.send(content: String, myClientsOnly: Boolean) {
+        val memory = Memory((content.length + 1).toLong())
+        memory.setString(0, content, CallManagerImpl.UTF8_ENCODING)
+        onSend(
+            context = null,
+            remoteConversationId = Arrangement.conversationId.toString(),
+            remoteSelfUserId = Arrangement.selfUserId.toString(),
+            remoteClientIdSelf = Arrangement.selfUserClientId.value,
+            targetRecipientsJson = null,
+            clientIdDestination = null,
+            data = memory.share(0),
+            length = Size_t(memory.size()),
+            isTransient = true,
+            myClientsOnly = myClientsOnly,
+            arg = null
+        )
+    }
+
     internal class Arrangement {
         val calling = mock<Calling>(mode = MockMode.autoUnit)
         val selfConversationIdProvider = mock<SelfConversationIdProvider>(mode = MockMode.autoUnit)
         val messageSender = mock<CallingMessageSender>(mode = MockMode.autoUnit)
+        val novaCallDecline = NovaCallDecline()
 
         val qualifiedIdMapper = QualifiedIdMapper(TestUser.SELF.id)
 
@@ -136,7 +170,8 @@ class OnSendOTRTest {
             "self_client_id",
             callMapper,
             messageSender,
-            KtxSerializer.json
+            KtxSerializer.json,
+            novaCallDecline
         )
 
         companion object {

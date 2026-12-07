@@ -24,6 +24,9 @@ import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logic.data.call.CallModerationAction
 import com.wire.kalium.logic.data.call.CallModerationActionsRepository
 import com.wire.kalium.logic.data.call.CallRepository
+import com.wire.kalium.logic.data.call.CallStatus
+import com.wire.kalium.logic.data.call.NovaCallDecline
+import com.wire.kalium.logic.data.conversation.Conversation
 import com.wire.kalium.logic.data.conversation.ConversationRepository
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.CurrentClientIdProvider
@@ -74,11 +77,68 @@ internal class CallingMessageHandlerImpl internal constructor(
                 callingValue = callingValue
             )
 
+            // Nova-only; never handed to AVS, whatever the outcome.
+            NovaCallDecline.TYPE -> handleNovaDecline(message, content, targetConversationId)
+
             else -> {
+                // Before AVS: its incoming callback may already make the call declinable.
+                noteForNovaDecline(message, content, targetConversationId)
                 callManager.value.onCallingMessageReceived(message = message, content = content)
                 noteForMissedCallCheck(message, content, targetConversationId)
             }
         }
+    }
+
+    /** Remembers an offer from another user's client, so a local decline can name exactly that attempt. */
+    private fun noteForNovaDecline(message: Message.Signaling, content: MessageContent.Calling, conversationId: ConversationId) {
+        if (message.isSelfMessage || message.senderUserId == selfUserId) return
+        val sessid = NovaCallDecline.offerSessid(content.value) ?: return
+        callingLogger.i("$tagWithUserId: Nova: incoming offer noted, type=${NovaCallDecline.messageType(content.value)}")
+        callRepository.novaCallDecline.onIncomingOffer(
+            conversationId,
+            NovaCallDecline.IncomingOffer(message.senderUserId, message.senderClientId, sessid, message.date)
+        )
+    }
+
+    /**
+     * The callee declined. Ends the own outgoing 1:1 call only if the sender is the other member of that 1:1,
+     * the signal names this client's current offer and the call is still ringing (NOVA-REJECT-SCHEMA v1).
+     * The final check and the end run under the call's lock, the same lock an answer (ANSWERED) and a new
+     * attempt (createCall) take, so exactly one of them wins; CLOSED cannot be overwritten. Else: ignored.
+     */
+    @Suppress("ReturnCount")
+    private suspend fun handleNovaDecline(
+        message: Message.Signaling,
+        content: MessageContent.Calling,
+        conversationId: ConversationId,
+    ) {
+        val signal = NovaCallDecline.decodeSignal(content.value)
+        val sessid = signal?.sessid?.takeIf { it.isNotBlank() }
+        if (signal == null || sessid == null || !signal.isVersion1) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: unsupported or incomplete")
+            return
+        }
+        if (message.isSelfMessage || message.senderUserId == selfUserId) return
+        val call = callRepository.getCallMetadata(conversationId)
+        if (call == null || call.conversationType != Conversation.Type.OneOnOne || call.callerId != selfUserId) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: no own 1:1 call")
+            return
+        }
+        val members = conversationRepository.getConversationMembers(conversationId).getOrNull()?.toSet()
+        if (members != setOf(selfUserId, message.senderUserId)) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: sender is not the other member")
+            return
+        }
+        // Offer, ringing state, reason and the native end are checked and applied in one step under the call's
+        // lock, so an answer or a new attempt in this conversation cannot slip in between.
+        val ended = callRepository.endOwnRingingCallForNovaDecline(conversationId, sessid) {
+            callManager.value.endCall(conversationId)
+        }
+        if (!ended) {
+            callingLogger.i("$tagWithUserId: Nova decline ignored: not the current ringing attempt")
+            return
+        }
+        callingLogger.i("$tagWithUserId: Nova decline accepted, ringing call ended")
     }
 
     /**

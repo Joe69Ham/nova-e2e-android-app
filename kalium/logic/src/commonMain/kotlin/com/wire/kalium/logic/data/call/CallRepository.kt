@@ -148,6 +148,20 @@ internal interface CallRepository {
     )
 
     suspend fun updateCallStatusById(conversationId: ConversationId, status: CallStatus)
+
+    /**
+     * Callee side of the Nova decline. Under the call's lock (the one every status change and createCall take):
+     * if the call is still INCOMING, moves it to REJECTED and takes the offer to answer, but only for a 1:1 call
+     * from that offer's caller. [RejectClaim.claimed] is false if the call was no longer ringing.
+     */
+    suspend fun claimRingingCallForReject(conversationId: ConversationId): RejectClaim
+
+    /**
+     * Caller side of the Nova decline. Under the call's lock: only if the own 1:1 call is still STARTED and
+     * [sessid] is its current offer, records the decline, moves the call to CLOSED and runs [endNatively] while
+     * still holding the lock, so neither an answer nor a new attempt can come in between. Returns whether it did.
+     */
+    suspend fun endOwnRingingCallForNovaDecline(conversationId: ConversationId, sessid: String, endNatively: suspend () -> Unit): Boolean
     suspend fun updateIsAnsweredElsewhere(conversationId: ConversationId)
     fun updateIsMutedById(conversationId: ConversationId, isMuted: Boolean)
     suspend fun updateIsCbrEnabled(isCbrEnabled: Boolean)
@@ -175,6 +189,9 @@ internal interface CallRepository {
      * client can be tied to exactly this call. In-memory only; never suspends or touches the database.
      */
     fun noteIncomingCallSetup(conversationId: ConversationId, callerId: UserId, time: Instant)
+
+    /** Offers remembered for the Nova decline signal; see [NovaCallDecline]. In-memory only. */
+    val novaCallDecline: NovaCallDecline
 
     /**
      * Another own client answered or rejected the call ringing in [conversationId] at [time].
@@ -225,6 +242,7 @@ internal class CallDataSource(
     initialCallMetadataProfile: CallMetadataProfile = CallMetadataProfile(), // For testing purposes
     private val notificationEventsManager: NotificationEventsManager,
     private val missedCallsHandledElsewhere: MissedCallsHandledElsewhere = MissedCallsHandledElsewhere(),
+    override val novaCallDecline: NovaCallDecline = NovaCallDecline(),
 ) : CallRepository {
 
     private var _callMetadataProfile: MutableStateFlow<CallMetadataProfile> = MutableStateFlow(initialCallMetadataProfile)
@@ -329,6 +347,8 @@ internal class CallDataSource(
             )
         }
     ) {
+        // A new attempt: an offer or decline of the previous attempt must never match or describe it.
+        novaCallDecline.onCallCreated(conversationId, isOwnOutgoing = status == CallStatus.STARTED)
         val conversation = conversationRepository.getConversationById(conversationId).fold(
             fnL = {
                 callingLogger.w("[CallRepository][createCall] -> Conversation not found: ${conversationId.toLogString()}")
@@ -441,6 +461,53 @@ internal class CallDataSource(
             return@withLock
         }
 
+        applyCallStatus(conversationId, status)
+    }
+
+    override suspend fun claimRingingCallForReject(conversationId: ConversationId): RejectClaim =
+        mutexProvider.withLock(conversationId) {
+            val call = _callMetadataProfile.value[conversationId]
+            if (call?.callStatus != CallStatus.INCOMING) {
+                callingLogger.i("[CallRepository] no decline signal: call status at decline is ${call?.callStatus}")
+                return@withLock RejectClaim(claimed = false, offer = null)
+            }
+            applyCallStatus(conversationId, CallStatus.REJECTED)
+            val ringingOffer = novaCallDecline.takeRingingOffer(conversationId)
+            val offer = ringingOffer?.takeIf { call.conversationType == Conversation.Type.OneOnOne && it.callerId == call.callerId }
+            if (ringingOffer != null && offer == null) {
+                callingLogger.i(
+                    "[CallRepository] no decline signal: oneOnOne=${call.conversationType == Conversation.Type.OneOnOne} " +
+                        "sameCaller=${ringingOffer.callerId == call.callerId}"
+                )
+            }
+            RejectClaim(claimed = true, offer = offer)
+        }
+
+    override suspend fun endOwnRingingCallForNovaDecline(
+        conversationId: ConversationId,
+        sessid: String,
+        endNatively: suspend () -> Unit,
+    ): Boolean = mutexProvider.withLock(conversationId) {
+        val call = _callMetadataProfile.value[conversationId]
+        // STARTED is only ever an own outgoing call that nobody answered yet.
+        val isOwnRingingOneOnOne = call != null && call.callStatus == CallStatus.STARTED &&
+                call.conversationType == Conversation.Type.OneOnOne &&
+                // AVS may already have reported the answer while the ANSWERED coroutine has not run yet.
+                !novaCallDecline.isNativelyAnswered(conversationId)
+        if (!isOwnRingingOneOnOne || !novaCallDecline.consumeOwnOffer(conversationId, sessid)) return@withLock false
+        // Nothing suspends between this last look at AVS's answer flag and the native end, so the remaining window
+        // is the same one a manual hang-up has at the moment of an answer. The reason is recorded first, so no
+        // close can treat the call as missed; the database write follows the native end.
+        if (novaCallDecline.isNativelyAnswered(conversationId)) return@withLock false
+        novaCallDecline.markDeclinedByCallee(conversationId)
+        endNatively()
+        applyCallStatus(conversationId, CallStatus.CLOSED)
+        // Still under the lock, so a new video attempt cannot have switched the camera on in between.
+        updateIsCameraOnById(conversationId, false)
+        true
+    }
+
+    private suspend fun applyCallStatus(conversationId: ConversationId, status: CallStatus) {
         updateCallStatusInDatabaseById(conversationId, status)
 
         _callMetadataProfile.update(conversationId) { metadata ->

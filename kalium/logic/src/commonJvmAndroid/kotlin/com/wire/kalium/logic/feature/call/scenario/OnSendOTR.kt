@@ -24,6 +24,7 @@ import com.wire.kalium.calling.types.Size_t
 import com.wire.kalium.common.logger.callingLogger
 import com.wire.kalium.logger.obfuscateId
 import com.wire.kalium.logic.data.call.CallClientList
+import com.wire.kalium.logic.data.call.NovaCallDecline
 import com.wire.kalium.logic.data.call.mapper.CallMapper
 import com.wire.kalium.logic.data.conversation.ClientId
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
@@ -42,6 +43,7 @@ internal class OnSendOTR(
     private val callMapper: CallMapper,
     private val callingMessageSender: CallingMessageSender,
     private val jsonDecoder: Json,
+    private val novaCallDecline: NovaCallDecline,
 ) : SendHandler {
     @Suppress("TooGenericExceptionCaught", "NestedBlockDepth")
     override fun onSend(
@@ -81,10 +83,21 @@ internal class OnSendOTR(
                 }
 
                 callingLogger.i("[OnSendOTR] -> Success")
+                val callHostConversationId = qualifiedIdMapper.fromStringToQualifiedID(remoteConversationId)
+                val messageString = data?.getString(0, CallManagerImpl.UTF8_ENCODING)
+                callingLogger.i(
+                    "[OnSendOTR] -> type=${messageString?.let(NovaCallDecline::messageType)} myClientsOnly=$myClientsOnly"
+                )
+                if (!myClientsOnly) {
+                    // Remember the own offer, so only a decline that names exactly this attempt can end it.
+                    messageString?.let(NovaCallDecline::offerSessid)?.let { sessid ->
+                        novaCallDecline.onOwnOffer(callHostConversationId, sessid)
+                    }
+                }
                 callingMessageSender.enqueueSendingOfCallingMessage(
                     context = context,
-                    callHostConversationId = qualifiedIdMapper.fromStringToQualifiedID(remoteConversationId),
-                    messageString = data?.getString(0, CallManagerImpl.UTF8_ENCODING),
+                    callHostConversationId = callHostConversationId,
+                    messageString = messageString,
                     avsSelfUserId = qualifiedIdMapper.fromStringToQualifiedID(remoteSelfUserId),
                     avsSelfClientId = ClientId(remoteClientIdSelf),
                     messageTarget = messageTarget

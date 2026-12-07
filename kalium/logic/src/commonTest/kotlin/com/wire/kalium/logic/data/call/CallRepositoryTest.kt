@@ -885,6 +885,94 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenRingingOwnCall_whenNovaDeclineNamesItsOffer_thenEndOnceUnderTheLockAndAnswerCannotReopen() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne().copy(isCameraOn = true))))
+            .arrange()
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+        var nativeEnds = 0
+
+        val first = callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ }
+        val duplicate = callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ }
+        callRepository.updateCallStatusById(Arrangement.conversationId, CallStatus.ANSWERED) // the late answer
+
+        assertTrue(first)
+        assertFalse(duplicate)
+        assertEquals(1, nativeEnds)
+        assertEquals(CallStatus.CLOSED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+        assertEquals(setOf(Arrangement.conversationId), callRepository.novaCallDecline.declinedByCallee.value)
+        assertEquals(false, callRepository.getCallMetadata(Arrangement.conversationId)?.isCameraOn)
+    }
+
+    @Test
+    fun givenNovaDeclineForAnOlderAttempt_whenANewAttemptRings_thenTheNewAttemptKeepsRinging() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne())))
+            .arrange()
+        // Attempt A offered "offer-a"; attempt B started (createCall forgets A's offer) and offered "offer-b".
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+        callRepository.novaCallDecline.onCallCreated(Arrangement.conversationId, isOwnOutgoing = true)
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-b")
+        var nativeEnds = 0
+
+        val ended = callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ }
+
+        assertFalse(ended)
+        assertEquals(0, nativeEnds)
+        assertEquals(CallStatus.STARTED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
+    fun givenAvsAlreadyReportedTheAnswer_whenNovaDeclineArrivesBeforeTheAnsweredStatus_thenTheCallIsNotEnded() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne())))
+            .arrange()
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+        callRepository.novaCallDecline.onNativeAnswered(Arrangement.conversationId) // status still STARTED
+        var nativeEnds = 0
+
+        assertFalse(callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ })
+        assertEquals(0, nativeEnds)
+        assertEquals(CallStatus.STARTED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
+    fun givenAnsweredCall_whenNovaDeclineArrives_thenItLosesAndChangesNothing() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(data = mapOf(Arrangement.conversationId to ringingOwnOneOnOne().copy(callStatus = CallStatus.ANSWERED)))
+            )
+            .arrange()
+        callRepository.novaCallDecline.onOwnOffer(Arrangement.conversationId, "offer-a")
+        var nativeEnds = 0
+
+        assertFalse(callRepository.endOwnRingingCallForNovaDecline(Arrangement.conversationId, "offer-a") { nativeEnds++ })
+        assertEquals(0, nativeEnds)
+        assertEquals(CallStatus.ANSWERED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    @Test
+    fun givenRingingIncomingOneOnOne_whenRejectClaimsIt_thenOnlyTheFirstClaimGetsTheOffer() = runTest {
+        val incoming = createCallMetadata().copy(callStatus = CallStatus.INCOMING, conversationType = Conversation.Type.OneOnOne)
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to incoming)))
+            .arrange()
+        val offer = NovaCallDecline.IncomingOffer(incoming.callerId, ClientId("caller-client"), "offer-a", Instant.fromEpochSeconds(1))
+        callRepository.novaCallDecline.onIncomingOffer(Arrangement.conversationId, offer)
+        callRepository.novaCallDecline.onNativeRinging(Arrangement.conversationId, incoming.callerId, ClientId("caller-client"), 1)
+
+        val first = callRepository.claimRingingCallForReject(Arrangement.conversationId)
+        val second = callRepository.claimRingingCallForReject(Arrangement.conversationId)
+
+        assertEquals(RejectClaim(claimed = true, offer = offer), first)
+        assertEquals(RejectClaim(claimed = false, offer = null), second)
+        assertEquals(CallStatus.REJECTED, callRepository.getCallMetadata(Arrangement.conversationId)?.callStatus)
+    }
+
+    private fun ringingOwnOneOnOne() =
+        createCallMetadata().copy(callStatus = CallStatus.STARTED, conversationType = Conversation.Type.OneOnOne)
+
+    @Test
     fun givenClosedCall_whenUpdatingToActiveStatus_thenKeepCallClosed() = runTest {
         val (arrangement, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(
