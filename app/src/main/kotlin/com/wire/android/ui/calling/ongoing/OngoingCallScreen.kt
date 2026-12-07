@@ -931,11 +931,12 @@ fun PreviewOngoingCallContent(
     startedAsVideo: Boolean = false,
     conversationTypeForCall: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
     isCameraOn: Boolean = false,
+    name: String = "Design Team",
 ) {
     OngoingCallContent(
         callState = CallState(
             conversationId = ConversationId("conversationId", "domain"),
-            conversationName = ConversationName.Known("Design Team"),
+            conversationName = ConversationName.Known(name),
             conversationTypeForCall = conversationTypeForCall,
             isMuted = false,
             isCameraOn = isCameraOn,
@@ -1012,7 +1013,7 @@ fun PreviewOngoingCallScreenConnecting() = WireTheme {
 @Preview(name = "Ongoing audio", widthDp = 390, heightDp = 844)
 @Composable
 fun PreviewOngoingCallAudio() = WireTheme {
-    PreviewOngoingCallContent(participants = buildPreviewParticipantsList(1))
+    PreviewOngoingCallContent(participants = buildPreviewParticipantsList(1), name = "David Chen")
 }
 
 @Preview(name = "Ongoing 1:1 video, cameras off", widthDp = 390, heightDp = 844)
