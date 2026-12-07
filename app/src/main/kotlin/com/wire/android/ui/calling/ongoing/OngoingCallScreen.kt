@@ -935,7 +935,7 @@ fun PreviewOngoingCallContent(
     OngoingCallContent(
         callState = CallState(
             conversationId = ConversationId("conversationId", "domain"),
-            conversationName = ConversationName.Known("Conversation Name"),
+            conversationName = ConversationName.Known("Design Team"),
             conversationTypeForCall = conversationTypeForCall,
             isMuted = false,
             isCameraOn = isCameraOn,

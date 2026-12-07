@@ -209,7 +209,7 @@ private fun callState(
     conversationType: ConversationTypeForCall = ConversationTypeForCall.OneOnOne,
 ) = CallState(
     conversationId = ConversationId("value", "domain"),
-    conversationName = ConversationName.Known("Ada Lovelace"),
+    conversationName = ConversationName.Known("Sarah Miller"),
     isCameraOn = cameraOn,
     isMuted = false,
     conversationTypeForCall = conversationType,
