@@ -70,7 +70,8 @@ class CallNotificationManager @Inject constructor(
     dispatcherProvider: DispatcherProvider,
     val builder: CallNotificationBuilder,
     @KaliumCoreLogic private val coreLogic: CoreLogic,
-    @NoSession private val qualifiedIdMapper: QualifiedIdMapper
+    @NoSession private val qualifiedIdMapper: QualifiedIdMapper,
+    private val foregroundRinging: NovaForegroundRinging,
 ) {
 
     private val notificationManager = NotificationManagerCompat.from(context)
@@ -270,6 +271,7 @@ class CallNotificationManager @Inject constructor(
                             context,
                             NotificationConstants.getIncomingChannelId(data.userId)
                         )
+                        openRingingScreenIfInForeground(call, asFullScreenIntent)
                     }
                 },
                 answer = answerCallPendingIntent(context, conversationId, userId),
@@ -280,6 +282,31 @@ class CallNotificationManager @Inject constructor(
     }
 
     private fun isStillIncoming(call: RingingCall) = call in incomingCallsForUsers.value[call.data.userId].orEmpty()
+
+    /**
+     * Nova E2E (Design D "Klingeln = Blatt"): in the foreground Android shows the full-screen intent only as a
+     * heads-up bar, so the ringing screen is opened directly, once per ringing attempt. The notification stays.
+     */
+    private fun openRingingScreenIfInForeground(call: RingingCall, isCurrentSession: Boolean) {
+        val data = call.data
+        scope.launch {
+            foregroundRinging.maybeOpen(
+                NovaForegroundRingRequest(
+                    userId = data.userId,
+                    conversationId = data.conversationId,
+                    occurrence = call.occurrence,
+                    isCurrentSession = isCurrentSession,
+                    channelId = NotificationConstants.getIncomingChannelId(data.userId),
+                    isStillRinging = { isStillIncoming(call) },
+                    ringingCallKeys = {
+                        incomingCallsForUsers.value.values.flatten()
+                            .map { NovaTelecom.key(it.data.userId.toString(), it.data.conversationId.toString()) }
+                            .toSet()
+                    },
+                )
+            )
+        }
+    }
 
     fun areServiceNotificationsEnabled(): Boolean {
 

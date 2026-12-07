@@ -38,6 +38,7 @@ import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import io.mockk.MockKAnnotations
 import io.mockk.clearMocks
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.mockk
@@ -50,6 +51,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -502,6 +505,57 @@ class CallNotificationManagerTest {
         verify(exactly = 1) { arrangement.notificationManager.notify(any(), any(), any()) }
     }
 
+    @Test
+    fun `given an incoming call for the current session, then the foreground ringing screen is offered that ringing call`() =
+        runTest(dispatcherProvider.main()) {
+            val (arrangement, manager) = Arrangement()
+                .withCurrentSession(AccountInfo.Valid(TEST_USER_ID1))
+                .arrange()
+            manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+            advanceUntilIdle()
+
+            val key = NovaTelecom.key(TEST_USER_ID1.toString(), TEST_CALL1.conversationId.toString())
+            coVerify(exactly = 1) {
+                arrangement.foregroundRinging.maybeOpen(
+                    match {
+                        it.isCurrentSession && it.userId == TEST_USER_ID1 &&
+                                it.conversationId == TEST_CALL1.conversationId && it.isStillRinging() &&
+                                it.ringingCallKeys() == setOf(key) &&
+                                it.channelId == NotificationConstants.getIncomingChannelId(TEST_USER_ID1)
+                    }
+                )
+            }
+        }
+
+    @Test
+    fun `given an incoming call for another account, then the foreground ringing screen is told it is not the current session`() =
+        runTest(dispatcherProvider.main()) {
+            val (arrangement, manager) = Arrangement().arrange()
+            manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { arrangement.foregroundRinging.maybeOpen(match { !it.isCurrentSession }) }
+        }
+
+    @Test
+    fun `given a ringing call that ended, then the request offered to the foreground ringing screen is no longer ringing`() =
+        runTest(dispatcherProvider.main()) {
+            val requests = mutableListOf<NovaForegroundRingRequest>()
+            val (arrangement, manager) = Arrangement()
+                .withCurrentSession(AccountInfo.Valid(TEST_USER_ID1))
+                .arrange()
+            coEvery { arrangement.foregroundRinging.maybeOpen(capture(requests)) } returns false
+            manager.handleIncomingCalls(listOf(TEST_CALL1), TEST_USER_ID1, "user name")
+            advanceUntilIdle()
+
+            manager.handleIncomingCalls(emptyList(), TEST_USER_ID1, "user name")
+            advanceUntilIdle()
+
+            assertEquals(1, requests.size)
+            assertFalse(requests.single().isStillRinging())
+            assertEquals(emptySet<String>(), requests.single().ringingCallKeys())
+        }
+
     private inner class Arrangement {
 
         @MockK
@@ -518,6 +572,9 @@ class CallNotificationManagerTest {
 
         @MockK
         lateinit var coreLogic: CoreLogic
+
+        @MockK(relaxed = true)
+        lateinit var foregroundRinging: NovaForegroundRinging
 
         init {
             MockKAnnotations.init(this, relaxUnitFun = true)
@@ -569,6 +626,7 @@ class CallNotificationManagerTest {
             builder = callNotificationBuilder,
             coreLogic = coreLogic,
             qualifiedIdMapper = QualifiedIdMapper(TestUser.SELF_USER_ID),
+            foregroundRinging = foregroundRinging,
         )
     }
 
