@@ -43,7 +43,7 @@ class GetNovaCallEndInfoUseCaseTest {
 
     @Test
     fun givenNoCallMetadata_whenReading_thenReturnsNull() {
-        assertNull(GetNovaCallEndInfoUseCaseImpl(repository(null))(conversationId))
+        assertNull(GetNovaCallEndInfoUseCaseImpl(repository(null))(conversationId, null))
     }
 
     @Test
@@ -59,7 +59,7 @@ class GetNovaCallEndInfoUseCaseTest {
             novaStoredAsMissed = true,
         )
 
-        val info = GetNovaCallEndInfoUseCaseImpl(repository(metadata))(conversationId)
+        val info = GetNovaCallEndInfoUseCaseImpl(repository(metadata))(conversationId, null)
 
         assertEquals(
             NovaCallEndInfo(
@@ -83,7 +83,7 @@ class GetNovaCallEndInfoUseCaseTest {
         val established = Instant.fromEpochMilliseconds(5_000)
         val info = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.CLOSED).copy(establishedTime = established))
-        )(conversationId)
+        )(conversationId, null)
 
         assertEquals(established, info?.establishedTime)
     }
@@ -92,7 +92,7 @@ class GetNovaCallEndInfoUseCaseTest {
     fun givenTheNovaDeclineCause_whenReading_thenDeclinedByCalleeIsTrue() {
         val info = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.DECLINED_BY_CALLEE))
-        )(conversationId)
+        )(conversationId, null)
 
         assertTrue(info!!.declinedByCallee)
     }
@@ -101,7 +101,7 @@ class GetNovaCallEndInfoUseCaseTest {
     fun givenALocalEnd_whenReading_thenLocalEndIsPassedOn() {
         val info = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.LOCAL, novaLocalEnd = true))
-        )(conversationId)
+        )(conversationId, null)
 
         assertTrue(info!!.localEnd)
         assertFalse(info.declinedByCallee)
@@ -111,10 +111,10 @@ class GetNovaCallEndInfoUseCaseTest {
     fun givenAnsweredElsewhereAsCauseOrFlag_whenReading_thenAnsweredElsewhereIsTrue() {
         val byFlag = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.CLOSED).copy(callAnsweredElsewhere = true))
-        )(conversationId)
+        )(conversationId, null)
         val byCause = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.CLOSED).copy(novaEndCause = NovaCallEndCause.ANSWERED_ELSEWHERE))
-        )(conversationId)
+        )(conversationId, null)
 
         assertTrue(byFlag!!.answeredElsewhere)
         assertTrue(byCause!!.answeredElsewhere)
@@ -124,7 +124,7 @@ class GetNovaCallEndInfoUseCaseTest {
     fun givenHandledOnAnotherOwnClient_whenReading_thenItCountsAsAnsweredElsewhere() {
         val info = GetNovaCallEndInfoUseCaseImpl(
             repository(metadata(status = CallStatus.MISSED).copy(novaStoredAsMissed = true, novaHandledElsewhere = true))
-        )(conversationId)
+        )(conversationId, null)
 
         assertTrue(info!!.answeredElsewhere)
     }
@@ -140,6 +140,18 @@ class GetNovaCallEndInfoUseCaseTest {
         assertFalse(observe.first()!!.answeredElsewhere)
         flow.value = flow.value!!.copy(novaHandledElsewhere = true)
         assertTrue(observe.first()!!.answeredElsewhere)
+    }
+
+    @Test
+    fun givenAnAttemptId_whenReading_thenExactlyThatAttemptIsRead() {
+        val observed = metadata(status = CallStatus.MISSED).copy(novaAttemptId = "attempt-a", novaStoredAsMissed = true)
+        val repository = mock<CallRepository>(mode = MockMode.autoUnit).also {
+            every { it.getCallMetadataForAttempt(conversationId, "attempt-a") } returns observed
+            every { it.getCallMetadataForAttempt(conversationId, "unknown") } returns null
+        }
+
+        assertEquals("attempt-a", GetNovaCallEndInfoUseCaseImpl(repository)(conversationId, "attempt-a")?.attemptId)
+        assertNull(GetNovaCallEndInfoUseCaseImpl(repository)(conversationId, "unknown"))
     }
 
     private fun repository(metadata: CallMetadata?): CallRepository =

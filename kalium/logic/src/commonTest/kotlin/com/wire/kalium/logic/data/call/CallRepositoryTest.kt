@@ -996,6 +996,47 @@ class CallRepositoryTest {
     }
 
     @Test
+    fun givenANewAttemptReplacedTheOldOne_whenReadingByAttemptId_thenTheOldAttemptIsStillThere() = runTest {
+        val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
+            .givenObserveConversationDetailsByIdReturns(flowOf(Either.Right(Arrangement.oneOnOneConversationDetails)))
+            .givenGetKnownUserSucceeds()
+            .givenGetTeamSucceeds()
+            .givenGetCallStatusByConversationIdReturns(null)
+            .givenPersistMessageSuccessful()
+            .givenInsertCallSucceeds()
+            .withInitialCallMetadataProfile(
+                CallMetadataProfile(
+                    data = mapOf(
+                        Arrangement.conversationId to createCallMetadata().copy(
+                            callStatus = CallStatus.MISSED,
+                            conversationType = Conversation.Type.OneOnOne,
+                            novaAttemptId = "attempt-a",
+                            novaStoredAsMissed = true,
+                        )
+                    )
+                )
+            )
+            .arrange()
+
+        callRepository.createCall(
+            conversationId = Arrangement.conversationId,
+            status = CallStatus.INCOMING,
+            callerId = callerId,
+            isMuted = true,
+            isCameraOn = false,
+            isCbrEnabled = false,
+            type = ConversationTypeForCall.OneOnOne
+        )
+
+        val current = callRepository.getCallMetadata(Arrangement.conversationId)
+        assertNotEquals("attempt-a", current?.novaAttemptId)
+        val old = callRepository.getCallMetadataForAttempt(Arrangement.conversationId, "attempt-a")
+        assertEquals(CallStatus.MISSED, old?.callStatus)
+        assertTrue(old?.novaStoredAsMissed == true)
+        assertNull(callRepository.getCallMetadataForAttempt(Arrangement.conversationId, "unknown"))
+    }
+
+    @Test
     fun givenAReconnect_whenEstablishedAgain_thenTheFirstEstablishedTimeIsKept() = runTest {
         val (_, callRepository) = Arrangement(testDispatcher.testKaliumDispatcher())
             .withInitialCallMetadataProfile(CallMetadataProfile(data = mapOf(Arrangement.conversationId to createCallMetadata())))

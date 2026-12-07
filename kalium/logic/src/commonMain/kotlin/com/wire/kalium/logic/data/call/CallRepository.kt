@@ -109,11 +109,20 @@ import kotlin.uuid.Uuid
 
 internal val CALL_SUBCONVERSATION_ID = SubconversationId("conference")
 
+/** How many replaced call attempts the Nova end screen can still read by id. */
+private const val NOVA_REPLACED_ATTEMPTS = 8
+
 @Suppress("TooManyFunctions")
 internal interface CallRepository {
     suspend fun getCallConfigResponse(limit: Int?): Either<CoreFailure, String>
     suspend fun connectToSFT(url: String, data: String): Either<CoreFailure, ByteArray>
     fun getCallMetadata(conversationId: ConversationId): CallMetadata?
+
+    /**
+     * Nova end screen: the metadata of exactly the attempt [attemptId] in [conversationId], also after a newer attempt
+     * replaced it (a few replaced attempts are kept in memory); null if unknown.
+     */
+    fun getCallMetadataForAttempt(conversationId: ConversationId, attemptId: String): CallMetadata?
 
     /** The call metadata of [conversationId] as it changes (null while there is none). */
     fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?>
@@ -285,6 +294,21 @@ internal class CallDataSource(
 
     override fun getCallMetadata(conversationId: ConversationId): CallMetadata? = _callMetadataProfile[conversationId]
 
+    /** Replaced attempts by (conversation, attempt id); bounded, in memory only. */
+    private val novaReplacedAttempts = MutableStateFlow<Map<Pair<ConversationId, String>, CallMetadata>>(emptyMap())
+
+    private fun keepReplacedNovaAttempt(conversationId: ConversationId, replaced: CallMetadata) {
+        val attemptId = replaced.novaAttemptId ?: return
+        novaReplacedAttempts.update { kept ->
+            (kept - (conversationId to attemptId) + ((conversationId to attemptId) to replaced)).entries
+                .toList().takeLast(NOVA_REPLACED_ATTEMPTS).associate { it.key to it.value }
+        }
+    }
+
+    override fun getCallMetadataForAttempt(conversationId: ConversationId, attemptId: String): CallMetadata? =
+        _callMetadataProfile[conversationId]?.takeIf { it.novaAttemptId == attemptId }
+            ?: novaReplacedAttempts.value[conversationId to attemptId]
+
     override fun observeCallMetadata(conversationId: ConversationId): Flow<CallMetadata?> =
         _callMetadataProfile.map { it[conversationId] }.distinctUntilChanged()
 
@@ -434,6 +458,8 @@ internal class CallDataSource(
         val currentCallStatus = _callMetadataProfile.value[conversationId]?.callStatus
         if (shouldUpdateCallMetadataFromCreateCall(currentCallStatus, currentSessionLastCallStatus, activePersistedCallStatuses, status)) {
             _callMetadataProfile.update { callMetadataProfile ->
+                // Nova end screen: the attempt being replaced stays readable by its id until a screen evaluated it.
+                callMetadataProfile[conversationId]?.let { replaced -> keepReplacedNovaAttempt(conversationId, replaced) }
                 callMetadataProfile.plus(conversationId = conversationId, metadata = metadata)
             }
         }

@@ -58,9 +58,12 @@ public data class NovaCallEndInfo(
     public val declinedByCallee: Boolean get() = endCause == NovaCallEndCause.DECLINED_BY_CALLEE
 }
 
-/** Reads how the last call attempt in a conversation ended, or null if this client has no call there. */
+/**
+ * Reads how a call attempt in a conversation ended. With [attemptId] it is exactly that attempt (the one a screen
+ * observed), also after a newer attempt replaced it; null if that attempt is unknown. Without it, the latest attempt.
+ */
 public fun interface GetNovaCallEndInfoUseCase {
-    public operator fun invoke(conversationId: ConversationId): NovaCallEndInfo?
+    public operator fun invoke(conversationId: ConversationId, attemptId: String?): NovaCallEndInfo?
 }
 
 /** Observes the same snapshot as [GetNovaCallEndInfoUseCase] as it changes, e.g. a later "handled elsewhere". */
@@ -72,8 +75,12 @@ internal class GetNovaCallEndInfoUseCaseImpl(
     private val callRepository: CallRepository,
 ) : GetNovaCallEndInfoUseCase {
     // One read: every field belongs to this single immutable metadata value.
-    override fun invoke(conversationId: ConversationId): NovaCallEndInfo? =
-        callRepository.getCallMetadata(conversationId)?.toNovaCallEndInfo()
+    override fun invoke(conversationId: ConversationId, attemptId: String?): NovaCallEndInfo? =
+        if (attemptId == null) {
+            callRepository.getCallMetadata(conversationId)
+        } else {
+            callRepository.getCallMetadataForAttempt(conversationId, attemptId)
+        }?.toNovaCallEndInfo()
 }
 
 internal class ObserveNovaCallEndInfoUseCaseImpl(
