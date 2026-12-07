@@ -408,6 +408,7 @@ class NovaCallEndTest {
         private val outgoing = none.copy(isOwnOutgoing = true)
         private val ringing = none.copy(rangHere = true)
 
+        @JvmStatic
         fun endScreenSizes(): List<Arguments> = listOf(
             Arguments.of(360f, 640f, 440f),
             Arguments.of(393f, 852f, 620f),
