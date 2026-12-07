@@ -488,11 +488,12 @@ internal class CallManagerImpl internal constructor(
      * (Proteus) or into the 1:1 (MLS).
      */
     override suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) {
+        callingLogger.i("$tagWithUserId: Nova decline: preparing signal")
         callingMessageSender.sendNovaSignal(
             conversationId = conversationId,
             messageString = NovaCallDecline.encode(offer.sessid),
             selfUserId = selfUserId,
-            selfClientId = clientId.await(),
+            selfClientId = clientId.await().also { callingLogger.i("$tagWithUserId: Nova decline: client known") },
             messageTarget = MessageTarget.Client(listOf(Recipient(offer.callerId, listOf(offer.callerClientId)))),
         )
     }
