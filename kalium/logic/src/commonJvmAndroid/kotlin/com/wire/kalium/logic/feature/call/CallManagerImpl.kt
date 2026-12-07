@@ -488,12 +488,21 @@ internal class CallManagerImpl internal constructor(
      * (Proteus) or into the 1:1 (MLS).
      */
     override suspend fun sendNovaDecline(conversationId: ConversationId, offer: NovaCallDecline.IncomingOffer) {
-        callingLogger.i("$tagWithUserId: Nova decline: preparing signal")
+        // No user ids in these logs (rule: logs without ids).
+        callingLogger.i("[CallManager] Nova decline: preparing signal")
         // In the call manager's own scope: the declining screen closes at once and cancels the caller's
         // coroutine, which used to drop the signal while it waited for the client id (reverse test rueck6).
         scope.launch {
-            val selfClientId = clientId.await()
-            callingLogger.i("$tagWithUserId: Nova decline: client known")
+            @Suppress("TooGenericExceptionCaught")
+            val selfClientId = try {
+                clientId.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                callingLogger.w("[CallManager] Nova decline not sent: no client id (${e::class.simpleName})")
+                return@launch
+            }
+            callingLogger.i("[CallManager] Nova decline: client known")
             callingMessageSender.sendNovaSignal(
                 conversationId = conversationId,
                 messageString = NovaCallDecline.encode(offer.sessid),
