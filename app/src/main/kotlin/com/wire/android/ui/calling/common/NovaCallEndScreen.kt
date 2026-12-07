@@ -50,6 +50,7 @@ import com.wire.android.model.ImageAsset
 import com.wire.android.ui.LocalActivity
 import com.wire.android.ui.WireActivity
 import com.wire.android.ui.calling.CallActivity
+import com.wire.android.ui.calling.novaSlotMayReportDrawn
 import com.wire.android.ui.calling.getOutgoingCallIntent
 import com.wire.android.ui.calling.newOutgoingCallRequestId
 import com.wire.android.ui.calling.model.CallState
@@ -325,6 +326,8 @@ fun PreviewNovaCallMissed() = WireTheme {
 @Composable
 fun NovaReportCallContentDrawn() {
     val activity = LocalActivity.current
+    // Leaving content (not the AnimatedContent target) never reports: its frame is the old call's.
+    if (!novaSlotMayReportDrawn(LocalNovaCallEndActive.current)) return
     LaunchedEffect(activity) {
         withFrameNanos { }
         withFrameNanos { }

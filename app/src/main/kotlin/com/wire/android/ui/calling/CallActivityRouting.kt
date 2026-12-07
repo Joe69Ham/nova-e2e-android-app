@@ -81,9 +81,9 @@ internal fun Intent.toCallActivityRequest(
 }
 
 /**
- * One composed screen of StartingCallActivity, made from exactly one immutable request. The activity keys the
- * composition by it, so a new request (other direction, conversation, request id or auto-answer) replaces the
- * old slot at once: a leaving slot can never read the new request, create a view model, start or answer a call.
+ * One screen of StartingCallActivity, made from exactly one immutable request; it is the AnimatedContent target.
+ * A new request (other direction, conversation, request id or auto-answer) is a new slot; the leaving slot keeps
+ * only its own request and is inactive, so it never reads the new request, creates a view model, starts or answers.
  */
 internal data class StartingCallSlot(
     val type: StartingCallScreenType,
@@ -99,10 +99,16 @@ internal data class StartingCallSlot(
     val answersAutomatically: Boolean get() = type == StartingCallScreenType.Incoming && shouldAnswerCall
 }
 
-/** The slots StartingCallActivity composes for [request]: never more than one, and only from that request. */
-internal fun composedStartingSlots(request: CallActivityRequest): List<StartingCallSlot> =
-    listOfNotNull(
-        (request.screen as? CallActivityScreen.Starting)?.type?.let { type ->
-            StartingCallSlot(type, request.userId, request.conversationId, request.requestId, request.shouldAnswerCall)
-        }
-    )
+/** The slot StartingCallActivity shows for [request] (its AnimatedContent target), made only from that request. */
+internal fun startingCallSlot(request: CallActivityRequest): StartingCallSlot? =
+    (request.screen as? CallActivityScreen.Starting)?.type?.let { type ->
+        StartingCallSlot(type, request.userId, request.conversationId, request.requestId, request.shouldAnswerCall)
+    }
+
+/**
+ * What call content may do: only the active content (the AnimatedContent target) may answer by itself, ask for
+ * permissions, register its end screen or report drawn content. A leaving slot may do none of it.
+ */
+internal fun novaSlotMayAutoAnswer(shouldAnswerCall: Boolean, active: Boolean): Boolean = shouldAnswerCall && active
+
+internal fun novaSlotMayReportDrawn(active: Boolean): Boolean = active
