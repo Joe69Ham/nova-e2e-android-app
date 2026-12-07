@@ -10,6 +10,7 @@
 package com.wire.android.ui.calling
 
 import android.content.Intent
+import android.os.Bundle
 import com.wire.kalium.logic.data.id.ConversationId
 import com.wire.kalium.logic.data.id.QualifiedIdMapper
 import com.wire.kalium.logic.data.user.UserId
@@ -44,6 +45,51 @@ internal fun CallActivityRequest.keepingRequestIdOf(previous: CallActivityReques
     } else {
         this
     }
+
+/**
+ * Nova foreground ringing: an automatically opened ringing screen (not one opened by a tap). It keeps the attempt it was
+ * checked for until its first frame, never switches accounts, and stays capture-protected while it rings. [token] is
+ * the start reservation (null after the activity was recreated); [verified] is set once the check right before
+ * showing passed.
+ */
+data class NovaAutoRing(
+    val userId: UserId,
+    val conversationId: ConversationId,
+    val attemptId: String?,
+    val token: String?,
+    val verified: Boolean = false,
+) {
+    /** The request shows exactly this ringing screen. */
+    fun matches(request: CallActivityRequest): Boolean =
+        request.userId == userId && request.conversationId == conversationId &&
+                request.screen == CallActivityScreen.Starting(StartingCallScreenType.Incoming)
+
+    /** Saved with the activity state, so a recreated activity follows the same rules (checked again before showing). */
+    fun writeTo(bundle: Bundle) {
+        bundle.putString(STATE_USER_ID, userId.toString())
+        bundle.putString(STATE_CONVERSATION_ID, conversationId.toString())
+        bundle.putString(STATE_ATTEMPT_ID, attemptId)
+    }
+
+    companion object {
+        private const val STATE_USER_ID = "nova_auto_ring_user_id"
+        private const val STATE_CONVERSATION_ID = "nova_auto_ring_conversation_id"
+        private const val STATE_ATTEMPT_ID = "nova_auto_ring_attempt_id"
+
+        fun readFrom(bundle: Bundle?, mapper: QualifiedIdMapper): NovaAutoRing? {
+            val userId = bundle?.getString(STATE_USER_ID) ?: return null
+            val conversationId = bundle.getString(STATE_CONVERSATION_ID) ?: return null
+            return runCatching {
+                NovaAutoRing(
+                    userId = mapper.fromStringToQualifiedID(userId),
+                    conversationId = mapper.fromStringToQualifiedID(conversationId),
+                    attemptId = bundle.getString(STATE_ATTEMPT_ID),
+                    token = null,
+                )
+            }.getOrNull()
+        }
+    }
+}
 
 /**
  * Nova foreground ringing: an automatically opened intent may only show a ringing screen that does not answer by
@@ -119,3 +165,10 @@ internal fun startingCallSlot(request: CallActivityRequest): StartingCallSlot? =
 internal fun novaSlotMayAutoAnswer(shouldAnswerCall: Boolean, active: Boolean): Boolean = shouldAnswerCall && active
 
 internal fun novaSlotMayReportDrawn(active: Boolean): Boolean = active
+
+/**
+ * Nova foreground ringing: the call window is capture-protected while an automatically opened ringing screen rings,
+ * whatever the account's screenshot setting; otherwise the setting decides (unknown: not yet protected, as before).
+ */
+internal fun novaCaptureProtected(autoRingingShown: Boolean, screenshotSettingEnabled: Boolean?): Boolean =
+    autoRingingShown || screenshotSettingEnabled == true

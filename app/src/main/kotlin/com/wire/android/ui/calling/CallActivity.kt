@@ -39,6 +39,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -119,10 +120,24 @@ abstract class CallActivity : BaseActivity() {
     protected fun currentRequest(): CallActivityRequest? = request
 
     /**
-     * Nova foreground ringing: FLAG_SECURE was set for an automatically opened ringing screen before its first frame;
-     * the account's screenshot setting then decides (see [CallActivityRoot]).
+     * Nova foreground ringing: the automatically opened ringing screen on display (null for screens opened by a tap or
+     * after it left the ringing state). While set, the window is capture-protected and no account is switched.
      */
-    private var novaAutoSecureRequest: CallActivityRequest? by mutableStateOf(null)
+    private var novaAuto: NovaAutoRing? by mutableStateOf(null)
+
+    /** The account's screenshot setting once loaded (null before). */
+    private var novaScreenshotSetting: Boolean? = null
+
+    /** The automatically opened ringing screen on display, if any. */
+    protected fun novaAutoRing(): NovaAutoRing? = novaAuto
+
+    private fun updateNovaAuto(auto: NovaAutoRing?) {
+        novaAuto = auto
+        applyNovaCaptureProtection()
+    }
+
+    private fun applyNovaCaptureProtection() =
+        setScreenshotPreventionFlag(novaCaptureProtected(novaAuto != null, novaScreenshotSetting))
     private val qualifiedIdMapper = QualifiedIdMapper(null)
 
     protected abstract val destination: CallActivityDestination
@@ -143,6 +158,12 @@ abstract class CallActivity : BaseActivity() {
         if (!accept(intent)) {
             return
         }
+        // A recreated automatic ringing screen keeps its origin: protected before the first frame, checked again.
+        if (novaAuto == null) {
+            NovaAutoRing.readFrom(savedInstanceState, qualifiedIdMapper)
+                ?.takeIf { auto -> request?.let(auto::matches) == true }
+                ?.let(::updateNovaAuto)
+        }
 
         setupOrientationForDevice()
         setUpCallingFlags(showWhenLocked = isIncomingCallIntent(intent))
@@ -153,7 +174,33 @@ abstract class CallActivity : BaseActivity() {
         proximitySensorManager.initialize()
 
         setContent {
-            request?.let { CallActivityRoot(it) }
+            val shown = request ?: return@setContent
+            val auto = novaAuto?.takeIf { it.matches(shown) }
+            if (auto != null && !auto.verified) {
+                NovaAutoRingCheck(auto)
+            } else {
+                CallActivityRoot(shown)
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        novaAuto?.writeTo(outState)
+    }
+
+    /**
+     * Nova foreground ringing: nothing of the call is composed until exactly the checked attempt passed the check right
+     * before showing; otherwise the activity finishes without content.
+     */
+    @Composable
+    private fun NovaAutoRingCheck(auto: NovaAutoRing) {
+        LaunchedEffect(auto) {
+            if (novaForegroundRinging.verifyAutoBeforeShowing(auto, firstShow = auto.token != null)) {
+                if (novaAuto == auto) updateNovaAuto(auto.copy(verified = true))
+            } else {
+                finishAndRemoveTask()
+            }
         }
     }
 
@@ -183,12 +230,21 @@ abstract class CallActivity : BaseActivity() {
                 if (request == null) finish()
                 return false
             }
-            // Caller data never reaches a frame without capture protection.
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            novaAutoSecureRequest = parsedRequest
-            // Single use: a recreated activity shows the same call as a normal incoming intent.
+            // Caller data never reaches a frame without capture protection (applied right here, before any frame).
+            updateNovaAuto(
+                NovaAutoRing(
+                    userId = parsedRequest.userId,
+                    conversationId = parsedRequest.conversationId,
+                    attemptId = intent.getStringExtra(EXTRA_NOVA_AUTO_ATTEMPT_ID),
+                    token = autoToken,
+                )
+            )
+            // Single use: a recreated activity restores its origin from the saved state, not from the intent.
             intent.removeExtra(EXTRA_NOVA_AUTO_TOKEN)
             intent.removeExtra(EXTRA_NOVA_AUTO_ATTEMPT_ID)
+        } else if (novaAuto?.matches(parsedRequest) == false) {
+            // Another call screen replaces the automatic ringing screen: normal rules apply again.
+            updateNovaAuto(null)
         }
         val kept = parsedRequest.keepingRequestIdOf(request)
         // Stored in the intent too, so a recreated activity shows the same attempt.
@@ -247,19 +303,24 @@ abstract class CallActivity : BaseActivity() {
                     LocalSnackbarHostState provides remember { SnackbarHostState() },
                 ) {
                     LaunchedEffect(callActivityViewModel, request.userId) {
-                        setScreenshotPreventionFlag(
-                            callActivityViewModel.isScreenshotCensoringConfigEnabled(request.userId).await()
-                        )
-                        callActivityViewModel.switchAccountIfNeeded(request.userId, switchAccountObserver)
+                        novaScreenshotSetting = callActivityViewModel.isScreenshotCensoringConfigEnabled(request.userId).await()
+                        applyNovaCaptureProtection()
+                        // Nova foreground ringing: an automatically opened ringing screen never switches accounts.
+                        if (novaAuto?.matches(request) != true) {
+                            callActivityViewModel.switchAccountIfNeeded(request.userId, switchAccountObserver)
+                        }
                     }
-                    // Nova foreground ringing: an automatic screen arriving in a running activity (same account)
-                    // set FLAG_SECURE up front; the account's setting decides again for it.
-                    val autoSecure = novaAutoSecureRequest
-                    LaunchedEffect(callActivityViewModel, autoSecure) {
-                        if (autoSecure != null) {
-                            setScreenshotPreventionFlag(
-                                callActivityViewModel.isScreenshotCensoringConfigEnabled(autoSecure.userId).await()
-                            )
+                    novaAuto?.takeIf { it.verified && it.matches(request) }?.let { auto ->
+                        // Closes when the current account changes while it rings.
+                        LaunchedEffect(auto.userId, auto.conversationId) {
+                            novaForegroundRinging.awaitAccountChange(auto.userId)
+                            appLogger.i("$TAG account changed, closing the automatic ringing screen")
+                            finishAndRemoveTask()
+                        }
+                        // Exactly the checked attempt counts as shown, with the first frame of its ringing screen.
+                        LaunchedEffect(auto) {
+                            withFrameNanos { }
+                            novaForegroundRinging.onAutoRingingFrameShown(auto)
                         }
                     }
                     val commonTopAppBarViewModel = commonTopAppBarViewModel(
@@ -364,7 +425,11 @@ abstract class CallActivity : BaseActivity() {
     )
 
     /** The active Nova end screen [owner] is now the current content: the activity clears the call window flags. */
-    fun onNovaEndScreenShown(owner: Any) = novaCallWindow.onEndScreenShown(owner)
+    fun onNovaEndScreenShown(owner: Any) {
+        // The automatic ringing screen left its ringing state (call closed): normal capture rules apply again.
+        updateNovaAuto(null)
+        novaCallWindow.onEndScreenShown(owner)
+    }
 
     /** The end screen [owner] left. Nothing is written here: its last frame may still be on the display. */
     fun onNovaEndScreenGone(owner: Any) = novaCallWindow.onEndScreenGone(owner)

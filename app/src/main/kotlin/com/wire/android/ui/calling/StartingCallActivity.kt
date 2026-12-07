@@ -102,12 +102,15 @@ class StartingCallActivity : CallActivity() {
     override fun onResume() {
         super.onResume()
         proximitySensorManager.registerListener()
-        // Nova foreground ringing: a ringing screen in front counts as shown for its attempt (auto or by hand).
+        // Nova foreground ringing: a ringing screen in front blocks other automatic ringing screens. One opened by hand
+        // counts as shown now; an automatic one only with its first frame, and it closes under the Nova app lock.
         val incoming = currentRequest()?.takeIf { it.screen == CallActivityScreen.Starting(StartingCallScreenType.Incoming) }
-        if (incoming != null) {
-            novaForegroundRinging.onRingingScreenShown(incoming.userId, incoming.conversationId)
-        } else {
-            novaForegroundRinging.onRingingScreenLeft()
+        val auto = novaAutoRing()?.takeIf { incoming != null && it.matches(incoming) }
+        when {
+            auto != null && novaForegroundRinging.isNovaAppLocked() -> finishAndRemoveTask()
+            auto != null -> novaForegroundRinging.onAutoRingingScreenInFront(auto.userId, auto.conversationId)
+            incoming != null -> novaForegroundRinging.onRingingScreenShown(incoming.userId, incoming.conversationId)
+            else -> novaForegroundRinging.onRingingScreenLeft()
         }
     }
 

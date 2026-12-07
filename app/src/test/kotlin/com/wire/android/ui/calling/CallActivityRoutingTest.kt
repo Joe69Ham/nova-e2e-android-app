@@ -242,6 +242,49 @@ class CallActivityRoutingTest {
         assertEquals(2, asked)
     }
 
+    @Test
+    fun novaAutoRingOriginSurvivesRecreationWithoutItsTokenAndMustBeCheckedAgain() {
+        val auto = NovaAutoRing(
+            userId = mapper.fromStringToQualifiedID(USER_ID),
+            conversationId = mapper.fromStringToQualifiedID(CONVERSATION_ID),
+            attemptId = "attempt-1",
+            token = "token-1",
+            verified = true,
+        )
+        val state = android.os.Bundle().also(auto::writeTo)
+
+        val restored = NovaAutoRing.readFrom(state, mapper)
+
+        assertEquals(auto.copy(token = null, verified = false), restored)
+        assertNull(NovaAutoRing.readFrom(android.os.Bundle(), mapper))
+        assertNull(NovaAutoRing.readFrom(null, mapper))
+    }
+
+    @Test
+    fun novaAutoRingMatchesOnlyItsOwnRingingScreen() {
+        val incoming = requireNotNull(
+            baseIntent().putExtra(CallActivity.EXTRA_SCREEN_TYPE, StartingCallScreenType.Incoming.name)
+                .toCallActivityRequest(CallActivityDestination.STARTING, mapper)
+        )
+        val auto = NovaAutoRing(incoming.userId, incoming.conversationId, attemptId = null, token = null)
+
+        assertEquals(true, auto.matches(incoming))
+        assertEquals(false, auto.matches(incoming.copy(screen = CallActivityScreen.Starting(StartingCallScreenType.Outgoing))))
+        assertEquals(false, auto.matches(incoming.copy(conversationId = mapper.fromStringToQualifiedID("other@wire.test"))))
+        assertEquals(false, auto.matches(incoming.copy(userId = mapper.fromStringToQualifiedID("other-user@wire.test"))))
+    }
+
+    @Test
+    fun novaAutoRingingScreenIsCaptureProtectedWhateverTheScreenshotSetting() {
+        assertEquals(true, novaCaptureProtected(autoRingingShown = true, screenshotSettingEnabled = false))
+        assertEquals(true, novaCaptureProtected(autoRingingShown = true, screenshotSettingEnabled = null))
+        assertEquals(true, novaCaptureProtected(autoRingingShown = true, screenshotSettingEnabled = true))
+        // After the automatic ringing state (answered, declined, closed) the account's setting decides again.
+        assertEquals(false, novaCaptureProtected(autoRingingShown = false, screenshotSettingEnabled = false))
+        assertEquals(false, novaCaptureProtected(autoRingingShown = false, screenshotSettingEnabled = null))
+        assertEquals(true, novaCaptureProtected(autoRingingShown = false, screenshotSettingEnabled = true))
+    }
+
     private fun baseIntent() = Intent()
         .putExtra(CallActivity.EXTRA_USER_ID, USER_ID)
         .putExtra(CallActivity.EXTRA_CONVERSATION_ID, CONVERSATION_ID)

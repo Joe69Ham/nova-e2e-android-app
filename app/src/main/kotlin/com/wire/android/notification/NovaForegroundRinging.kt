@@ -27,7 +27,9 @@ import android.os.SystemClock
 import com.wire.android.appLogger
 import com.wire.android.calling.telecom.NovaTelecom
 import com.wire.android.di.KaliumCoreLogic
+import com.wire.android.ui.calling.NovaAutoRing
 import com.wire.android.ui.calling.getNovaAutoIncomingCallIntent
+import com.wire.android.ui.home.appLock.LockCodeTimeManager
 import com.wire.android.util.CurrentScreenManager
 import com.wire.android.util.dispatchers.DispatcherProvider
 import com.wire.kalium.logic.CoreLogic
@@ -38,6 +40,7 @@ import com.wire.kalium.logic.feature.session.CurrentSessionResult
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
@@ -64,11 +67,13 @@ class NovaForegroundRinging @Inject constructor(
     context: Context,
     currentScreenManager: CurrentScreenManager,
     focusedActivityTracker: NovaFocusedActivityTracker,
+    lockCodeTimeManager: Lazy<LockCodeTimeManager>,
     private val dispatcherProvider: DispatcherProvider,
     @KaliumCoreLogic private val coreLogic: CoreLogic,
 ) {
-    private var environment: NovaForegroundRingEnvironment =
-        AndroidNovaForegroundRingEnvironment(context, currentScreenManager, focusedActivityTracker, coreLogic, dispatcherProvider)
+    private var environment: NovaForegroundRingEnvironment = AndroidNovaForegroundRingEnvironment(
+        context, currentScreenManager, focusedActivityTracker, lockCodeTimeManager, coreLogic, dispatcherProvider
+    )
     private var launcher: NovaIncomingScreenLauncher = NovaIncomingScreenLauncher { userId, conversationId, token, attemptId ->
         context.startActivity(getNovaAutoIncomingCallIntent(context, conversationId, userId, token, attemptId))
     }
@@ -78,11 +83,12 @@ class NovaForegroundRinging @Inject constructor(
         context: Context,
         currentScreenManager: CurrentScreenManager,
         focusedActivityTracker: NovaFocusedActivityTracker,
+        lockCodeTimeManager: Lazy<LockCodeTimeManager>,
         dispatcherProvider: DispatcherProvider,
         coreLogic: CoreLogic,
         environment: NovaForegroundRingEnvironment,
         launcher: NovaIncomingScreenLauncher,
-    ) : this(context, currentScreenManager, focusedActivityTracker, dispatcherProvider, coreLogic) {
+    ) : this(context, currentScreenManager, focusedActivityTracker, lockCodeTimeManager, dispatcherProvider, coreLogic) {
         this.environment = environment
         this.launcher = launcher
     }
@@ -113,7 +119,7 @@ class NovaForegroundRinging @Inject constructor(
         val callKey = NovaTelecom.key(request.userId.toString(), request.conversationId.toString())
         val freshAccount = readCurrentAccount()
         val kalium = readKaliumAttempt(request.userId, request.conversationId)
-        val otherKaliumCall = hasOtherKaliumCall(request.conversationId)
+        val otherKaliumCall = hasOtherKaliumCall(request.userId, request.conversationId)
 
         return withContext(dispatcherProvider.main()) {
             val opening = synchronized(lock) {
@@ -127,6 +133,7 @@ class NovaForegroundRinging @Inject constructor(
                     isAppVisible = environment.isAppVisible(),
                     isWindowFocused = environment.isNovaWindowFocused(),
                     isDeviceLocked = environment.isDeviceLocked(),
+                    isAppLocked = environment.isNovaAppLocked(),
                     isStateKnown = kalium != null && otherKaliumCall != null,
                     isStillRinging = request.isStillRinging(),
                     attemptStatus = kalium?.status,
@@ -170,6 +177,7 @@ class NovaForegroundRinging @Inject constructor(
                     attempt.callKey == callKey &&
                     attempt.isReserved(environment.now()) &&
                     environment.currentAccount() == userId &&
+                    !environment.isNovaAppLocked() && !environment.isDeviceLocked() &&
                     kalium != null && kalium.status == CallStatus.INCOMING &&
                     (attemptId == null || kalium.attemptId == attemptId) &&
                     (attempt.kaliumId == null || kalium.attemptId == attempt.kaliumId) &&
@@ -181,7 +189,10 @@ class NovaForegroundRinging @Inject constructor(
         return accepted
     }
 
-    /** A ringing screen for this call is resumed (opened automatically or by hand): its attempt counts as opened. */
+    /**
+     * A ringing screen opened by hand (notification tap) is resumed: it is in front, and the attempt ringing now counts
+     * as opened, so leaving it never opens it again automatically.
+     */
     fun onRingingScreenShown(userId: UserId, conversationId: ConversationId) {
         val callKey = NovaTelecom.key(userId.toString(), conversationId.toString())
         val kalium = readKaliumAttempt(userId, conversationId)
@@ -193,6 +204,81 @@ class NovaForegroundRinging @Inject constructor(
             }
         }
     }
+
+    /** An automatically opened ringing screen is resumed: it is in front (its attempt is confirmed by its first frame). */
+    fun onAutoRingingScreenInFront(userId: UserId, conversationId: ConversationId) {
+        synchronized(lock) { visibleRingingScreen = NovaTelecom.key(userId.toString(), conversationId.toString()) }
+    }
+
+    /**
+     * The first frame of an automatically opened ringing screen is drawn: exactly the checked attempt ([auto]'s token,
+     * else its Kalium attempt id) counts as opened; a newer attempt of the same conversation stays untouched.
+     */
+    fun onAutoRingingFrameShown(auto: NovaAutoRing) {
+        val callKey = NovaTelecom.key(auto.userId.toString(), auto.conversationId.toString())
+        synchronized(lock) {
+            val attempt = auto.token?.let { token -> attempts.firstOrNull { it.reservedToken == token } }
+                ?: auto.attemptId?.let { id -> attempts.firstOrNull { it.callKey == callKey && it.kaliumId == id } }
+                ?: Attempt(callKey, null, auto.attemptId).also { attempts.addLast(it) }
+            attempt.shown = true
+            attempt.reservedToken = null
+        }
+    }
+
+    /**
+     * The check right before an automatically opened ringing screen shows anything (also after the activity was
+     * recreated). It must still be exactly the checked attempt of the current account, ringing, with no Nova app lock.
+     * On the first show also: device unlocked, the notification would ring, and no other call. On false the screen
+     * finishes without content and the reservation is released.
+     */
+    suspend fun verifyAutoBeforeShowing(auto: NovaAutoRing, firstShow: Boolean): Boolean {
+        val callKey = NovaTelecom.key(auto.userId.toString(), auto.conversationId.toString())
+        val freshAccount = readCurrentAccount()
+        val kalium = readKaliumAttempt(auto.userId, auto.conversationId)
+        val otherKaliumCall = if (firstShow) hasOtherKaliumCall(auto.userId, auto.conversationId) else false
+        val verified = withContext(dispatcherProvider.main()) {
+            synchronized(lock) {
+                val attempt = auto.token?.let { token -> attempts.firstOrNull { it.reservedToken == token } }
+                val stillRinging = if (auto.token != null) attempt?.isStillRinging?.invoke() == true else true
+                val reasons = novaAutoShowBlockers(
+                    NovaAutoShowState(
+                        isCurrentAccount = freshAccount == auto.userId && environment.currentAccount() == auto.userId,
+                        isAppLocked = environment.isNovaAppLocked(),
+                        isDeviceLocked = firstShow && environment.isDeviceLocked(),
+                        isSameAttemptRinging = stillRinging && kalium != null && kalium.status == CallStatus.INCOMING &&
+                                (auto.attemptId == null || kalium.attemptId == auto.attemptId),
+                        isSilenced = firstShow &&
+                                !environment.wouldIncomingCallRing(NotificationConstants.getIncomingChannelId(auto.userId)),
+                        hasOtherCall = firstShow && (otherKaliumCall != false || environment.isSystemInCall() ||
+                                environment.hasOtherTelecomCall(callKey)),
+                    )
+                )
+                if (reasons.isNotEmpty()) {
+                    attempt?.reservedToken = null
+                    appLogger.i("$TAG: automatic ringing screen closed before showing: ${reasons.joinToString()}")
+                }
+                reasons.isEmpty()
+            }
+        }
+        return verified
+    }
+
+    /** Returns once the current account is not [userId] any more (or cannot be read): the automatic screen closes. */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun awaitAccountChange(userId: UserId) {
+        try {
+            coreLogic.getGlobalScope().session.currentSessionFlow().first { result ->
+                (result as? CurrentSessionResult.Success)?.accountInfo?.takeIf { it.isValid() }?.userId != userId
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            appLogger.w("$TAG: current account unknown, closing the automatic ringing screen: ${error.message}")
+        }
+    }
+
+    /** The Nova app lock is active or its screen is in front (main thread). */
+    fun isNovaAppLocked(): Boolean = environment.isNovaAppLocked()
 
     /** No ringing screen is in front any more (left, stopped, or the call screen shows something else). */
     fun onRingingScreenLeft() {
@@ -242,11 +328,14 @@ class NovaForegroundRinging @Inject constructor(
             .let { KaliumAttempt(it?.attemptId, it?.callStatus) }
     }.getOrNull()
 
-    /** A call of the self user in another conversation on any account (outgoing, answered, running); null on error. */
-    private suspend fun hasOtherKaliumCall(conversationId: ConversationId): Boolean? = runCatching {
+    /**
+     * A call of the self user (outgoing, answered, running) on any account other than this call (compared by account
+     * and conversation: the same conversation on another account is another call); null on a read error.
+     */
+    private suspend fun hasOtherKaliumCall(userId: UserId, conversationId: ConversationId): Boolean? = runCatching {
         coreLogic.getGlobalScope().observeValidAccounts().first().any { (selfUser, _) ->
             coreLogic.getSessionScope(selfUser.id).calls.observeActiveCalls().first().any {
-                it.conversationId != conversationId && it.status in OTHER_CALL_STATUSES
+                (selfUser.id != userId || it.conversationId != conversationId) && it.status in OTHER_CALL_STATUSES
             }
         }
     }.getOrNull()
@@ -292,6 +381,9 @@ internal interface NovaForegroundRingEnvironment {
     fun isCallScreenInFront(): Boolean
     fun isDeviceLocked(): Boolean
 
+    /** The Nova app lock (PIN) is active, or its screen is the resumed activity. */
+    fun isNovaAppLocked(): Boolean
+
     /** Another (cellular or VoIP) call holds the audio. */
     fun isSystemInCall(): Boolean
 
@@ -310,6 +402,7 @@ internal class AndroidNovaForegroundRingEnvironment(
     private val context: Context,
     private val currentScreenManager: CurrentScreenManager,
     private val focusedActivityTracker: NovaFocusedActivityTracker,
+    private val lockCodeTimeManager: Lazy<LockCodeTimeManager>,
     coreLogic: CoreLogic,
     dispatcherProvider: DispatcherProvider,
 ) : NovaForegroundRingEnvironment {
@@ -346,6 +439,10 @@ internal class AndroidNovaForegroundRingEnvironment(
         }
 
     override fun hasOtherTelecomCall(callKey: String): Boolean = NovaTelecom.hasOtherCall(callKey)
+
+    // Unknown counts as locked.
+    override fun isNovaAppLocked(): Boolean =
+        runCatching { lockCodeTimeManager.value.isAppLocked() }.getOrDefault(true) || focusedActivityTracker.isAppLockInFront()
 
     override fun wouldIncomingCallRing(channelId: String): Boolean = runCatching {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return false
@@ -417,6 +514,8 @@ internal data class NovaForegroundRingInput(
     val isAppVisible: Boolean,
     val isWindowFocused: Boolean,
     val isDeviceLocked: Boolean,
+    /** The Nova app lock (PIN) is active or its screen is in front. */
+    val isAppLocked: Boolean,
     /** Kalium's attempt and the other calls could be read. */
     val isStateKnown: Boolean,
     val isStillRinging: Boolean,
@@ -433,6 +532,7 @@ internal enum class NovaForegroundRingDecision {
     NOT_VISIBLE,
     NOT_FOCUSED,
     LOCKED,
+    APP_LOCKED,
     UNKNOWN_STATE,
     NOT_RINGING,
     ALREADY_OPENED,
@@ -446,10 +546,31 @@ internal fun novaForegroundRingDecision(input: NovaForegroundRingInput): NovaFor
     !input.isAppVisible -> NovaForegroundRingDecision.NOT_VISIBLE
     !input.isWindowFocused -> NovaForegroundRingDecision.NOT_FOCUSED
     input.isDeviceLocked -> NovaForegroundRingDecision.LOCKED
+    input.isAppLocked -> NovaForegroundRingDecision.APP_LOCKED
     !input.isStateKnown -> NovaForegroundRingDecision.UNKNOWN_STATE
     !input.isStillRinging || input.attemptStatus != CallStatus.INCOMING -> NovaForegroundRingDecision.NOT_RINGING
     input.attemptAlreadyOpened -> NovaForegroundRingDecision.ALREADY_OPENED
     input.otherCallOngoing -> NovaForegroundRingDecision.OTHER_CALL
     !input.wouldNotificationRing -> NovaForegroundRingDecision.SILENCED
     else -> NovaForegroundRingDecision.OPEN
+}
+
+/** What the check right before an automatic ringing screen shows reads. */
+internal data class NovaAutoShowState(
+    val isCurrentAccount: Boolean,
+    val isAppLocked: Boolean,
+    val isDeviceLocked: Boolean,
+    val isSameAttemptRinging: Boolean,
+    val isSilenced: Boolean,
+    val hasOtherCall: Boolean,
+)
+
+/** Why an automatic ringing screen must not show (empty: it may show). */
+internal fun novaAutoShowBlockers(state: NovaAutoShowState): List<String> = buildList {
+    if (!state.isCurrentAccount) add("OTHER_ACCOUNT")
+    if (state.isAppLocked) add("APP_LOCKED")
+    if (state.isDeviceLocked) add("LOCKED")
+    if (!state.isSameAttemptRinging) add("NOT_RINGING")
+    if (state.isSilenced) add("SILENCED")
+    if (state.hasOtherCall) add("OTHER_CALL")
 }

@@ -23,6 +23,8 @@ import android.media.AudioManager
 import com.wire.android.calling.telecom.NovaTelecom
 import com.wire.android.config.TestDispatcherProvider
 import com.wire.android.framework.TestUser
+import com.wire.android.ui.calling.NovaAutoRing
+import com.wire.android.ui.home.appLock.LockCodeTimeManager
 import com.wire.kalium.logic.CoreLogic
 import com.wire.kalium.logic.data.auth.AccountInfo
 import com.wire.kalium.logic.data.call.Call
@@ -244,6 +246,7 @@ class NovaForegroundRingingTest {
             { it.visible = false },
             { it.focused = false },
             { it.locked = true },
+            { it.appLocked = true },
         )
         cases.forEach { change ->
             val arrangement = Arrangement()
@@ -264,6 +267,13 @@ class NovaForegroundRingingTest {
                 assertFalse(arrangement.arrange().maybeOpen(arrangement.request()), "$account $status")
             }
         }
+    }
+
+    @Test
+    fun `the same conversation on another account is another call`() = runTest {
+        val arrangement = Arrangement()
+        arrangement.activeCalls[OTHER_USER] = listOf(call(CONVERSATION, CallStatus.ESTABLISHED))
+        assertFalse(arrangement.arrange().maybeOpen(arrangement.request()))
     }
 
     @Test
@@ -353,11 +363,135 @@ class NovaForegroundRingingTest {
         assertFalse(arrangement.arrange().maybeOpen(arrangement.request(currentSession = false)))
     }
 
+    // Round 3 - checks on receipt and right before the first frame
+
+    @Test
+    fun `the Nova app lock or the device lock on receipt drop the automatic ringing screen`() = runTest {
+        val cases: List<(FakeEnvironment) -> Unit> = listOf({ it.appLocked = true }, { it.locked = true })
+        cases.forEach { change ->
+            val arrangement = Arrangement()
+            val ringing = arrangement.arrange()
+            assertTrue(ringing.maybeOpen(arrangement.request()))
+            val start = arrangement.launcher.opened.single()
+
+            change(arrangement.environment)
+
+            assertFalse(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+        }
+    }
+
+    @Test
+    fun `the checked attempt passes the check right before showing`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        assertTrue(ringing.verifyAutoBeforeShowing(auto, firstShow = true))
+        assertTrue(arrangement.launcher.opened.size == 1)
+    }
+
+    @Test
+    fun `the check right before showing closes the screen for every blocking reason`() = runTest {
+        val changes: Map<String, (Arrangement) -> Unit> = mapOf(
+            "cached account" to { it.environment.account = OTHER_USER },
+            "fresh account" to { it.currentSession = CurrentSessionResult.Success(AccountInfo.Valid(OTHER_USER)) },
+            "Nova app lock" to { it.environment.appLocked = true },
+            "device lock" to { it.environment.locked = true },
+            "replaced attempt" to { it.endInfo = endInfo(attemptId = "attempt-2") },
+            "ended attempt" to { it.endInfo = endInfo(status = CallStatus.CLOSED) },
+            "silenced" to { it.environment.wouldRing = false },
+            "Telecom call" to { it.environment.telecomOtherCall = true },
+            "system call" to { it.environment.systemInCall = true },
+            "other call" to { it.activeCalls[OTHER_USER] = listOf(call(OTHER_CONVERSATION, CallStatus.ESTABLISHED)) },
+        )
+        changes.forEach { (name, change) ->
+            val (arrangement, ringing, auto) = acceptedAutoRing()
+            change(arrangement)
+            assertFalse(ringing.verifyAutoBeforeShowing(auto, firstShow = true), name)
+            // The reservation is released: the token is gone.
+            assertFalse(ringing.acceptAutoOpen(auto.token!!, USER, CONVERSATION, auto.attemptId), name)
+        }
+    }
+
+    @Test
+    fun `a recreated automatic ringing screen is checked again but not for the device lock`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        val recreated = auto.copy(token = null)
+        arrangement.environment.locked = true
+        assertTrue(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+
+        arrangement.environment.appLocked = true
+        assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+        arrangement.environment.appLocked = false
+        arrangement.environment.account = OTHER_USER
+        assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+        arrangement.environment.account = USER
+        arrangement.endInfo = endInfo(attemptId = "attempt-2")
+        assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+    }
+
+    @Test
+    fun `only the checked attempt counts as shown with the first frame`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        // A new attempt rings in the same conversation between receipt and the first frame.
+        arrangement.endInfo = endInfo(attemptId = "attempt-2")
+
+        ringing.onAutoRingingFrameShown(auto)
+
+        // The checked attempt is done.
+        arrangement.endInfo = endInfo(attemptId = "attempt-1")
+        assertFalse(ringing.maybeOpen(arrangement.request(occurrence = 1L)))
+        // The new attempt was not marked: it may still open its own ringing screen.
+        arrangement.endInfo = endInfo(attemptId = "attempt-2")
+        assertTrue(ringing.maybeOpen(arrangement.request(occurrence = 2L)))
+        assertEquals("attempt-2", arrangement.launcher.opened.last().attemptId)
+    }
+
+    @Test
+    fun `an automatic ringing screen in front blocks other automatic ringing screens`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        ringing.onAutoRingingFrameShown(auto)
+        ringing.onAutoRingingScreenInFront(USER, CONVERSATION)
+
+        assertFalse(
+            ringing.maybeOpen(arrangement.request(conversation = OTHER_CONVERSATION, ringing = setOf(KEY, OTHER_KEY)))
+        )
+    }
+
+    @Test
+    fun `an account change while the automatic ringing screen is shown closes it`() = runTest {
+        val arrangement = Arrangement()
+        every { arrangement.coreLogic.getGlobalScope().session.currentSessionFlow() } returns flowOf(
+            CurrentSessionResult.Success(AccountInfo.Valid(USER)),
+            CurrentSessionResult.Success(AccountInfo.Valid(OTHER_USER)),
+        )
+        // Returns (so the screen closes) once the account is another one.
+        arrangement.arrange().awaitAccountChange(USER)
+
+        val unreadable = Arrangement()
+        every { unreadable.coreLogic.getGlobalScope().session.currentSessionFlow() } throws IllegalStateException("db")
+        unreadable.arrange().awaitAccountChange(USER)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("showCaseNames")
+    fun `the show check lists every blocking reason`(caseName: String) {
+        val (state, expected) = SHOW_CASES.getValue(caseName)
+        assertEquals(expected, novaAutoShowBlockers(state))
+    }
+
+    private suspend fun acceptedAutoRing(): Triple<Arrangement, NovaForegroundRinging, NovaAutoRing> {
+        val arrangement = Arrangement()
+        val ringing = arrangement.arrange()
+        assertTrue(ringing.maybeOpen(arrangement.request()))
+        val start = arrangement.launcher.opened.single()
+        assertTrue(ringing.acceptAutoOpen(start.token, USER, CONVERSATION, start.attemptId))
+        return Triple(arrangement, ringing, NovaAutoRing(USER, CONVERSATION, start.attemptId, start.token))
+    }
+
     private class FakeEnvironment : NovaForegroundRingEnvironment {
         var visible = true
         var focused = true
         var callScreenInFront = false
         var locked = false
+        var appLocked = false
         var systemInCall = false
         var telecomOtherCall = false
         var wouldRing = true
@@ -368,6 +502,7 @@ class NovaForegroundRingingTest {
         override fun isNovaWindowFocused() = focused
         override fun isCallScreenInFront() = callScreenInFront
         override fun isDeviceLocked() = locked
+        override fun isNovaAppLocked() = appLocked
         override fun isSystemInCall() = systemInCall
         override fun hasOtherTelecomCall(callKey: String) = telecomOtherCall
         override fun wouldIncomingCallRing(channelId: String) = wouldRing
@@ -429,6 +564,7 @@ class NovaForegroundRingingTest {
             context = mockk(relaxed = true),
             currentScreenManager = mockk(relaxed = true),
             focusedActivityTracker = mockk(relaxed = true),
+            lockCodeTimeManager = lazy { mockk<LockCodeTimeManager>(relaxed = true) },
             dispatcherProvider = TestDispatcherProvider(),
             coreLogic = coreLogic,
             environment = environment,
@@ -475,6 +611,7 @@ class NovaForegroundRingingTest {
             isAppVisible = true,
             isWindowFocused = true,
             isDeviceLocked = false,
+            isAppLocked = false,
             isStateKnown = true,
             isStillRinging = true,
             attemptStatus = CallStatus.INCOMING,
@@ -489,6 +626,7 @@ class NovaForegroundRingingTest {
             "app in background" to (OPEN_INPUT.copy(isAppVisible = false) to NovaForegroundRingDecision.NOT_VISIBLE),
             "window without focus" to (OPEN_INPUT.copy(isWindowFocused = false) to NovaForegroundRingDecision.NOT_FOCUSED),
             "device locked" to (OPEN_INPUT.copy(isDeviceLocked = true) to NovaForegroundRingDecision.LOCKED),
+            "Nova app lock" to (OPEN_INPUT.copy(isAppLocked = true) to NovaForegroundRingDecision.APP_LOCKED),
             "state unknown" to (OPEN_INPUT.copy(isStateKnown = false) to NovaForegroundRingDecision.UNKNOWN_STATE),
             "left incoming list" to (OPEN_INPUT.copy(isStillRinging = false) to NovaForegroundRingDecision.NOT_RINGING),
             "no Kalium entry" to (OPEN_INPUT.copy(attemptStatus = null) to NovaForegroundRingDecision.NOT_RINGING),
@@ -536,6 +674,31 @@ class NovaForegroundRingingTest {
             "total silence" to (TOTAL_SILENCE to false),
             "alarms only" to (ALARMS_ONLY to false),
         )
+
+        private val SHOWABLE = NovaAutoShowState(
+            isCurrentAccount = true,
+            isAppLocked = false,
+            isDeviceLocked = false,
+            isSameAttemptRinging = true,
+            isSilenced = false,
+            hasOtherCall = false,
+        )
+
+        private val SHOW_CASES: Map<String, Pair<NovaAutoShowState, List<String>>> = mapOf(
+            "may show" to (SHOWABLE to emptyList()),
+            "other account" to (SHOWABLE.copy(isCurrentAccount = false) to listOf("OTHER_ACCOUNT")),
+            "Nova app lock" to (SHOWABLE.copy(isAppLocked = true) to listOf("APP_LOCKED")),
+            "device lock" to (SHOWABLE.copy(isDeviceLocked = true) to listOf("LOCKED")),
+            "not the checked attempt" to (SHOWABLE.copy(isSameAttemptRinging = false) to listOf("NOT_RINGING")),
+            "silenced" to (SHOWABLE.copy(isSilenced = true) to listOf("SILENCED")),
+            "other call" to (SHOWABLE.copy(hasOtherCall = true) to listOf("OTHER_CALL")),
+            "several reasons" to (
+                SHOWABLE.copy(isCurrentAccount = false, hasOtherCall = true) to listOf("OTHER_ACCOUNT", "OTHER_CALL")
+                ),
+        )
+
+        @JvmStatic
+        fun showCaseNames(): List<String> = SHOW_CASES.keys.toList()
 
         @JvmStatic
         fun decisionCaseNames(): List<String> = DECISION_CASES.keys.toList()

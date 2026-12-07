@@ -21,6 +21,7 @@ package com.wire.android.notification
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.wire.android.ui.AppLockActivity
 import com.wire.android.ui.calling.CallActivity
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -48,6 +49,9 @@ class NovaFocusedActivityTracker @Inject constructor() : Application.ActivityLif
 
     /** The resumed Nova activity is a call screen (ringing, outgoing, ongoing or an end screen). */
     fun isCallScreenInFront(): Boolean = resumed?.get() is CallActivity
+
+    /** The Nova app lock (PIN) screen is the resumed activity. */
+    fun isAppLockInFront(): Boolean = resumed?.get() is AppLockActivity
 
     override fun onActivityResumed(activity: Activity) {
         resumed = WeakReference(activity)
