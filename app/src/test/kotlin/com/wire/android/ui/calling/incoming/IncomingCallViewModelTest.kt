@@ -558,6 +558,27 @@ class IncomingCallViewModelTest {
         assertNull(viewModel.incomingCallState.endScreen)
     }
 
+    @Test
+    fun `the ringing attempt id follows exactly the attempt ringing on this screen`() = runTest {
+        val arrangement = Arrangement().withEndInfo(endInfo(CallStatus.INCOMING))
+        val calls = MutableStateFlow(listOf(provideCall()))
+        coEvery { arrangement.incomingCalls() } returns calls
+        val (_, viewModel) = arrangement.arrange()
+        advanceUntilIdle()
+        assertEquals("attempt-1", viewModel.ringingAttemptId)
+
+        arrangement.withEndInfo(endInfo(CallStatus.MISSED))
+        calls.value = emptyList()
+        advanceUntilIdle()
+        assertNull(viewModel.ringingAttemptId)
+
+        // The same conversation rings again (behind the end screen): the new attempt, never the old one.
+        arrangement.withEndInfo(endInfo(CallStatus.INCOMING).copy(attemptId = "attempt-2"))
+        calls.value = listOf(provideCall())
+        advanceUntilIdle()
+        assertEquals("attempt-2", viewModel.ringingAttemptId)
+    }
+
     companion object {
         val dummyConversationId = ConversationId("some-dummy-value", "some.dummy.domain")
 

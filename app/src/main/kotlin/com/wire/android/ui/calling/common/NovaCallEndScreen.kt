@@ -320,6 +320,22 @@ fun PreviewNovaCallMissed() = WireTheme {
 }
 
 /**
+ * Nova foreground ringing: put into the active ringing content. After it has drawn two frames for Kalium attempt
+ * [attemptId], the call activity may confirm exactly that attempt as shown (see CallActivity.onNovaRingingContentDrawn).
+ * Leaving content never reports; a new attempt reports again with its own id.
+ */
+@Composable
+fun NovaReportRingingContentDrawn(conversationId: ConversationId, attemptId: String?) {
+    val activity = LocalActivity.current
+    if (!novaSlotMayReportDrawn(LocalNovaCallEndActive.current) || attemptId == null) return
+    LaunchedEffect(activity, conversationId, attemptId) {
+        withFrameNanos { }
+        withFrameNanos { }
+        (activity as? CallActivity)?.onNovaRingingContentDrawn(conversationId, attemptId)
+    }
+}
+
+/**
  * Put into call content (ringing, outgoing, ongoing). After that content has drawn two frames it tells the call
  * activity, which only then gives the call window flags back after an end screen (see NovaCallWindowController).
  */

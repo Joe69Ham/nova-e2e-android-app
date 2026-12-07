@@ -111,7 +111,9 @@ class NovaForegroundRinging @Inject constructor(
 
     /**
      * Called each time the incoming-call notification is posted for a ringing call (also when it is posted again).
-     * Opens the ringing screen at most once per ringing attempt. Returns whether it started the screen now.
+     * Opens the ringing screen at most once per ringing attempt. Returns whether a start was requested now
+     * (startActivity returned without an error); that is no proof of delivery: the screen confirms itself on arrival
+     * ([acceptAutoOpen]) and with its first ringing frame ([onAutoRingingFrameShown]), else the reservation expires.
      */
     suspend fun maybeOpen(request: NovaForegroundRingRequest): Boolean {
         // Nothing to read for another account: the old path stays untouched.
@@ -227,9 +229,10 @@ class NovaForegroundRinging @Inject constructor(
 
     /**
      * The check right before an automatically opened ringing screen shows anything (also after the activity was
-     * recreated). It must still be exactly the checked attempt of the current account, ringing, with no Nova app lock.
-     * On the first show also: device unlocked, the notification would ring, and no other call. On false the screen
-     * finishes without content and the reservation is released.
+     * recreated). It must still be exactly the checked attempt of the current account, ringing, with no Nova app lock
+     * and no device lock, and a fresh start must still hold its reservation ([RESERVATION_TIMEOUT_MS]). On the first
+     * show also: the notification would ring and no other call. On false the screen finishes without content and the
+     * reservation is released.
      */
     suspend fun verifyAutoBeforeShowing(auto: NovaAutoRing, firstShow: Boolean): Boolean {
         val callKey = NovaTelecom.key(auto.userId.toString(), auto.conversationId.toString())
@@ -240,11 +243,13 @@ class NovaForegroundRinging @Inject constructor(
             synchronized(lock) {
                 val attempt = auto.token?.let { token -> attempts.firstOrNull { it.reservedToken == token } }
                 val stillRinging = if (auto.token != null) attempt?.isStillRinging?.invoke() == true else true
+                val reservationValid = auto.token == null || attempt?.isReserved(environment.now()) == true
                 val reasons = novaAutoShowBlockers(
                     NovaAutoShowState(
                         isCurrentAccount = freshAccount == auto.userId && environment.currentAccount() == auto.userId,
                         isAppLocked = environment.isNovaAppLocked(),
-                        isDeviceLocked = firstShow && environment.isDeviceLocked(),
+                        isDeviceLocked = environment.isDeviceLocked(),
+                        isReservationValid = reservationValid,
                         isSameAttemptRinging = stillRinging && kalium != null && kalium.status == CallStatus.INCOMING &&
                                 (auto.attemptId == null || kalium.attemptId == auto.attemptId),
                         isSilenced = firstShow &&
@@ -279,6 +284,16 @@ class NovaForegroundRinging @Inject constructor(
 
     /** The Nova app lock is active or its screen is in front (main thread). */
     fun isNovaAppLocked(): Boolean = environment.isNovaAppLocked()
+
+    /** The device keyguard is shown (unknown counts as locked). */
+    fun isDeviceLocked(): Boolean = environment.isDeviceLocked()
+
+    /** How long the start reservation [token] stays valid; null if it is not (or no longer) reserved. */
+    fun reservationRemainingMs(token: String): Long? = synchronized(lock) {
+        val now = environment.now()
+        attempts.firstOrNull { it.reservedToken == token }?.takeIf { it.isReserved(now) }
+            ?.let { it.reservedAt + RESERVATION_TIMEOUT_MS - now }
+    }
 
     /** No ringing screen is in front any more (left, stopped, or the call screen shows something else). */
     fun onRingingScreenLeft() {
@@ -560,6 +575,8 @@ internal data class NovaAutoShowState(
     val isCurrentAccount: Boolean,
     val isAppLocked: Boolean,
     val isDeviceLocked: Boolean,
+    /** A fresh start still holds its reservation (always true after recreation). */
+    val isReservationValid: Boolean,
     val isSameAttemptRinging: Boolean,
     val isSilenced: Boolean,
     val hasOtherCall: Boolean,
@@ -570,6 +587,7 @@ internal fun novaAutoShowBlockers(state: NovaAutoShowState): List<String> = buil
     if (!state.isCurrentAccount) add("OTHER_ACCOUNT")
     if (state.isAppLocked) add("APP_LOCKED")
     if (state.isDeviceLocked) add("LOCKED")
+    if (!state.isReservationValid) add("EXPIRED")
     if (!state.isSameAttemptRinging) add("NOT_RINGING")
     if (state.isSilenced) add("SILENCED")
     if (state.hasOtherCall) add("OTHER_CALL")

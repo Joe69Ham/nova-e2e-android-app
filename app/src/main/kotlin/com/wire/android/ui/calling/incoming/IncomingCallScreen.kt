@@ -56,6 +56,7 @@ import com.wire.android.ui.calling.common.CallVideoPreview
 import com.wire.android.ui.calling.common.LocalNovaCallEndActive
 import com.wire.android.ui.calling.common.NovaCallEndHost
 import com.wire.android.ui.calling.common.NovaReportCallContentDrawn
+import com.wire.android.ui.calling.common.NovaReportRingingContentDrawn
 import com.wire.android.ui.calling.common.NovaHaloButton
 import com.wire.android.ui.calling.common.NovaHaloButtonStyle
 import com.wire.android.ui.calling.common.NovaHaloBackdrop
@@ -288,6 +289,9 @@ fun IncomingCallScreen(
     } else {
         // The call window flags come back only after this call content has drawn (never from a leaving end screen).
         NovaReportCallContentDrawn()
+        // Nova foreground ringing: an automatic ringing screen counts as shown only with this drawn ringing content,
+        // and only for exactly the attempt ringing here.
+        NovaReportRingingContentDrawn(conversationId, incomingCallViewModel.ringingAttemptId)
         with(sharedCallingViewModel) {
             IncomingCallContent(
                 callState = callState,

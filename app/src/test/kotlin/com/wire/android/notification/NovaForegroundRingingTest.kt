@@ -411,12 +411,14 @@ class NovaForegroundRingingTest {
     }
 
     @Test
-    fun `a recreated automatic ringing screen is checked again but not for the device lock`() = runTest {
+    fun `a recreated automatic ringing screen is checked again, also for the device lock`() = runTest {
         val (arrangement, ringing, auto) = acceptedAutoRing()
         val recreated = auto.copy(token = null)
-        arrangement.environment.locked = true
         assertTrue(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
 
+        arrangement.environment.locked = true
+        assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+        arrangement.environment.locked = false
         arrangement.environment.appLocked = true
         assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
         arrangement.environment.appLocked = false
@@ -425,6 +427,28 @@ class NovaForegroundRingingTest {
         arrangement.environment.account = USER
         arrangement.endInfo = endInfo(attemptId = "attempt-2")
         assertFalse(ringing.verifyAutoBeforeShowing(recreated, firstShow = false))
+    }
+
+    @Test
+    fun `a reservation older than the timeout is not released for showing`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        assertTrue(ringing.reservationRemainingMs(auto.token!!) == NovaForegroundRinging.RESERVATION_TIMEOUT_MS)
+
+        arrangement.environment.clock += NovaForegroundRinging.RESERVATION_TIMEOUT_MS + 1
+
+        assertTrue(ringing.reservationRemainingMs(auto.token!!) == null)
+        assertFalse(ringing.verifyAutoBeforeShowing(auto, firstShow = true))
+    }
+
+    @Test
+    fun `the remaining reservation time shrinks and ends with the release`() = runTest {
+        val (arrangement, ringing, auto) = acceptedAutoRing()
+        arrangement.environment.clock += 1_500L
+        assertTrue(ringing.reservationRemainingMs(auto.token!!) == NovaForegroundRinging.RESERVATION_TIMEOUT_MS - 1_500L)
+
+        ringing.onAutoRingingFrameShown(auto)
+
+        assertTrue(ringing.reservationRemainingMs(auto.token!!) == null)
     }
 
     @Test
@@ -679,6 +703,7 @@ class NovaForegroundRingingTest {
             isCurrentAccount = true,
             isAppLocked = false,
             isDeviceLocked = false,
+            isReservationValid = true,
             isSameAttemptRinging = true,
             isSilenced = false,
             hasOtherCall = false,
@@ -689,6 +714,7 @@ class NovaForegroundRingingTest {
             "other account" to (SHOWABLE.copy(isCurrentAccount = false) to listOf("OTHER_ACCOUNT")),
             "Nova app lock" to (SHOWABLE.copy(isAppLocked = true) to listOf("APP_LOCKED")),
             "device lock" to (SHOWABLE.copy(isDeviceLocked = true) to listOf("LOCKED")),
+            "expired reservation" to (SHOWABLE.copy(isReservationValid = false) to listOf("EXPIRED")),
             "not the checked attempt" to (SHOWABLE.copy(isSameAttemptRinging = false) to listOf("NOT_RINGING")),
             "silenced" to (SHOWABLE.copy(isSilenced = true) to listOf("SILENCED")),
             "other call" to (SHOWABLE.copy(hasOtherCall = true) to listOf("OTHER_CALL")),

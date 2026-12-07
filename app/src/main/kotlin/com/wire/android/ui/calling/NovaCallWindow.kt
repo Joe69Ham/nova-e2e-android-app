@@ -35,10 +35,14 @@ data class NovaCallWindowFlags(
 /**
  * The flags for the current content: a call (ringing or active) keeps them as before (show over the lock screen
  * only for an incoming call); an end screen clears all of them, so it never shows over or wakes the lock screen.
+ * Nova foreground ringing: an activity opened automatically ([autoRinging]) never shows over, wakes or dismisses the
+ * lock screen, for its whole lifetime.
  */
-fun novaCallWindowFlags(endScreenShown: Boolean, incomingCall: Boolean): NovaCallWindowFlags =
+fun novaCallWindowFlags(endScreenShown: Boolean, incomingCall: Boolean, autoRinging: Boolean = false): NovaCallWindowFlags =
     if (endScreenShown) {
         NovaCallWindowFlags(keepScreenOn = false, showWhenLocked = false, turnScreenOn = false, dismissKeyguard = false)
+    } else if (autoRinging) {
+        NovaCallWindowFlags(keepScreenOn = true, showWhenLocked = false, turnScreenOn = false, dismissKeyguard = false)
     } else {
         NovaCallWindowFlags(keepScreenOn = true, showWhenLocked = incomingCall, turnScreenOn = true, dismissKeyguard = incomingCall)
     }
@@ -104,6 +108,7 @@ class NovaCallWindowController(
     private val sdkInt: Int,
     private val isIncomingCall: () -> Boolean,
     private val isFinishing: () -> Boolean,
+    private val isAutoRinging: () -> Boolean = { false },
 ) {
     private val endScreens = NovaEndScreenRegistry()
 
@@ -130,6 +135,9 @@ class NovaCallWindowController(
     }
 
     private fun apply() {
-        applyNovaCallWindowFlags(novaCallWindowFlags(endScreens.isShown, isIncomingCall()), sdkInt, ops)
+        applyNovaCallWindowFlags(novaCallWindowFlags(endScreens.isShown, isIncomingCall(), isAutoRinging()), sdkInt, ops)
     }
+
+    /** Nova foreground ringing: writes the current flags now (the activity became an automatic one). */
+    fun applyNow() = apply()
 }

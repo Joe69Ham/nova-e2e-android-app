@@ -97,6 +97,10 @@ class IncomingCallViewModel @AssistedInject constructor(
     var incomingCallState by mutableStateOf(IncomingCallState())
         private set
 
+    /** Nova foreground ringing: Kalium's attempt id of the call ringing on this screen right now; null if none. */
+    var ringingAttemptId: String? by mutableStateOf(null)
+        private set
+
     init {
         viewModelScope.launch {
             observeIncomingCallJob = launch {
@@ -137,6 +141,7 @@ class IncomingCallViewModel @AssistedInject constructor(
                     // or handled from the notification. Only a missed 1:1 call gets the end screen.
                     // The ringing call is gone: an Accept still waiting (microphone prompt, unlock) is dropped.
                     ringingPresent = false
+                    ringingAttemptId = null
                     pendingAccept = null
                     joinAnywayFor = null
                     val endScreen = novaCallEndForIncoming(
@@ -185,6 +190,7 @@ class IncomingCallViewModel @AssistedInject constructor(
         }
         ringingPresent = true
         if (attemptId != null) observedAttemptId = attemptId
+        ringingAttemptId = attemptId
     }
 
     /**
